@@ -8,9 +8,10 @@ from typing import cast
 import cv2
 import numpy as np
 
-from uncharted_waters_ocr.debug import DebugSink
+from uncharted_waters_ocr.debug import DebugSink, classification_overlays
 from uncharted_waters_ocr.models import ImageResult
 from uncharted_waters_ocr.ocr import Image, OcrEngine
+from uncharted_waters_ocr.screens.classifier import classify
 
 log = logging.getLogger(__name__)
 
@@ -31,10 +32,17 @@ class Pipeline:
         try:
             image = _load_image(path)
             result.timings.load = _ms_since(start)
-            # Classification, segmentation and OCR of fields come in later slices;
-            # until then every image is reported as an unknown screen.
+
+            stage = time.perf_counter()
+            classification = classify(image, self._engine)
+            result.timings.classify = _ms_since(stage)
+            result.screen = classification.screen
+            result.warnings.extend(classification.warnings)
+            log.debug("%s: %s, regions %s", path, classification.screen, classification.regions)
+
+            # Segmentation and OCR of fields come in later slices.
             if self._debug is not None:
-                self._debug.write(path, image)
+                self._debug.write(path, image, classification_overlays(classification), caption=f"screen: {classification.screen}")
         except Exception as exc:
             log.debug("failed to process %s", path, exc_info=True)
             result.errors.append(f"{type(exc).__name__}: {exc}")

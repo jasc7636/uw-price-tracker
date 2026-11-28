@@ -12,7 +12,10 @@ type Image = npt.NDArray[np.uint8]
 
 @dataclass(frozen=True, slots=True)
 class Box:
-    """Axis-aligned rectangle in pixels, relative to the image passed to the engine."""
+    """Axis-aligned rectangle in pixels, relative to the image it was found in.
+
+    For OCR results that is the crop passed to the engine.
+    """
 
     x: int
     y: int
