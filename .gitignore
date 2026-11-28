@@ -228,3 +228,7 @@ examples/
 
 .agents/
 .claude/
+# OCR prototype: downloaded models, debug images, result files
+models/
+debug/
+*.jsonl
