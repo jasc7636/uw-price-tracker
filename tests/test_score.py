@@ -1,0 +1,263 @@
+"""The scoring script compares a JSON Lines output against ground truth."""
+
+import contextlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from conftest import GROUND_TRUTH
+
+SCRIPT = Path(__file__).parents[1] / "scripts" / "score.py"
+
+
+def load_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("score", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+score = load_script()
+
+
+def record(file: str, total_ms: float = 100.0, **fields: Any) -> dict[str, Any]:
+    """An output record as the CLI writes it, reduced to what scoring reads."""
+    return {"file": file, "engine": "test", "timings": {"total": total_ms}, **fields}
+
+
+def card(item: str | None, price: int | None, **fields: Any) -> dict[str, Any]:
+    return {"item_matched": item, "price": price, **fields}
+
+
+def run(
+    tmp_path: Path, records: list[dict[str, Any] | str], truth: list[dict[str, Any]]
+) -> tuple[dict[str, Any], str]:
+    """Write the inputs, run the script, return the JSON summary and the printed text.
+
+    A record given as a string is written as that line, unchanged.
+    """
+    results = tmp_path / "results.jsonl"
+    lines = (r if isinstance(r, str) else json.dumps(r) for r in records)
+    results.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    truth_dir = tmp_path / "truth"
+    truth_dir.mkdir()
+    for item in truth:
+        (truth_dir / f"{Path(item['file']).stem}.json").write_text(json.dumps(item), encoding="utf-8")
+    summary = tmp_path / "summary.json"
+    stdout = io.StringIO()
+    with contextlib.redirect_stdout(stdout):
+        code = score.main([str(results), "--ground-truth", str(truth_dir), "--json", str(summary)])
+    assert code == 0
+    data: dict[str, Any] = json.loads(summary.read_text(encoding="utf-8"))
+    return data, stdout.getvalue()
+
+
+def test_image_fields_are_scored_and_mismatches_listed(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [
+            record("imgs/a.png", screen="purchase", city_matched="Boston"),
+            record("imgs/b.png", screen="sell", city_raw="Cape Tvvn", city_matched=None),
+        ],
+        [
+            {"file": "a.png", "screen": "purchase", "city_matched": "Boston"},
+            {"file": "b.png", "screen": "sell", "city_matched": "Cape Town"},
+        ],
+    )
+
+    assert summary["image_fields"] == {
+        "screen": {"correct": 2, "total": 2, "accuracy": 1.0},
+        "city_matched": {"correct": 1, "total": 2, "accuracy": 0.5},
+    }
+    assert summary["per_image"] == {
+        "a.png": [],
+        # A wrong match shows what was read.
+        "b.png": [{"field": "city_matched", "expected": "Cape Town", "actual": None, "raw": "Cape Tvvn"}],
+    }
+
+
+def test_cards_are_paired_by_matched_item_name(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [record("a.png", cards=[card("Dye", 277), card("Tin", 330, item_raw="Tln")])],
+        [{"file": "a.png", "cards": [card("Tin", 331), card("Dye", 277), card("Gold", 900)]}],
+    )
+
+    assert summary["cards"] == {"expected": 3, "found": 2, "missed": 1, "spurious": 0}
+    # A missed card's fields count as wrong.
+    assert summary["card_fields"] == {
+        "item_matched": {"correct": 2, "total": 3, "accuracy": 2 / 3},
+        "price": {"correct": 1, "total": 3, "accuracy": 1 / 3},
+    }
+    assert summary["per_image"]["a.png"] == [
+        {"card": 1, "item": "Tin", "field": "price", "expected": 331, "actual": 330},
+        {"card": 3, "item": "Gold", "missed": True},
+    ]
+
+
+def test_cards_without_a_name_fall_back_to_their_position(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [
+            record(
+                "a.png",
+                cards=[card(None, 101, item_raw=""), card("Tin", 331), card(None, 500, item_raw="Clth"), card("Gold", 900)],
+            )
+        ],
+        [{"file": "a.png", "cards": [card(None, 100), card("Tin", 331), card("Cloth", 500), card("Dye", 277)]}],
+    )
+
+    # Two differently named cards are never paired, even at the same position.
+    assert summary["cards"] == {"expected": 4, "found": 3, "missed": 1, "spurious": 1}
+    assert summary["per_image"]["a.png"] == [
+        {"card": 1, "item": None, "field": "price", "expected": 100, "actual": 101},
+        {"card": 3, "item": "Cloth", "field": "item_matched", "expected": "Cloth", "actual": None, "raw": "Clth"},
+        {"card": 4, "item": "Dye", "missed": True},
+        {"output_card": 4, "item": "Gold", "spurious": True},
+    ]
+
+
+def test_position_fallback_counts_from_the_nearest_named_card(tmp_path: Path) -> None:
+    # The top card is cut off and missed; the output's first unnamed card is
+    # the ground truth's second one, as seen from Agate below it.
+    summary, _ = run(
+        tmp_path,
+        [record("a.png", cards=[card(None, 51), card("Agate", 938), card(None, 7), card("Tin", 331)])],
+        [
+            {
+                "file": "a.png",
+                "cards": [card(None, 1222), card(None, 51), card("Agate", 938), card(None, 7), card("Tin", 331)],
+            }
+        ],
+    )
+
+    assert summary["cards"] == {"expected": 5, "found": 4, "missed": 1, "spurious": 0}
+    assert summary["per_image"]["a.png"] == [{"card": 1, "item": None, "missed": True}]
+
+
+def test_any_card_field_in_ground_truth_is_scored(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [record("a.png", cards=[card("Tin", 331, stock=1200, sold_out=False, weight=25)])],
+        [{"file": "a.png", "cards": [card("Tin", 331, stock=1250, sold_out=False)]}],
+    )
+
+    # stock and sold_out are labelled, so scored; weight isn't, so it isn't.
+    assert set(summary["card_fields"]) == {"item_matched", "price", "stock", "sold_out"}
+    assert summary["card_fields"]["stock"] == {"correct": 0, "total": 1, "accuracy": 0.0}
+    assert summary["card_fields"]["sold_out"] == {"correct": 1, "total": 1, "accuracy": 1.0}
+
+
+def test_images_missing_from_either_side_are_reported(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [record("a.png", screen="sell"), record("new.png", screen="sell")],
+        [{"file": "a.png", "screen": "sell"}, {"file": "b.png", "screen": "purchase"}],
+    )
+
+    assert summary["images"] == {
+        "scored": ["a.png"],
+        "missing_from_output": ["b.png"],
+        "without_ground_truth": ["new.png"],
+    }
+    assert summary["image_fields"] == {"screen": {"correct": 1, "total": 1, "accuracy": 1.0}}
+
+
+def test_unreadable_lines_and_duplicate_records_are_reported_and_skipped(tmp_path: Path) -> None:
+    summary, text = run(
+        tmp_path,
+        [record("a.png", screen="sell"), "{not json", record("a.png", screen="purchase")],
+        [{"file": "a.png", "screen": "sell"}],
+    )
+
+    assert summary["problems"] == [
+        "line 2: not a JSON object",
+        "a.png: more than one record, scored the first",
+    ]
+    assert summary["image_fields"] == {"screen": {"correct": 1, "total": 1, "accuracy": 1.0}}
+    assert "Problem: line 2: not a JSON object" in text.splitlines()
+
+
+def test_timing_covers_every_record_in_the_output(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [
+            record("a.png", total_ms=100),
+            record("b.png", total_ms=300),
+            record("c.png", total_ms=200),
+            record("unlabelled.png", total_ms=1000),
+        ],
+        [{"file": name, "screen": "unknown"} for name in ("a.png", "b.png", "c.png")],
+    )
+
+    assert summary["timing_ms"] == {"images": 4, "mean": 400.0, "median": 250.0, "max": 1000.0}
+
+
+def test_prints_a_readable_summary(tmp_path: Path) -> None:
+    _, text = run(
+        tmp_path,
+        [
+            record(
+                "a.png",
+                total_ms=150,
+                screen="purchase",
+                city_raw="Bostn",
+                city_matched=None,
+                cards=[card("Tin", 330), card("Gold", 900)],
+            ),
+            record("new.png", total_ms=250, screen="sell"),
+        ],
+        [
+            {
+                "file": "a.png",
+                "screen": "purchase",
+                "city_matched": "Boston",
+                "cards": [card("Tin", 331), card("Dye", 277)],
+            },
+            {"file": "b.png", "screen": "sell"},
+        ],
+    )
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+
+    assert "Missing from output: b.png" in lines
+    assert "No ground truth: new.png" in lines
+    assert "screen 1/1 100.0%" in lines
+    assert "price 0/2 0.0%" in lines
+    assert "Cards: 2 expected, 1 found, 1 missed, 1 spurious" in lines
+    assert "Time per image (ms, 2 images): mean 200, median 200, max 250" in lines
+    assert "card 1 (Tin) price: expected 331, got 330" in lines
+    assert "card 2 (Dye): missed" in lines
+    assert 'city_matched: expected "Boston", got null (read "Bostn")' in lines
+    assert "output card 2 (Gold): spurious" in lines
+
+
+def test_tracked_ground_truth_scores_perfectly_against_itself(tmp_path: Path) -> None:
+    labelled = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(GROUND_TRUTH.glob("*.json"))]
+    results = tmp_path / "results.jsonl"
+    records = [record(**{**t, "file": f"tests/imgs/{t['file']}"}) for t in labelled]
+    results.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    summary = tmp_path / "summary.json"
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert score.main([str(results), "--json", str(summary)]) == 0  # default ground-truth folder
+    data = json.loads(summary.read_text(encoding="utf-8"))
+
+    assert len(data["images"]["scored"]) == len(labelled)
+    assert data["images"]["missing_from_output"] == []
+    assert {"screen", "city_matched"} <= set(data["image_fields"])
+    assert {"item_matched", "price", "price_pct", "weight"} <= set(data["card_fields"])
+    for tally in [*data["image_fields"].values(), *data["card_fields"].values()]:
+        assert tally["accuracy"] == 1.0
+    assert data["cards"]["missed"] == data["cards"]["spurious"] == 0
+    assert all(found == [] for found in data["per_image"].values())
+
+
+def test_a_missing_results_file_is_an_error(tmp_path: Path) -> None:
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        assert score.main([str(tmp_path / "absent.jsonl")]) == 2
+    assert "absent.jsonl is not a file" in stderr.getvalue()

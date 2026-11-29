@@ -91,4 +91,25 @@ Packaging findings (checked on rapidocr 3.10.0 and tesserocr 2.13.0):
 - **The tesserocr wheels bundle libtesseract but not tessdata**, on both Windows (`win_amd64`: Tesseract 5.5 and Leptonica DLLs, plus the MSVC OpenMP runtime) and Linux (`manylinux_2_28_x86_64`: libtesseract 5.5.4, Leptonica). You don't need a system Tesseract package, but you do need `eng.traineddata`. The download script provides it, and each engine loads it from its own `models/tessdata_*` folder, so a system `TESSDATA_PREFIX` doesn't matter.
 - Tesseract's thread count is capped with `OMP_THREAD_LIMIT=1` (and `OMP_NUM_THREADS=1`), set before tesserocr loads. On the Windows wheel, recognition uses about one core even without the cap. The cap is meant for OpenMP builds of libtesseract; whether Debian's package needs it is still to be checked in the Docker image (ticket 10).
 
+### Comparing engines
+
+Run the CLI once per engine over the test images, writing each engine's records to its own file (`*.jsonl` is git-ignored). Then score each file against the hand-labelled ground truth in `tests/ground_truth`:
+
+```sh
+for engine in rapidocr tessdata_best tessdata_fast; do
+  python -m uncharted_waters_ocr --engine $engine -o results-$engine.jsonl tests/imgs/*
+  python scripts/score.py results-$engine.jsonl
+done
+```
+
+`scripts/score.py RESULTS [--ground-truth FOLDER] [--json SUMMARY]` prints:
+
+- **Per-field accuracy:** image fields (`screen`, `city_matched`) and card fields (`item_matched`, `price`, `price_pct`, `weight`, `partial`, …). Every field present in a ground-truth file is scored, so newly labelled fields such as `stock` count as soon as they are in the files. A ground-truth `null` means the value can't be read from the image, so the output must be `null` too. A missed card counts as wrong in each of its fields.
+- **Cards found, missed and spurious.** Cards are paired by `item_matched` first, each with the first unpaired card of the same name. The cards left between two name-paired cards (or above the first, or below the last) then pair by their position within that gap. Above the first named card, positions count upwards from it, since that's where the header cuts cards off. A positional pair needs at least one of the two cards to have no name, so two cards with different names never pair.
+- **Time per image:** mean, median and max of `timings.total` over every image in the file, labelled or not.
+- **Mismatches per image,** expected against actual. A wrong `*_matched` also shows the raw text that was read.
+- **Coverage problems:** images missing from the output, records without ground truth, unreadable lines and duplicate records. These are listed rather than treated as failures.
+
+`--json SUMMARY` also writes the same summary as JSON. Keep that file out of the repository, e.g. next to the `.jsonl` files outside it. `--ground-truth` defaults to `tests/ground_truth`, and records are matched to it by image file name. Timing figures from Windows aren't representative; compare engine speed in the Docker image.
+
 Tests: `python -m pytest`. Typecheck: `python -m mypy`.
