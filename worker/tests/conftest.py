@@ -1,9 +1,12 @@
 import importlib.util
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from uncharted_waters_ocr.ocr import ENGINE_NAMES, TESSERACT_ENGINES, missing_model_files
+from uncharted_waters_ocr.rules import BUNDLED_RULES
 
 IMGS = Path(__file__).parent / "imgs"
 GROUND_TRUTH = Path(__file__).parent / "ground_truth"
@@ -44,3 +47,21 @@ requires_rapidocr = requires_engine("rapidocr")
 
 ENGINE_PARAMS = [pytest.param(name, marks=requires_engine(name), id=name) for name in ENGINE_NAMES]
 """Every engine, each skipped with a reason when it isn't installed."""
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+"""The repository root, when the tests run from a checkout (not in the Docker image)."""
+
+
+def bundled_rules_data() -> dict[str, Any]:
+    """A fresh copy of the bundled rules file's contents."""
+    data: dict[str, Any] = json.loads(BUNDLED_RULES.read_text(encoding="utf-8"))
+    return data
+
+
+def write_rules(directory: Path, **changes: object) -> Path:
+    """Write the bundled rules with top-level ``changes`` to ``directory/rules.json``."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "rules.json"
+    path.write_text(json.dumps(bundled_rules_data() | changes, ensure_ascii=False), encoding="utf-8")
+    return path

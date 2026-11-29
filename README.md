@@ -7,6 +7,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | Folder      | What it is                                                                                     |
 | ----------- | ---------------------------------------------------------------------------------------------- |
 | `api/`      | The HTTP API contract (`openapi.yaml`).                                                        |
+| `rules/`    | Shared game data (`rules.json`: cities, goods, weights, base prices, plausibility limits) and its JSON Schema. Read by the server and the worker. |
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app, served by the Go server. Not started yet.                                             |

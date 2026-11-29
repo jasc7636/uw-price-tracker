@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      # No engine extras: the engine tests skip with a reason; the image job runs them.
+      - run: python -m pip install -c docker/constraints.txt -e ".[dev]"
+      - name: API contract City / Item enums match the rules file
+        run: python scripts/check_rules_contract.py
+      - run: python -m mypy
+      - run: python -m pytest
+
+  worker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f worker/Dockerfile -t uw-ocr .
+      - name: Smoke tests, all three engines, no network
+        run: docker run --rm --network none uw-ocr

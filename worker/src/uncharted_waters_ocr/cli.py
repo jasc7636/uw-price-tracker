@@ -12,6 +12,7 @@ from typing import TextIO
 from uncharted_waters_ocr.debug import DebugSink
 from uncharted_waters_ocr.ocr import ENGINE_NAMES, EngineUnavailable, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
+from uncharted_waters_ocr.rules import RulesError, load_rules
 
 log = logging.getLogger("uncharted_waters_ocr")
 
@@ -36,6 +37,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.verbose:
         log.setLevel(logging.DEBUG)
 
+    # The rules first: a broken rules file stops the run before the engine loads.
+    try:
+        rules = load_rules()
+    except RulesError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
     start = time.perf_counter()
     try:
         engine = build_engine(args.engine)
@@ -44,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     log.info("loaded engine %s in %.0f ms", engine.name, (time.perf_counter() - start) * 1000)
 
-    pipeline = Pipeline(engine, DebugSink(args.debug_dir) if args.debug_dir else None)
+    pipeline = Pipeline(engine, DebugSink(args.debug_dir) if args.debug_dir else None, rules)
     if args.output is None:
         # Same bytes on Windows and Linux: UTF-8, \n line endings.
         if isinstance(sys.stdout, io.TextIOWrapper):

@@ -35,6 +35,7 @@ from rapidfuzz import fuzz
 
 from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.ocr import TextLine
+from uncharted_waters_ocr.rules import Rules, default_rules
 from uncharted_waters_ocr.validation import match_item, normalise
 
 Label = Literal["price", "profit", "weight"]
@@ -87,6 +88,8 @@ class _Layout:
     """The card's rows, sorted by what they can hold."""
 
     rows: list[_Row]
+    rules: Rules
+    """What the name rows are matched against."""
     labelled: dict[Label, _Field]
     """Per label, the first row that starts with it."""
     text_rows: list[int]
@@ -95,11 +98,11 @@ class _Layout:
     """Rows without label but with a number that isn't a profit."""
 
     @classmethod
-    def of(cls, rows: list[_Row]) -> "_Layout":
+    def of(cls, rows: list[_Row], rules: Rules) -> "_Layout":
         labelled: dict[Label, _Field] = {}
         text_rows, numeric_rows = [], []
         for index, row in enumerate(rows):
-            label, rest = _split_label(row.text)
+            label, rest = _split_label(row.text, rules)
             if label is not None:
                 labelled.setdefault(label, _Field(index, _Row(rest, row.confidence)))
                 continue
@@ -108,10 +111,10 @@ class _Layout:
                 text_rows.append(index)
             elif not _is_profit(row.text, numbers):
                 numeric_rows.append(index)
-        return cls(rows, labelled, text_rows, numeric_rows)
+        return cls(rows, rules, labelled, text_rows, numeric_rows)
 
     def name(self) -> _Field | None:
-        """The text row above the field rows that best matches a known item.
+        """The text row above the field rows that best matches one of the rules' items.
 
         A speck read as a digit (the thumbs-up badge) may come before the name, so
         only labelled rows and rows with a percentage end the search.
@@ -128,7 +131,7 @@ class _Layout:
         ]
         if not names:
             return None
-        best = max(names, key=lambda i: (_item_score(self.rows[i].text), len(self.rows[i].text)))
+        best = max(names, key=lambda i: (_item_score(self.rows[i].text, self.rules), len(self.rows[i].text)))
         return _Field(best, self.rows[best])
 
     def price_and_weight(self, name: _Field | None) -> tuple[_Field | None, _Field | None]:
@@ -148,19 +151,23 @@ class _Layout:
         return price, weight
 
 
-def market_card_from_lines(lines: Sequence[TextLine], partial: bool = False) -> MarketCard | None:
+def market_card_from_lines(
+    lines: Sequence[TextLine], partial: bool = False, rules: Rules | None = None
+) -> MarketCard | None:
     """The card read from its text area's OCR lines; None when neither name nor price is readable.
 
     Fields that can't be read are None. The item name is only ever taken from the
-    name line, never inferred from other fields.
+    name line, never inferred from other fields. Names are matched against the items
+    of ``rules`` (by default ``default_rules()``).
     """
-    layout = _Layout.of(_group_rows(lines))
+    rules = default_rules() if rules is None else rules
+    layout = _Layout.of(_group_rows(lines), rules)
     name = layout.name()
     price, weight = layout.price_and_weight(name)
 
     card = MarketCard(partial=partial)
     if name is not None:
-        _set_item(card, name.row)
+        _set_item(card, name.row, rules)
     if price is not None:
         _set_price(card, price.row)
     if weight is not None:
@@ -184,7 +191,9 @@ _MIN_UNREADABLE_PRICE_CHARS = 3
 """An unread price line must have at least this many characters; fewer is a speck."""
 
 
-def priced_good_from_lines(lines: Sequence[TextLine], partial: bool = False) -> PricedGood | None:
+def priced_good_from_lines(
+    lines: Sequence[TextLine], partial: bool = False, rules: Rules | None = None
+) -> PricedGood | None:
     """The priced good read from a Products Info goods cell; None for any other cell.
 
     A priced cell holds the item name over ``<price>(<pct>%)``. Cells whose text reads
@@ -192,19 +201,21 @@ def priced_good_from_lines(lines: Sequence[TextLine], partial: bool = False) -> 
     nothing readable. A cell whose price line holds no number is only reported when
     the cell is uncut and the line was read as something other than a placeholder
     (price None, with a warning). A cut-off cell showing only a name gives None: its
-    hidden line may have said "Specialties", so nothing shows that it is priced.
+    hidden line may have said "Specialties", so nothing shows that it is priced. Names are
+    matched against the items of ``rules`` (by default ``default_rules()``).
     """
+    rules = default_rules() if rules is None else rules
     rows = _group_rows(lines)
-    if any(_is_placeholder(row.text) for row in rows):
+    if any(_is_placeholder(row.text, rules) for row in rows):
         return None
     price_index = next((i for i, row in enumerate(rows) if _numbers(row.text)), None)
     above_price = rows if price_index is None else rows[:price_index]
     names = [row for row in above_price if sum(ch.isalpha() for ch in row.text) >= _MIN_NAME_LETTERS]
-    name = max(names, key=lambda row: (_item_score(row.text), len(row.text)), default=None)
+    name = max(names, key=lambda row: (_item_score(row.text, rules), len(row.text)), default=None)
 
     good = PricedGood()
     if name is not None:
-        _set_item(good, name)
+        _set_item(good, name, rules)
     if price_index is not None:
         _set_price(good, rows[price_index])
         return good
@@ -217,9 +228,9 @@ def priced_good_from_lines(lines: Sequence[TextLine], partial: bool = False) -> 
     return good
 
 
-def _set_item(target: MarketCard | PricedGood, name: _Row) -> None:
+def _set_item(target: MarketCard | PricedGood, name: _Row, rules: Rules) -> None:
     """Fill in the item name read in ``name`` and its match."""
-    match = match_item(_letter_words(name.text))
+    match = match_item(_letter_words(name.text), rules)
     target.item_raw, target.item_matched, target.item_score = name.text, match.matched, match.score
     target.confidence["item"] = name.confidence
 
@@ -233,13 +244,13 @@ def _set_price(target: MarketCard | PricedGood, price: _Row) -> None:
         target.confidence["price_pct"] = price.confidence
 
 
-def _is_placeholder(text: str) -> bool:
+def _is_placeholder(text: str, rules: Rules) -> bool:
     """The row reads as "Specialties" or "Shareable goods" (or part of it) better than as an item."""
     words = normalise(_letter_words(text)).strip(".,:;!|")
     if not words:
         return False
     score = max(fuzz.ratio(words, placeholder) for placeholder in _PLACEHOLDERS)
-    return score >= _PLACEHOLDER_MIN_SCORE and score > _item_score(text)
+    return score >= _PLACEHOLDER_MIN_SCORE and score > _item_score(text, rules)
 
 
 _STOCK = re.compile(r"(\d+)(?:[.,](\d+))?\s*([KkMm])?")
@@ -300,7 +311,7 @@ def _group_rows(lines: Sequence[TextLine]) -> list[_Row]:
     return rows
 
 
-def _split_label(text: str) -> tuple[Label | None, str]:
+def _split_label(text: str, rules: Rules) -> tuple[Label | None, str]:
     """The label the row starts with, if any, and the text after it.
 
     The label may be glued to its number ("Price1222"), so the row's first few
@@ -319,7 +330,7 @@ def _split_label(text: str) -> tuple[Label | None, str]:
         return None, text
     # "Porce(lain)" scores as high against "price" as a misread "Prlce": a row that
     # reads at least as well as a known item is that item's name.
-    if _item_score(stripped) >= score:
+    if _item_score(stripped, rules) >= score:
         return None, text
     return label, stripped[length:]
 
@@ -375,9 +386,9 @@ def _price_and_pct(text: str) -> tuple[int | None, int | None]:
     return numbers[0].value, numbers[1].value if len(numbers) > 1 else None
 
 
-def _item_score(text: str) -> float:
-    """How well the row's words read as a known item (0-100)."""
-    return match_item(_letter_words(text)).score or 0.0
+def _item_score(text: str, rules: Rules) -> float:
+    """How well the row's words read as one of the rules' items (0-100)."""
+    return match_item(_letter_words(text), rules).score or 0.0
 
 
 def _letter_words(text: str) -> str:

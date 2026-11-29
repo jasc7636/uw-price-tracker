@@ -1,0 +1,12 @@
+# Allowlist: only what the worker image needs. The build context is the repository
+# root (docker build -f worker/Dockerfile .); Docker reads this file because it sits
+# next to the Dockerfile. Models are downloaded in the build, never copied.
+*
+!rules/
+!worker/pyproject.toml
+!worker/src/
+!worker/scripts/
+!worker/tests/
+!worker/docker/
+**/__pycache__/
+**/*.egg-info/

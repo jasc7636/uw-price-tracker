@@ -12,15 +12,20 @@ dependencies = [
     "numpy>=2.0",
     "pydantic>=2.7",
     "rapidfuzz>=3.9",
+    "jsonschema>=4.23",
 ]
 
 [project.optional-dependencies]
 rapidocr = ["rapidocr>=3.10,<4", "onnxruntime>=1.20"]
 tesseract = ["tesserocr>=2.13,<3"]
-dev = ["pytest>=8", "mypy>=1.13"]
+dev = ["pytest>=8", "mypy>=1.13", "pyyaml>=6", "types-jsonschema>=4.23", "types-PyYAML>=6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# Copies of the shared rules file and its schema (../rules/), the default game data.
+uncharted_waters_ocr = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

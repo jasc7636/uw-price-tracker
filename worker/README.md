@@ -2,7 +2,7 @@
 
 Reads market screenshots with OCR and turns them into structured price data (city, goods, price, price %, weight, stock). Today it is a CLI; it will become the background worker that takes uploads from the Postgres queue (see the root README).
 
-All commands below run from this `worker/` folder.
+All commands below run from this `worker/` folder, except building the Docker image.
 
 Setup (Python 3.12+):
 
@@ -19,6 +19,17 @@ Run (one JSON line per image on stdout, logs on stderr):
 ```sh
 python -m uncharted_waters_ocr --engine {rapidocr,tessdata_best,tessdata_fast} [-o results.jsonl] [-v] [--debug-dir debug] FILE [FILE ...]
 ```
+
+## Game data (rules file)
+
+The cities, the goods with their weights and base prices, the plausible percentage range, the stock limits and the name match threshold come from the shared rules file [`../rules/rules.json`](../rules/rules.json), described by [`../rules/rules.schema.json`](../rules/rules.schema.json). The Go server reads the same file. Edit the shared file, never the code.
+
+- The package ships a copy of both files in `src/uncharted_waters_ocr/data/` as its default, so the CLI and the tests work without configuration. After editing the shared file, copy it there too: a test fails while the copies differ. The Docker image copies the shared files over the bundled ones.
+- `RULES_FILE=/path/to/rules.json` makes the CLI use another rules file. The schema always comes from the package.
+- A rules file that doesn't match the schema (or lists a good twice, or has a range whose min is above its max) stops the CLI at startup with exit code 2 and every problem found.
+- A `null` weight or base price (Porcelain, for now) skips the check that needs it.
+- Price check `rounded_pct`: a price is consistent when `round(price × 100 ÷ base price)`, with halves rounded up, equals the percentage read. The game shows the percentage rounded, and every labelled example reading passes.
+- `python scripts/check_rules_contract.py` checks that the `City` and `Item` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities and goods (names and order). CI runs it.
 
 ## Model files
 
@@ -66,10 +77,10 @@ Tests: `python -m pytest`. Typecheck: `python -m mypy`.
 
 Linux is the production platform, so the official engine comparison (accuracy, time and peak RAM) runs in the Docker image. The image is Debian slim (`python:3.14.10-slim-trixie`, pinned by digest) with both extras installed at the exact versions in `docker/constraints.txt`. Tesseract is the libtesseract 5.5.4 bundled in the pinned tesserocr 2.13.0 wheel; the build fails if it's another version. The build runs `scripts/download_models.py`, so the image holds the same model files at the same versions and hashes as a local setup, in `/app/models`. A run downloads nothing and works with networking disabled. The image also contains the tracked test images and ground truth, the scoring script and GNU `time`.
 
-Build, from this folder (or `docker build -t uw-ocr worker` from the repository root):
+Build, from the repository root, which is the build context so that the image can copy the shared rules file (`worker/Dockerfile.dockerignore` limits what is sent):
 
 ```sh
-docker build -t uw-ocr .
+docker build -f worker/Dockerfile -t uw-ocr .
 ```
 
 Smoke tests, all three engines, no network (the image's default command):

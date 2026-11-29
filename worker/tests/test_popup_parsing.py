@@ -1,9 +1,14 @@
 """Seam B: OCR text lines of a Products Info goods cell in, a priced good (or nothing) out; no engine needed."""
 
+from pathlib import Path
+
 import pytest
+
+from conftest import write_rules
 
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.parsing import priced_good_from_lines
+from uncharted_waters_ocr.rules import load_rules
 
 ROW_HEIGHT = 30
 
@@ -108,3 +113,13 @@ def test_misread_item_name_still_matches() -> None:
     assert good is not None
     assert (good.item_raw, good.item_matched) == ("Leathcr", "Leather")
     assert good.item_score is not None and good.item_score >= 80
+
+
+def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:
+    rules = load_rules(write_rules(tmp_path, items=[{"name": "Silk", "weight": None, "base_price": 600}]))
+
+    silk = priced_good_from_lines(rows("Silk", "612(102%)"), rules=rules)
+    leather = priced_good_from_lines(rows("Leather", "214(107%)"), rules=rules)
+
+    assert silk is not None and (silk.item_matched, silk.price, silk.price_pct) == ("Silk", 612, 102)
+    assert leather is not None and leather.item_matched is None

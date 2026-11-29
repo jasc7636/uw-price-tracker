@@ -1,24 +1,32 @@
 """Thin subprocess checks on the command-line entry point."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import ENGINE_PARAMS, IMGS, requires_engine_package, requires_rapidocr
+from conftest import ENGINE_PARAMS, IMGS, requires_engine_package, requires_rapidocr, write_rules
 
 from uncharted_waters_ocr.ocr import ENGINE_NAMES
 
 
-def run_cli(*args: str | Path, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run_cli(
+    *args: str | Path, cwd: Path | None = None, rules_file: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the CLI with ``RULES_FILE`` set to ``rules_file``, or unset (the bundled rules)."""
+    env = {key: value for key, value in os.environ.items() if key != "RULES_FILE"}
+    if rules_file is not None:
+        env["RULES_FILE"] = str(rules_file)
     return subprocess.run(
         [sys.executable, "-m", "uncharted_waters_ocr", *map(str, args)],
         capture_output=True,
         text=True,
         encoding="utf-8",
         cwd=cwd,
+        env=env,
         timeout=600,
     )
 
@@ -72,3 +80,34 @@ def test_missing_model_files_stop_the_run_instead_of_downloading(engine: str, tm
     assert proc.stdout == ""
     assert "download_models.py" in proc.stderr
     assert not (tmp_path / "models").exists(), "nothing may be downloaded at first use"
+
+
+def test_rules_file_that_violates_the_schema_stops_the_run(tmp_path: Path) -> None:
+    rules_file = write_rules(tmp_path, price_check="tolerance")
+
+    proc = run_cli("--engine", "rapidocr", IMGS / "snapshot_101.jpg", rules_file=rules_file)
+
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert f"error: rules file {rules_file}" in proc.stderr
+    assert "$.price_check: 'tolerance' is not one of ['rounded_pct']" in proc.stderr
+
+
+def test_missing_rules_file_stops_the_run(tmp_path: Path) -> None:
+    proc = run_cli("--engine", "rapidocr", IMGS / "snapshot_101.jpg", rules_file=tmp_path / "missing.json")
+
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert "missing.json: cannot read it" in proc.stderr
+
+
+@requires_rapidocr
+def test_rules_file_env_selects_the_rules(tmp_path: Path) -> None:
+    # Rules that know no city: the market screen's city stays unmatched.
+    rules_file = write_rules(tmp_path, cities=["Tortuga"])
+
+    proc = run_cli("--engine", "rapidocr", IMGS / "Screenshot_20250403-212831.png", rules_file=rules_file)
+
+    assert proc.returncode == 0, proc.stderr
+    record = json.loads(proc.stdout)
+    assert record["city_raw"] is not None and record["city_matched"] is None

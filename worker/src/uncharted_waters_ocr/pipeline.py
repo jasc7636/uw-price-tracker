@@ -2,7 +2,6 @@
 
 import logging
 import time
-from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -33,7 +32,8 @@ from uncharted_waters_ocr.screens.market import (
     read_title_plate,
 )
 from uncharted_waters_ocr.screens.products_info import CityCardRegion, cell_text_crop, find_city_cards, read_city_name
-from uncharted_waters_ocr.validation import ITEMS, ItemInfo, match_city, validate
+from uncharted_waters_ocr.rules import Rules, default_rules
+from uncharted_waters_ocr.validation import match_city, validate
 
 log = logging.getLogger(__name__)
 
@@ -43,13 +43,12 @@ class ImageLoadError(Exception):
 
 
 class Pipeline:
-    def __init__(
-        self, engine: OcrEngine, debug: DebugSink | None = None, items: Mapping[str, ItemInfo] = ITEMS
-    ) -> None:
-        """``items`` is the item table that cards and goods are checked against."""
+    def __init__(self, engine: OcrEngine, debug: DebugSink | None = None, rules: Rules | None = None) -> None:
+        """``rules`` hold the game data that names are matched and readings checked against;
+        by default ``default_rules()``, loaded here so that a broken rules file fails at once."""
         self._engine = engine
         self._debug = debug
-        self._items = items
+        self._rules = default_rules() if rules is None else rules
 
     def process(self, path: Path) -> ImageResult:
         """Process one image. Never raises: any failure becomes an error in the result."""
@@ -97,7 +96,7 @@ class Pipeline:
             result.warnings.append("city title plate unreadable; city unknown")
             return [title_plate_overlay(plate, None, None)]
 
-        _set_city(result, line.text, result.warnings)
+        _set_city(result, line.text, result.warnings, self._rules)
         return [title_plate_overlay(plate, line.text, result.city_matched)]
 
     def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
@@ -115,14 +114,14 @@ class Pipeline:
             stage = time.perf_counter()
             lines = self._engine.read_block(crop)
             result.timings.ocr += _ms_since(stage)
-            card = market_card_from_lines(lines, partial=region.partial)
+            card = market_card_from_lines(lines, partial=region.partial, rules=self._rules)
             log.debug("card at %s: %s -> %s", region.box, [line.text for line in lines], card)
             overlays.extend(card_overlays(region, card))
             if card is None:
                 continue
             if result.screen == "purchase":
                 overlays.extend(self._read_stock(image, region, card, result))
-            validate(card, self._items)
+            validate(card, self._rules)
             result.cards.append(card)
         return overlays
 
@@ -185,7 +184,7 @@ class Pipeline:
         elif line is None:
             row.warnings.append("city name unreadable; city unknown")
         else:
-            _set_city(row, line.text, row.warnings)
+            _set_city(row, line.text, row.warnings, self._rules)
 
         overlays = []
         for cell in region.cells:
@@ -195,11 +194,11 @@ class Pipeline:
             stage = time.perf_counter()
             lines = self._engine.read_block(crop)
             result.timings.ocr += _ms_since(stage)
-            good = priced_good_from_lines(lines, partial=cell.partial)
+            good = priced_good_from_lines(lines, partial=cell.partial, rules=self._rules)
             log.debug("goods cell at %s: %s -> %s", cell.box, [line.text for line in lines], good)
             overlays.append(goods_cell_overlay(cell, good))
             if good is not None:
-                validate(good, self._items)
+                validate(good, self._rules)
                 row.goods.append(good)
         log.debug("city card at %s: %r -> %s", region.box, row.city_raw, row.city_matched)
         if row.city_raw is None and not row.goods:
@@ -207,9 +206,9 @@ class Pipeline:
         return row, overlays
 
 
-def _set_city(target: ImageResult | PopupCityRow, raw: str, warnings: list[str]) -> None:
+def _set_city(target: ImageResult | PopupCityRow, raw: str, warnings: list[str], rules: Rules) -> None:
     """Fill in the city read as ``raw`` and its match; warn into ``warnings`` when nothing matches."""
-    match = match_city(raw)
+    match = match_city(raw, rules)
     target.city_raw, target.city_matched, target.city_score = raw, match.matched, match.score
     log.debug("city %r -> %s (%s)", raw, match.matched, match.score)
     if match.matched is None:

@@ -1,9 +1,14 @@
 """Seam B: OCR text lines of a market card's text area in, typed card fields out; no engine needed."""
 
+from pathlib import Path
+
 import pytest
+
+from conftest import write_rules
 
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock
+from uncharted_waters_ocr.rules import load_rules
 
 ROW_HEIGHT = 30
 
@@ -306,3 +311,13 @@ def test_stock_the_game_never_shows_is_none(text: str) -> None:
 @pytest.mark.parametrize(("text", "stock"), [("9999", 9999), ("10K", 10000), ("1.5M", 1500000), ("0", 0)])
 def test_stock_at_the_edges_of_the_display_format(text: str, stock: int) -> None:
     assert parse_stock(text) == stock
+
+
+def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:
+    rules = load_rules(write_rules(tmp_path, items=[{"name": "Rum", "weight": 9, "base_price": 120}]))
+
+    rum = market_card_from_lines(rows("Rum", "Price 120 (100%)", "Weight 9"), rules=rules)
+    diamonds = market_card_from_lines(rows("Diamonds", "Price 1222 (102%)", "Weight 80"), rules=rules)
+
+    assert rum is not None and rum.item_matched == "Rum"
+    assert diamonds is not None and diamonds.item_matched is None

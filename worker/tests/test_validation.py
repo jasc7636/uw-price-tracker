@@ -1,9 +1,15 @@
-"""Seam B: fuzzy matching and validation of what OCR read against the known names and item table, no engine needed."""
+"""Seam B: fuzzy matching and validation of what OCR read against the rules file, no engine needed."""
+
+import json
+from pathlib import Path
 
 import pytest
 
+from conftest import GROUND_TRUTH, write_rules
+
 from uncharted_waters_ocr.models import MarketCard, PricedGood
-from uncharted_waters_ocr.validation import CITIES, ITEMS, ItemInfo, NameMatch, match_city, match_item, validate
+from uncharted_waters_ocr.rules import Rules, load_rules
+from uncharted_waters_ocr.validation import NameMatch, match_city, match_item, validate
 
 
 def test_exact_city_name_matches_with_full_score() -> None:
@@ -55,19 +61,6 @@ def test_empty_read_gives_no_city_and_no_score(raw: str | None) -> None:
     assert match_city(raw) == NameMatch(None, None)
 
 
-def test_cities_are_the_40_from_the_readme() -> None:
-    assert len(CITIES) == len(set(CITIES)) == 40
-    assert {"Nassau", "St. George’s", "Athens", "Santo Domingo", "Rio de Janeiro"} <= set(CITIES)
-
-
-def test_items_are_the_20_goods_with_weight_and_base_price_unset() -> None:
-    assert sorted(ITEMS) == [
-        "Agate", "Alcohol", "Bananas", "Carpets", "Cloth", "Diamonds", "Dye", "Firearms", "Fish", "Gold",
-        "Leather", "Meat", "Medicine", "Paper", "Peanuts", "Pearls", "Porcelain", "Tea Leaves", "Tin", "Tobacco",
-    ]  # fmt: skip
-    assert all(info == ItemInfo(weight=None, base_price=None) for info in ITEMS.values())
-
-
 def test_item_names_match_like_cities() -> None:
     assert match_item("tea  leaves") == NameMatch("Tea Leaves", 100)
     assert match_item("Tobaco").matched == "Tobacco"
@@ -75,14 +68,38 @@ def test_item_names_match_like_cities() -> None:
     assert match_item("Me") == NameMatch(None, 66.7)  # 2 * 2 / 6 against "Meat"
 
 
+def test_threshold_comes_from_the_rules(tmp_path: Path) -> None:
+    strict = load_rules(write_rules(tmp_path, name_match_threshold=90))
+
+    assert match_city("Cape Tovvn", strict) == NameMatch(None, match_city("Cape Tovvn").score)
+    assert match_city("Cape Town", strict).matched == "Cape Town"
+
+
+def test_names_come_from_the_rules(tmp_path: Path) -> None:
+    items = [{"name": "Rum", "weight": 9, "base_price": 120}]
+    rules = load_rules(write_rules(tmp_path, cities=["Tortuga"], items=items))
+
+    assert match_city("Tortuga", rules).matched == "Tortuga"
+    assert match_city("Boston", rules).matched is None
+    assert match_item("Rum", rules).matched == "Rum"
+
+
 # Validation of what was read: warnings only, values untouched.
 
-TABLE = {"Diamonds": ItemInfo(weight=80, base_price=1200), "Dye": ItemInfo()}
-"""A test item table: Diamonds filled in, Dye still unset."""
+
+@pytest.fixture
+def rules(tmp_path: Path) -> Rules:
+    """Test rules: Diamonds known, Dye entirely unknown, Silk with only a base price."""
+    items = [
+        {"name": "Diamonds", "weight": 80, "base_price": 1200},
+        {"name": "Dye", "weight": None, "base_price": None},
+        {"name": "Silk", "weight": None, "base_price": 600},
+    ]
+    return load_rules(write_rules(tmp_path, items=items, stock={"min": 0, "max": 99999}))
 
 
 def diamonds_card(**fields: object) -> MarketCard:
-    """A Diamonds card at 102% that agrees with ``TABLE``; ``fields`` override."""
+    """A Diamonds card at 102% that agrees with ``rules``; ``fields`` override."""
     values: dict[str, object] = {
         "item_raw": "Diamonds", "item_matched": "Diamonds", "item_score": 100.0,
         "price": 1224, "price_pct": 102, "weight": 80,
@@ -91,112 +108,198 @@ def diamonds_card(**fields: object) -> MarketCard:
     return MarketCard.model_validate(values)
 
 
-def test_card_consistent_with_the_item_table_gets_no_warnings() -> None:
+def test_card_consistent_with_the_rules_gets_no_warnings(rules: Rules) -> None:
     card = diamonds_card()
 
-    validate(card, TABLE)
+    validate(card, rules)
 
     assert card.warnings == []
 
 
-def test_weight_that_differs_from_the_items_weight_is_flagged_and_kept() -> None:
+def test_weight_that_differs_from_the_items_weight_is_flagged_and_kept(rules: Rules) -> None:
     card = diamonds_card(weight=30)
 
-    validate(card, TABLE)
+    validate(card, rules)
 
     assert card.weight == 30
-    assert card.warnings == ["weight 30 is not the item table's 80 for Diamonds; misread or wrong item match"]
+    assert card.warnings == ["weight 30 is not the rules' 80 for Diamonds; misread or wrong item match"]
 
 
-def test_price_off_by_more_than_2_percent_is_flagged_and_kept() -> None:
-    # 1200 * 102% = 1224; 1254 is 2.5% above it.
-    card = diamonds_card(price=1254)
-
-    validate(card, TABLE)
-
-    assert card.price == 1254
-    assert card.warnings == [
-        "price 1254 is not within 2% of 1224 (base price 1200 for Diamonds at 102%); misread price or percentage"
-    ]
-
-
-@pytest.mark.parametrize("price", [1200, 1224, 1248])  # 1224 -1.96%, exact, +1.96%
-def test_price_within_2_percent_is_accepted(price: int) -> None:
+@pytest.mark.parametrize("price", [1218, 1224, 1229])  # 101.5, 102.0, 102.42% of 1200
+def test_price_whose_percentage_rounds_to_the_shown_one_is_consistent(rules: Rules, price: int) -> None:
     card = diamonds_card(price=price)
 
-    validate(card, TABLE)
+    validate(card, rules)
 
     assert card.warnings == []
 
 
-def test_unset_table_entries_skip_the_item_table_checks() -> None:
-    card = MarketCard(item_raw="Dye", item_matched="Dye", price=5000, price_pct=100, weight=999)
+def test_price_off_by_one_digit_is_flagged_and_kept(rules: Rules) -> None:
+    # 1234 instead of 1224: 102.83% of 1200, which the game would show as 103%.
+    card = diamonds_card(price=1234)
 
-    validate(card, TABLE)
+    validate(card, rules)
 
-    assert card.warnings == []
-
-
-def test_unmatched_item_skips_the_item_table_checks() -> None:
-    card = diamonds_card(item_raw="Dlxmxnds", item_matched=None, item_score=60.0, price=9, weight=1)
-
-    validate(card, TABLE)
-
-    assert card.warnings == []
-
-
-def test_popup_good_gets_the_price_check() -> None:
-    good = PricedGood(item_raw="Diamonds", item_matched="Diamonds", price=1300, price_pct=102)
-
-    validate(good, TABLE)
-
-    assert good.price == 1300
-    assert good.warnings == [
-        "price 1300 is not within 2% of 1224 (base price 1200 for Diamonds at 102%); misread price or percentage"
+    assert card.price == 1234
+    assert card.warnings == [
+        "price 1234 is 103% of the base price 1200 for Diamonds, not the 102% read; misread price or percentage"
     ]
 
 
-def test_the_hardcoded_item_table_is_used_by_default() -> None:
-    # ITEMS is still empty, so only plausibility could warn, and these values are plausible.
-    card = MarketCard(item_raw="Diamonds", item_matched="Diamonds", price=1, price_pct=100, weight=1)
+def test_percentage_off_by_one_digit_is_flagged_and_kept(rules: Rules) -> None:
+    card = diamonds_card(price_pct=108)
+
+    validate(card, rules)
+
+    assert card.price_pct == 108
+    assert card.warnings == [
+        "price 1224 is 102% of the base price 1200 for Diamonds, not the 108% read; misread price or percentage"
+    ]
+
+
+@pytest.mark.parametrize(("price", "pct", "consistent"), [(1230, 103, True), (1230, 102, False), (1206, 101, True)])
+def test_half_a_percent_rounds_up(rules: Rules, price: int, pct: int, consistent: bool) -> None:
+    # 1230 and 1206 are exactly 102.5% and 100.5% of 1200; rounding half to even would give 102% and 100%.
+    card = diamonds_card(price=price, price_pct=pct)
+
+    validate(card, rules)
+
+    assert (card.warnings == []) is consistent, card.warnings
+
+
+def test_unknown_weight_and_base_price_skip_their_checks(rules: Rules) -> None:
+    card = MarketCard(item_raw="Dye", item_matched="Dye", price=5000, price_pct=100, weight=999)
+
+    validate(card, rules)
+
+    assert card.warnings == []
+
+
+def test_unknown_weight_skips_only_the_weight_check(rules: Rules) -> None:
+    card = MarketCard(item_raw="Silk", item_matched="Silk", price=700, price_pct=100, weight=999)
+
+    validate(card, rules)
+
+    assert card.warnings == [
+        "price 700 is 117% of the base price 600 for Silk, not the 100% read; misread price or percentage"
+    ]
+
+
+def test_porcelain_is_unknown_in_the_bundled_rules() -> None:
+    card = MarketCard(item_raw="Porcelain", item_matched="Porcelain", price=300, price_pct=100, weight=30)
 
     validate(card)
 
     assert card.warnings == []
 
 
-def test_price_of_zero_is_flagged_and_kept_even_without_an_item_match() -> None:
+def test_unmatched_item_skips_the_item_checks(rules: Rules) -> None:
+    card = diamonds_card(item_raw="Dlxmxnds", item_matched=None, item_score=60.0, price=9, weight=1)
+
+    validate(card, rules)
+
+    assert card.warnings == []
+
+
+def test_popup_good_gets_the_price_check(rules: Rules) -> None:
+    good = PricedGood(item_raw="Diamonds", item_matched="Diamonds", price=1300, price_pct=102)
+
+    validate(good, rules)
+
+    assert good.price == 1300
+    assert good.warnings == [
+        "price 1300 is 108% of the base price 1200 for Diamonds, not the 102% read; misread price or percentage"
+    ]
+
+
+def test_the_bundled_rules_are_used_by_default() -> None:
+    card = MarketCard(item_raw="Diamonds", item_matched="Diamonds", price=1224, price_pct=102, weight=30)
+
+    validate(card)
+
+    assert card.warnings == ["weight 30 is not the rules' 80 for Diamonds; misread or wrong item match"]
+
+
+def test_price_of_zero_is_flagged_and_kept_even_without_an_item_match(rules: Rules) -> None:
     good = PricedGood(item_raw="Dlxmxnds", price=0, price_pct=100)
 
-    validate(good, TABLE)
+    validate(good, rules)
 
     assert good.price == 0
     assert good.warnings == ["price 0 is not a positive number; misread"]
 
 
-def test_weight_of_zero_is_flagged_and_kept() -> None:
+def test_weight_of_zero_is_flagged_and_kept(rules: Rules) -> None:
     card = MarketCard(item_raw="Dye", item_matched="Dye", price=120, price_pct=100, weight=0)
 
-    validate(card, TABLE)
+    validate(card, rules)
 
     assert card.weight == 0
     assert card.warnings == ["weight 0 is not a positive number; misread"]
 
 
 @pytest.mark.parametrize("pct", [84, 111, 0])
-def test_percentage_outside_the_plausible_range_is_flagged_and_kept(pct: int) -> None:
+def test_percentage_outside_the_plausible_range_is_flagged_and_kept(rules: Rules, pct: int) -> None:
     good = PricedGood(item_raw="Dye", item_matched="Dye", price=120, price_pct=pct)
 
-    validate(good, TABLE)
+    validate(good, rules)
 
     assert good.price_pct == pct
     assert good.warnings == [f"price percentage {pct}% is outside the plausible 85-110%; misread"]
 
 
 @pytest.mark.parametrize("pct", [85, 110])
-def test_percentage_at_the_ends_of_the_plausible_range_is_accepted(pct: int) -> None:
+def test_percentage_at_the_ends_of_the_plausible_range_is_accepted(rules: Rules, pct: int) -> None:
     good = PricedGood(item_raw="Dye", item_matched="Dye", price=120, price_pct=pct)
 
-    validate(good, TABLE)
+    validate(good, rules)
 
     assert good.warnings == []
+
+
+def test_plausible_range_comes_from_the_rules(tmp_path: Path) -> None:
+    wide = load_rules(write_rules(tmp_path, price_pct={"min": 50, "max": 150}))
+    good = PricedGood(item_raw="Porcelain", item_matched="Porcelain", price=120, price_pct=140)
+
+    validate(good, wide)
+
+    assert good.warnings == []
+
+
+@pytest.mark.parametrize("stock", [0, 99999])
+def test_stock_within_the_rules_limits_is_accepted(rules: Rules, stock: int) -> None:
+    card = diamonds_card(stock=stock)
+
+    validate(card, rules)
+
+    assert card.warnings == []
+
+
+def test_stock_outside_the_rules_limits_is_flagged_and_kept(rules: Rules) -> None:
+    card = diamonds_card(stock=100000)
+
+    validate(card, rules)
+
+    assert card.stock == 100000
+    assert card.warnings == ["stock 100000 is outside the plausible 0-99999; misread"]
+
+
+def labelled_readings() -> list[MarketCard | PricedGood]:
+    """Every card and popup good in the hand-labelled ground truth of the tracked test images."""
+    readings: list[MarketCard | PricedGood] = []
+    for path in sorted(GROUND_TRUTH.glob("*.json")):
+        truth = json.loads(path.read_text(encoding="utf-8"))
+        readings += [MarketCard.model_validate(card) for card in truth.get("cards", [])]
+        readings += [PricedGood.model_validate(g) for row in truth.get("city_rows", []) for g in row["goods"]]
+    return readings
+
+
+def test_every_labelled_reading_passes_the_bundled_rules() -> None:
+    readings = labelled_readings()
+    checked = [r for r in readings if r.item_matched not in (None, "Porcelain") and r.price and r.price_pct]
+    assert len(checked) >= 80, "the ground truth should hold the example readings"
+
+    for reading in readings:
+        validate(reading)
+
+    assert [(r.item_matched, r.price, r.price_pct, r.warnings) for r in readings if r.warnings] == []

@@ -9,14 +9,14 @@ import cv2
 import numpy as np
 import pytest
 
-from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS
+from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, write_rules
 
 from uncharted_waters_ocr.debug import DebugSink
 from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, PricedGood, Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
-from uncharted_waters_ocr.validation import CITIES, ITEMS, MATCH_THRESHOLD, ItemInfo
+from uncharted_waters_ocr.rules import default_rules, load_rules
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
 
@@ -99,7 +99,7 @@ MARKET_IMAGES = [p for p in TEST_IMAGES if _is_market_image(p)]
 
 @pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
 def test_every_market_image_has_a_labelled_city(image: Path) -> None:
-    assert ground_truth(image)["city_matched"] in CITIES
+    assert ground_truth(image)["city_matched"] in default_rules().cities
 
 
 @pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
@@ -108,7 +108,7 @@ def test_city_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
 
     assert result.city_matched == ground_truth(image)["city_matched"], (result.city_raw, result.warnings)
     assert result.city_raw is not None
-    assert result.city_score is not None and result.city_score >= MATCH_THRESHOLD
+    assert result.city_score is not None and result.city_score >= default_rules().name_match_threshold
 
 
 @pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
@@ -218,7 +218,7 @@ def test_every_popup_image_has_labelled_city_rows(image: Path) -> None:
     assert rows
     for row in rows:
         assert row.keys() == {"city_matched", "partial", "goods"}
-        assert row["city_matched"] in CITIES or row["goods"], "a city row needs a city or a priced good"
+        assert row["city_matched"] in default_rules().cities or row["goods"], "a city row needs a city or a priced good"
         for good in row["goods"]:
             assert good.keys() == {"item_matched", "price", "price_pct"}
             assert good["item_matched"] is not None or good["price"] is not None, "a good needs a name or a price"
@@ -371,13 +371,11 @@ def test_part_of_a_label_is_not_confirmed() -> None:
     assert result.screen == "unknown", result.warnings
 
 
-WRONG_TABLE = {name: ItemInfo(weight=1, base_price=1) for name in ITEMS}
-"""An item table that no real card agrees with."""
-
-
 @pytest.mark.parametrize("image", ["Screenshot_20250403-212831.png", "snapshot_101.jpg"])
-def test_cards_and_goods_are_validated_against_the_given_item_table(engine: OcrEngine, image: str) -> None:
-    result = Pipeline(engine, items=WRONG_TABLE).process(IMGS / image)
+def test_cards_and_goods_are_validated_against_the_given_rules(engine: OcrEngine, image: str, tmp_path: Path) -> None:
+    # Rules that no real card agrees with.
+    wrong = [{"name": name, "weight": 1, "base_price": 1} for name in default_rules().items]
+    result = Pipeline(engine, rules=load_rules(write_rules(tmp_path, items=wrong))).process(IMGS / image)
 
     entries: list[MarketCard | PricedGood] = [*result.cards, *(good for row in result.city_rows for good in row.goods)]
     checked = [e for e in entries if e.item_matched is not None and e.price is not None and e.price_pct is not None]
@@ -386,4 +384,4 @@ def test_cards_and_goods_are_validated_against_the_given_item_table(engine: OcrE
         assert any("base price" in warning for warning in entry.warnings), entry.warnings
     for card in result.cards:
         if card.item_matched is not None and card.weight is not None:
-            assert any("item table" in warning for warning in card.warnings), card.warnings
+            assert any("the rules' 1" in warning for warning in card.warnings), card.warnings
