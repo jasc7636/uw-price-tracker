@@ -2,7 +2,7 @@
 # Linux image of the OCR prototype, for the official engine comparison (accuracy,
 # time and peak RAM). Everything a run needs is built in; no run downloads anything.
 #
-#   docker build -t uw-ocr .
+#   docker build -t uw-ocr .        # from worker/
 #   docker run --rm --network none uw-ocr      # smoke tests, all three engines
 #
 # See README.md, "Docker image".
