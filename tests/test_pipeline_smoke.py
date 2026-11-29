@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from conftest import GROUND_TRUTH, IMGS, requires_rapidocr
+from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS
 
 from uncharted_waters_ocr.debug import DebugSink
 from uncharted_waters_ocr.models import Screen
@@ -17,10 +17,6 @@ from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engi
 from uncharted_waters_ocr.pipeline import Pipeline
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
-
-ENGINES = [
-    pytest.param("rapidocr", marks=requires_rapidocr),
-]
 
 
 def ground_truth(image: Path) -> dict[str, Any]:
@@ -39,10 +35,13 @@ def read_image(path: Path) -> Image | None:
     return cast(Image | None, cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR))
 
 
-class MisreadingEngine:
-    """An engine that reads the same wrong text everywhere."""
+class FixedTextEngine:
+    """An engine that reads the same text everywhere; by default a wrong one."""
 
-    name = "misreading"
+    name = "fixed-text"
+
+    def __init__(self, text: str = "Qwerty") -> None:
+        self._text = text
 
     def read_block(self, image: Image) -> list[TextLine]:
         line = self.read_line(image)
@@ -50,10 +49,10 @@ class MisreadingEngine:
 
     def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
         height, width = image.shape[:2]
-        return TextLine("Qwerty", Box(0, 0, width, height), 0.5)
+        return TextLine(self._text, Box(0, 0, width, height), 0.5)
 
 
-@pytest.fixture(scope="module", params=ENGINES)
+@pytest.fixture(scope="module", params=ENGINE_PARAMS)
 def engine(request: pytest.FixtureRequest) -> Iterator[OcrEngine]:
     yield build_engine(request.param)
 
@@ -116,8 +115,23 @@ def test_debug_dir_receives_an_annotated_copy(engine: OcrEngine, tmp_path: Path)
 
 @pytest.mark.parametrize("image", ["Screenshot_20250403-212831.png", "snapshot_101.jpg"])
 def test_candidates_whose_labels_ocr_rejects_give_unknown_with_what_was_read(image: str) -> None:
-    result = Pipeline(MisreadingEngine()).process(IMGS / image)
+    result = Pipeline(FixedTextEngine()).process(IMGS / image)
 
     assert result.errors == []
     assert result.screen == "unknown"
     assert any("Qwerty" in warning for warning in result.warnings), result.warnings
+
+
+def test_label_read_with_stray_marks_around_it_is_confirmed() -> None:
+    # Ornaments and the close button next to the popup title come out as junk.
+    engine = FixedTextEngine("oo | Products Info TNA x)")
+
+    result = Pipeline(engine).process(IMGS / "snapshot_101.jpg")
+
+    assert result.screen == "products_info", result.warnings
+
+
+def test_part_of_a_label_is_not_confirmed() -> None:
+    result = Pipeline(FixedTextEngine("Info")).process(IMGS / "snapshot_101.jpg")
+
+    assert result.screen == "unknown", result.warnings

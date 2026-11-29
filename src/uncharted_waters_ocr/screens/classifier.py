@@ -241,7 +241,17 @@ def _normalise(text: str) -> str:
 
 
 def _score(text: str, expected: str) -> float:
-    return float(fuzz.ratio(_normalise(text), _normalise(expected)))
+    """How well ``text`` matches ``expected``, 0-100.
+
+    The label is compared with every run of as many whole words in the read, so
+    that marks OCR picked up around it (ornaments, the popup's close button) don't
+    hide it. Whole words only: part of a label isn't the label, and a longer word
+    that contains it ("Sellers") isn't either.
+    """
+    words, label = _normalise(text).split(), _normalise(expected)
+    size = len(label.split())
+    runs = [" ".join(words[i : i + size]) for i in range(max(len(words) - size + 1, 1))]
+    return max(float(fuzz.ratio(run, label)) for run in runs)
 
 
 def _quote_reads(texts: Iterable[str | None]) -> str:

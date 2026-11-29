@@ -57,19 +57,38 @@ Uncharted Waters is a sea-trading game. You sail a ship between port cities acro
 
 ## Screenshot OCR prototype
 
-Setup (Python 3.12+):
+Setup (Python 3.12+), from the repository root:
 
 ```sh
 python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[rapidocr,dev]"   # Linux: .venv/bin/python
+.venv/Scripts/python -m pip install -e ".[rapidocr,tesseract,dev]"   # Linux: .venv/bin/python
+.venv/Scripts/python scripts/download_models.py
 ```
+
+Install only the extra of the engine you need. `rapidocr` covers `--engine rapidocr`; `tesseract` covers `--engine tessdata_best` and `--engine tessdata_fast`.
 
 Run (one JSON line per image on stdout, logs on stderr):
 
 ```sh
-python -m uncharted_waters_ocr --engine rapidocr [-o results.jsonl] [-v] [--debug-dir debug] FILE [FILE ...]
+python -m uncharted_waters_ocr --engine {rapidocr,tessdata_best,tessdata_fast} [-o results.jsonl] [-v] [--debug-dir debug] FILE [FILE ...]
 ```
 
-Model files live in `./models`, relative to the working directory. For now RapidOCR downloads its models there on first use.
+### Model files
+
+`scripts/download_models.py` puts every model at a pinned version, checked by SHA-256, into `./models` (git-ignored, relative to the working directory). Re-running it skips files that are already correct.
+
+| Engine | File | Source |
+| --- | --- | --- |
+| `rapidocr` | `models/rapidocr/ch_PP-OCRv5_det_mobile.onnx`, `en_PP-OCRv5_rec_mobile.onnx` | RapidOCR model repo, tag v3.10.0 (the same files and hashes rapidocr 3.10 pins) |
+| `tessdata_best` | `models/tessdata_best/eng.traineddata` | tesseract-ocr/tessdata_best, tag 4.1.0 |
+| `tessdata_fast` | `models/tessdata_fast/eng.traineddata` | tesseract-ocr/tessdata_fast, tag 4.1.0 |
+
+The engines never download anything at run time. If a file is missing, the program exits with code 2 and tells you to run the script.
+
+Packaging findings (checked on rapidocr 3.10.0 and tesserocr 2.13.0):
+
+- **rapidocr 3.x downloads models at first use** if you give it only a model folder (`Global.model_root_dir`). It fetches each missing ONNX file from modelscope.cn at engine construction. The adapter therefore passes explicit `Det.model_path` / `Rec.model_path`; with those set, rapidocr downloads nothing. The angle classifier is disabled and never loaded. The English recognition model carries its character dictionary inside the ONNX file, so no dictionary is fetched either.
+- **The tesserocr wheels bundle libtesseract but not tessdata**, on both Windows (`win_amd64`: Tesseract 5.5 and Leptonica DLLs, plus the MSVC OpenMP runtime) and Linux (`manylinux_2_28_x86_64`: libtesseract 5.5.4, Leptonica). You don't need a system Tesseract package, but you do need `eng.traineddata`. The download script provides it, and each engine loads it from its own `models/tessdata_*` folder, so a system `TESSDATA_PREFIX` doesn't matter.
+- Tesseract's thread count is capped with `OMP_THREAD_LIMIT=1` (and `OMP_NUM_THREADS=1`), set before tesserocr loads. On the Windows wheel, recognition uses about one core even without the cap. The cap is meant for OpenMP builds of libtesseract; whether Debian's package needs it is still to be checked in the Docker image (ticket 10).
 
 Tests: `python -m pytest`. Typecheck: `python -m mypy`.

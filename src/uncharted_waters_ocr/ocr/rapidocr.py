@@ -16,19 +16,24 @@ log = logging.getLogger(__name__)
 class RapidOcrEngine:
     name = "rapidocr"
 
-    def __init__(self, model_root_dir: Path) -> None:
-        model_root_dir.mkdir(parents=True, exist_ok=True)
+    def __init__(self, det_model: Path, rec_model: Path) -> None:
+        """Load the detection and recognition models from the given files.
+
+        Explicit model paths keep RapidOCR from downloading anything: given only a
+        model folder, it fetches missing models at first use.
+        """
         self._ocr = RapidOCR(
             params={
                 "Global.use_cls": False,
                 "Global.log_level": "error",  # an empty crop is not worth a warning
-                "Global.model_root_dir": str(model_root_dir),
+                "Det.model_path": str(det_model),
                 "Det.ocr_version": OCRVersion.PPOCRV5,
                 "Det.model_type": ModelType.MOBILE,
                 "Det.lang_type": LangDet.MULTI,
                 "Rec.ocr_version": OCRVersion.PPOCRV5,
                 "Rec.model_type": ModelType.MOBILE,
                 "Rec.lang_type": LangRec.EN,
+                "Rec.model_path": str(rec_model),
                 "EngineConfig.onnxruntime.intra_op_num_threads": 1,
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
             }

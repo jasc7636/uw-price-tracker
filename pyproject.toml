@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 rapidocr = ["rapidocr>=3.10,<4", "onnxruntime>=1.20"]
-tesseract = ["tesserocr>=2.7"]
+tesseract = ["tesserocr>=2.13,<3"]
 dev = ["pytest>=8", "mypy>=1.13"]
 
 [tool.setuptools.packages.find]
@@ -27,9 +27,9 @@ testpaths = ["tests"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["rapidocr.*"]
+module = ["rapidocr.*", "tesserocr.*"]
 ignore_missing_imports = true
