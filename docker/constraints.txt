@@ -1,0 +1,43 @@
+# Exact versions installed into the Docker image (pip install -c), so that every
+# build compares the engines on the same libraries. tesserocr 2.13.0's manylinux
+# wheel bundles libtesseract 5.5.4: this pin is the image's Tesseract version.
+# Regenerate from a dev venv with all extras installed:
+#   python -m pip freeze --exclude-editable
+# (Windows-only packages such as colorama are harmless here; Linux skips them.)
+annotated-types==0.8.0
+ast_serialize==0.13.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6
+colorlog==6.12.0
+flatbuffers==25.12.19
+idna==3.20
+iniconfig==2.3.1
+librt==0.17.0
+mypy==2.4.1
+mypy_extensions==1.2.0
+numpy==2.5.5
+omegaconf==2.4.0
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+packaging==26.4
+pathspec==1.1.1
+pillow==13.0.0
+pluggy==1.7.0
+protobuf==7.36.2
+pyclipper==1.4.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+pytest==9.2.0
+PyYAML==6.0.4
+RapidFuzz==3.14.6
+rapidocr==3.10.0
+requests==2.34.2
+shapely==2.2.0
+six==1.17.0
+tesserocr==2.13.0
+tqdm==4.70.1
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+urllib3==2.8.0

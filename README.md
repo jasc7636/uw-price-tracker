@@ -89,7 +89,7 @@ Packaging findings (checked on rapidocr 3.10.0 and tesserocr 2.13.0):
 
 - **rapidocr 3.x downloads models at first use** if you give it only a model folder (`Global.model_root_dir`). It fetches each missing ONNX file from modelscope.cn at engine construction. The adapter therefore passes explicit `Det.model_path` / `Rec.model_path`; with those set, rapidocr downloads nothing. The angle classifier is disabled and never loaded. The English recognition model carries its character dictionary inside the ONNX file, so no dictionary is fetched either.
 - **The tesserocr wheels bundle libtesseract but not tessdata**, on both Windows (`win_amd64`: Tesseract 5.5 and Leptonica DLLs, plus the MSVC OpenMP runtime) and Linux (`manylinux_2_28_x86_64`: libtesseract 5.5.4, Leptonica). You don't need a system Tesseract package, but you do need `eng.traineddata`. The download script provides it, and each engine loads it from its own `models/tessdata_*` folder, so a system `TESSDATA_PREFIX` doesn't matter.
-- Tesseract's thread count is capped with `OMP_THREAD_LIMIT=1` (and `OMP_NUM_THREADS=1`), set before tesserocr loads. On the Windows wheel, recognition uses about one core even without the cap. The cap is meant for OpenMP builds of libtesseract; whether Debian's package needs it is still to be checked in the Docker image (ticket 10).
+- Tesseract's thread count is capped with `OMP_THREAD_LIMIT=1` (and `OMP_NUM_THREADS=1`), set before tesserocr loads. On the Windows wheel, recognition uses about one core even without the cap. The cap is meant for OpenMP builds of libtesseract. The Linux wheel's libtesseract isn't one (it neither links nor bundles libgomp), so there the cap changes nothing; it stays in case the wheel's build changes.
 
 ### Comparing engines
 
@@ -114,3 +114,39 @@ done
 `--json SUMMARY` also writes the same summary as JSON. Keep that file out of the repository, e.g. next to the `.jsonl` files outside it. `--ground-truth` defaults to `tests/ground_truth`, and records are matched to it by image file name. Timing figures from Windows aren't representative; compare engine speed in the Docker image.
 
 Tests: `python -m pytest`. Typecheck: `python -m mypy`.
+
+### Docker image
+
+Linux is the production platform, so the official engine comparison (accuracy, time and peak RAM) runs in the Docker image. The image is Debian slim (`python:3.14.10-slim-trixie`, pinned by digest) with both extras installed at the exact versions in `docker/constraints.txt`. Tesseract is the libtesseract 5.5.4 bundled in the pinned tesserocr 2.13.0 wheel; the build fails if it's another version. The build runs `scripts/download_models.py`, so the image holds the same model files at the same versions and hashes as a local setup, in `/app/models`. A run downloads nothing and works with networking disabled. The image also contains the tracked test images and ground truth, the scoring script and GNU `time`.
+
+Build, from the repository root:
+
+```sh
+docker build -t uw-ocr .
+```
+
+Smoke tests, all three engines, no network (the image's default command):
+
+```sh
+docker run --rm --network none uw-ocr
+```
+
+Compare the engines: run each one over `tests/imgs`, measure each run's peak RAM and time, and score its output. Everything goes to the mounted folder `out` (`results-ENGINE.jsonl`, `time-ENGINE.txt`, `summary-ENGINE.json`); the scores also go to stderr:
+
+```sh
+mkdir -p out
+docker run --rm --network none -v "$PWD/out:/out" uw-ocr sh docker/compare_engines.sh /out
+```
+
+On Linux, add `--user "$(id -u):$(id -g)"` so that the files in `out` belong to you. In Git Bash on Windows, prefix the command with `MSYS_NO_PATHCONV=1` so the `/out` paths aren't rewritten. To process other screenshots, mount their folder and name it after the output folder: `-v "$PWD/shots:/shots:ro" … sh docker/compare_engines.sh /out /shots` (scoring then only covers the files that have ground truth).
+
+The same steps for one engine, by hand (`sh -c` so that the container, not your shell, expands `tests/imgs/*`):
+
+```sh
+docker run --rm --network none -v "$PWD/out:/out" uw-ocr sh -c \
+  '/usr/bin/time -f "peak RSS %M KB, wall %e s" python -m uncharted_waters_ocr --engine tessdata_best -o /out/results-tessdata_best.jsonl tests/imgs/*'
+docker run --rm --network none -v "$PWD/out:/out" uw-ocr \
+  python scripts/score.py /out/results-tessdata_best.jsonl --json /out/summary-tessdata_best.json
+```
+
+**Peak RAM** is GNU time's maximum resident set size (`%M`, in KB) of the whole CLI process over the whole run: Python, OpenCV, the engine and its loaded models. It's the figure that matters for a server worker that keeps one engine loaded. Per-image time comes from the score (`timings.total`); wall time also includes start-up and model loading. To check that an engine fits a memory budget, add e.g. `--memory 256m --memory-swap 256m` to `docker run`. A run that exceeds it is killed: on its own with exit code 137, under `compare_engines.sh` with "Command terminated by signal 9" in its `time-ENGINE.txt`. The limit is looser than peak RSS suggests, because RSS also counts shared libraries and model files that the kernel can drop and reload under pressure. For example, rapidocr peaked at about 200 MB RSS and still ran within a 150 MB limit.
