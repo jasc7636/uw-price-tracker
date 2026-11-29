@@ -49,7 +49,7 @@ class FixedTextEngine:
         line = self.read_line(image)
         return [line] if line else []
 
-    def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
         height, width = image.shape[:2]
         return TextLine(self._text, Box(0, 0, width, height), 0.5)
 
@@ -176,8 +176,10 @@ class StockBlindEngine:
     def read_block(self, image: Image) -> list[TextLine]:
         return self._engine.read_block(image)
 
-    def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
-        return None if allowlist == STOCK_ALLOWLIST else self._engine.read_line(image, allowlist)
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
+        if allowlist == STOCK_ALLOWLIST:
+            return None
+        return self._engine.read_line(image, allowlist, white_text)
 
 
 def test_unreadable_stock_strip_leaves_stock_null_with_a_warning(engine: OcrEngine) -> None:

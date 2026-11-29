@@ -180,26 +180,37 @@ _STOCK = re.compile(r"(\d+)(?:[.,](\d+))?\s*([KkMm])?")
 """A stock number: digits, maybe decimals (the dot may be misread as a comma), maybe a suffix."""
 _STOCK_SCALE = {"": 0, "K": 3, "M": 6}
 """Per suffix, the power of ten it stands for: also the most decimals a value with it has."""
-_STOCK_MAX_WHOLE_DIGITS = 3
-"""Before a suffix: at 1000K the game switches to M."""
+_STOCK_WHOLE_DIGITS = {"": (0, 4), "K": (2, 3), "M": (1, 3)}
+"""Per suffix, how many digits the whole part has (leading zeros aside): the game shows
+stock under 10K as is, then switches to K, and at 1000K to M."""
 
 
 def parse_stock(text: str) -> int | None:
     """The stock shown on a Purchase card's icon as an integer; None when unreadable.
 
-    The game shows small stock as is ("598") and larger stock with a suffix and up to
-    as many decimals as the suffix has digits, trailing zeros dropped ("45.812K" is
+    The game shows stock under 10K as is ("598") and larger stock with a suffix and up
+    to as many decimals as the suffix has digits, trailing zeros dropped ("45.812K" is
     45812, "19.83K" is 19830, "1.65M" is 1650000). The first number in ``text`` is
     taken, so that specks around it (the item's picture read as a dot) don't matter.
-    Decimals without a suffix mean the suffix was lost, so the size is unknown; more
-    than three digits before a suffix mean the dot was read as a digit ("122248K").
+
+    A read the game would never show means characters were lost or misread, so it is
+    unreadable rather than a wrong number:
+    - decimals without a suffix: the suffix was lost ("45.812");
+    - a whole part too long or too short for its suffix: the dot was read as a digit
+      ("122248K"), or leading digits or the dot and suffix were lost ("1.326K", "45812");
+    - a dot right before a suffixed number without decimals: it was the number's
+      decimal point, and the digits before it were lost (".12K" from "45.812K"). Before
+      a plain number, which has no decimals, a dot is a speck (".6135").
     """
     match = _STOCK.search(text)
     if match is None:
         return None
     whole, decimals, suffix = match.group(1), match.group(2) or "", (match.group(3) or "").upper()
     scale = _STOCK_SCALE[suffix]
-    if len(decimals) > scale or (suffix and len(whole.lstrip("0")) > _STOCK_MAX_WHOLE_DIGITS):
+    fewest, most = _STOCK_WHOLE_DIGITS[suffix]
+    if len(decimals) > scale or not fewest <= len(whole.lstrip("0")) <= most:
+        return None
+    if suffix and not decimals and match.start() > 0 and text[match.start() - 1] in ".,":
         return None
     # The decimals filled up to the suffix's power of ten follow the whole part: 19.83K -> 19 830.
     return int(whole + decimals.ljust(scale, "0"))

@@ -43,10 +43,12 @@ class OcrEngine(Protocol):
         """Detect and read every text line in a multi-line region, in reading order."""
         ...
 
-    def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
         """Read a crop holding a single line of text.
 
         Characters outside ``allowlist`` (when given) are dropped. Returns None when
-        nothing is left.
+        nothing is left. ``white_text`` says the text is white lettering that colourful
+        parts of the background may overlap (the stock on an item's picture); an engine
+        that binarises its input can keep only the white, others may ignore the hint.
         """
         ...

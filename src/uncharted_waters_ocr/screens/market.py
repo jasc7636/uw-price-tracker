@@ -278,7 +278,7 @@ def is_sold_out(image: Image, strip: Box) -> bool:
 def read_stock_strip(image: Image, strip: Box, engine: OcrEngine) -> TextLine | None:
     """Read the stock in the strip (see ``CardRegion.stock_strip``), as text."""
     text_height = _STOCK_TEXT_HEIGHT / (_STRIP_BOTTOM - _STRIP_TOP) * strip.height
-    return engine.read_line(rescale_and_pad(_crop(image, strip), text_height), STOCK_ALLOWLIST)
+    return engine.read_line(rescale_and_pad(_crop(image, strip), text_height), STOCK_ALLOWLIST, white_text=True)
 
 
 def _crop(image: Image, box: Box) -> Image:

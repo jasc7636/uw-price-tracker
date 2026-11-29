@@ -1,4 +1,7 @@
-"""Tesseract adapter: one persistent tesserocr API, English LSTM model, grayscale + Otsu input."""
+"""Tesseract adapter: one persistent tesserocr API, English LSTM model, binarised input.
+
+Input is binarised by grayscale + Otsu, or for ``white_text`` reads by keeping the white pixels.
+"""
 
 import logging
 import os
@@ -10,7 +13,7 @@ import os
 os.environ["OMP_THREAD_LIMIT"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -35,6 +38,10 @@ _MAX_ENLARGEMENT = 4.0
 _MIN_GLYPH_AREA = 6
 """Smaller dark specks are noise, not glyphs, and don't count towards the glyph height."""
 
+_WHITE_MAX_SATURATION, _WHITE_MIN_VALUE = 60, 170
+"""White lettering (OpenCV HSV) for ``white_text`` reads; the edges of its glyphs are
+blended with the background, so the bounds are loose."""
+
 
 class TesseractEngine:
     def __init__(self, name: str, tessdata_dir: Path) -> None:
@@ -58,8 +65,8 @@ class TesseractEngine:
         log.debug("read_block: %s", [(line.text, round(line.confidence, 3)) for line in lines])
         return lines
 
-    def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
-        lines = self._recognise(image, PSM.SINGLE_LINE, allowlist)
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
+        lines = self._recognise(image, PSM.SINGLE_LINE, allowlist, white_text)
         text = " ".join(line.text for line in lines)
         if allowlist is not None:
             # The whitelist restricts recognition, but Tesseract still puts spaces
@@ -75,11 +82,11 @@ class TesseractEngine:
             confidence=min(line.confidence for line in lines),
         )
 
-    def _recognise(self, image: Image, psm: PSM, allowlist: str | None) -> list[TextLine]:
+    def _recognise(self, image: Image, psm: PSM, allowlist: str | None, white_text: bool = False) -> list[TextLine]:
         height, width = image.shape[:2]
         if height == 0 or width == 0:
             return []
-        prepared = _prepare(image, single_line=psm == PSM.SINGLE_LINE)
+        prepared = _prepare(image, single_line=psm == PSM.SINGLE_LINE, white_text=white_text)
         binary = prepared.image
         api = self._api
         api.SetPageSegMode(psm)
@@ -123,9 +130,32 @@ class _Prepared:
         return Box(x0, y0, max(x1 - x0, 0), max(y1 - y0, 0))
 
 
-def _prepare(image: Image, single_line: bool) -> _Prepared:
-    """Grayscale + Otsu, dark text on white, small text enlarged, clutter removed, padded."""
-    gray = cast(Image, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image)
+def _prepare(image: Image, single_line: bool, white_text: bool = False) -> _Prepared:
+    """Binarised (grayscale + Otsu, or white pixels with ``white_text``), dark text on
+    white, small text enlarged, clutter removed, padded."""
+    source: Image
+    binarise: Callable[[Image], Image]
+    if white_text and image.ndim == 3:
+        # Otsu splits the crop by brightness alone, so a bright picture behind the
+        # lettering (bananas, a fish) merges with it; colour tells them apart.
+        source, binarise = image, _white_pixels
+    else:
+        source = cast(Image, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image)
+        binarise = _otsu(source)
+
+    binary = _clear_edge_blobs(binarise(source))
+    scale = _enlargement(binary)
+    if scale > 1:
+        enlarged = cast(Image, cv2.resize(source, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC))
+        binary = _clear_edge_blobs(binarise(enlarged))
+    if single_line:
+        binary = _keep_text_band(binary)
+    padded = cv2.copyMakeBorder(binary, _PADDING, _PADDING, _PADDING, _PADDING, cv2.BORDER_CONSTANT, value=255)
+    return _Prepared(cast(Image, np.ascontiguousarray(padded)), scale)
+
+
+def _otsu(gray: Image) -> Callable[[Image], Image]:
+    """Binarisation by the Otsu threshold of ``gray``, for it and its enlargement."""
     height, width = gray.shape[:2]
     # Crops carry other things near their edges (rounded button corners, ornaments,
     # the popup's close button), which would pull a whole-crop threshold away from
@@ -137,16 +167,14 @@ def _prepare(image: Image, single_line: bool) -> _Prepared:
     # Text covers less area than its background: if most of the centre came out
     # black, the text is light on dark and gets inverted.
     light_text = bool(np.count_nonzero(centre_binary) < centre_binary.size / 2)
+    return lambda image: _apply_threshold(image, threshold, light_text)
 
-    binary = _clear_edge_blobs(_apply_threshold(gray, threshold, light_text))
-    scale = _enlargement(binary)
-    if scale > 1:
-        enlarged = cast(Image, cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC))
-        binary = _clear_edge_blobs(_apply_threshold(enlarged, threshold, light_text))
-    if single_line:
-        binary = _keep_text_band(binary)
-    padded = cv2.copyMakeBorder(binary, _PADDING, _PADDING, _PADDING, _PADDING, cv2.BORDER_CONSTANT, value=255)
-    return _Prepared(cast(Image, np.ascontiguousarray(padded)), scale)
+
+def _white_pixels(image: Image) -> Image:
+    """Dark text (0) on white (255): the unsaturated, bright pixels of a BGR image are text."""
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    text = (hsv[:, :, 1] <= _WHITE_MAX_SATURATION) & (hsv[:, :, 2] >= _WHITE_MIN_VALUE)
+    return cast(Image, np.where(text, 0, 255).astype(np.uint8))
 
 
 def _apply_threshold(gray: Image, threshold: float, light_text: bool) -> Image:

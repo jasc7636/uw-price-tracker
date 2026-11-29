@@ -261,6 +261,7 @@ def test_stock_with_and_without_suffix(text: str, stock: int) -> None:
         ("45.812k", 45812),
         ("45,812K", 45812),  # a dot misread as a comma
         ("598.", 598),
+        (".6135", 6135),  # a plain number has no decimal point to lose: the dot is a speck
         ("K598", 598),  # a speck read as the suffix letter, before the number
     ],
 )
@@ -285,3 +286,23 @@ def test_stray_characters_around_the_stock(text: str, stock: int) -> None:
 )
 def test_unreadable_stock_is_none(text: str) -> None:
     assert parse_stock(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        ".12K",  # 45.812K with "45.8" hidden by the picture: the dot was its decimal point
+        "..987K",  # 39.987K with "39" lost
+        ",26K",
+        "1.326K",  # 51.326K with the "5" lost: under 10K the game shows the plain number
+        "9.5K",
+        "45812",  # 45.812K with dot and K lost: from 10K on the game uses the suffix
+    ],
+)
+def test_stock_the_game_never_shows_is_none(text: str) -> None:
+    assert parse_stock(text) is None
+
+
+@pytest.mark.parametrize(("text", "stock"), [("9999", 9999), ("10K", 10000), ("1.5M", 1500000), ("0", 0)])
+def test_stock_at_the_edges_of_the_display_format(text: str, stock: int) -> None:
+    assert parse_stock(text) == stock

@@ -63,7 +63,9 @@ class RapidOcrEngine:
         log.debug("read_block: %s", [(line.text, round(line.confidence, 3)) for line in lines])
         return lines
 
-    def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
+        # white_text is ignored: the recogniser reads colour input, and keeping only
+        # the white made it lose digits that the picture overlaps (scored on the stock).
         recognised: Any = self._ocr(image, use_det=False, use_cls=False, use_rec=True)
         if not recognised.txts:
             return None
