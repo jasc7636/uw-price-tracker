@@ -1,5 +1,84 @@
 {
   "file": "snapshot_003.jpg",
   "screen": "purchase",
-  "city_matched": "Manila"
+  "city_matched": "Manila",
+  "cards": [
+    {
+      "item_matched": "Dye",
+      "price": 277,
+      "price_pct": 92,
+      "weight": 20,
+      "partial": true
+    },
+    {
+      "item_matched": "Agate",
+      "price": 938,
+      "price_pct": 94,
+      "weight": 100,
+      "partial": true
+    },
+    {
+      "item_matched": "Tin",
+      "price": 331,
+      "price_pct": 95,
+      "weight": 25,
+      "partial": false
+    },
+    {
+      "item_matched": "Leather",
+      "price": 196,
+      "price_pct": 98,
+      "weight": 16,
+      "partial": false
+    },
+    {
+      "item_matched": "Carpets",
+      "price": 394,
+      "price_pct": 99,
+      "weight": 30,
+      "partial": false
+    },
+    {
+      "item_matched": "Meat",
+      "price": 91,
+      "price_pct": 101,
+      "weight": 6,
+      "partial": false
+    },
+    {
+      "item_matched": "Peanuts",
+      "price": 113,
+      "price_pct": 103,
+      "weight": 10,
+      "partial": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 158,
+      "price_pct": 105,
+      "weight": 11,
+      "partial": false
+    },
+    {
+      "item_matched": "Diamonds",
+      "price": 1265,
+      "price_pct": 105,
+      "weight": 80,
+      "partial": false
+    },
+    {
+      "item_matched": "Firearms",
+      "price": 1163,
+      "price_pct": 106,
+      "weight": 100,
+      "partial": false
+    },
+    {
+      "item_matched": "Alcohol",
+      "price": 928,
+      "price_pct": 109,
+      "weight": 65,
+      "partial": false
+    }
+  ]
 }

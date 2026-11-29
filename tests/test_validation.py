@@ -2,7 +2,7 @@
 
 import pytest
 
-from uncharted_waters_ocr.validation import CITIES, NameMatch, match_city
+from uncharted_waters_ocr.validation import CITIES, ITEMS, ItemInfo, NameMatch, match_city, match_item
 
 
 def test_exact_city_name_matches_with_full_score() -> None:
@@ -57,3 +57,18 @@ def test_empty_read_gives_no_city_and_no_score(raw: str | None) -> None:
 def test_cities_are_the_40_from_the_readme() -> None:
     assert len(CITIES) == len(set(CITIES)) == 40
     assert {"Nassau", "St. George’s", "Athens", "Santo Domingo", "Rio de Janeiro"} <= set(CITIES)
+
+
+def test_items_are_the_20_goods_with_weight_and_base_price_unset() -> None:
+    assert sorted(ITEMS) == [
+        "Agate", "Alcohol", "Bananas", "Carpets", "Cloth", "Diamonds", "Dye", "Firearms", "Fish", "Gold",
+        "Leather", "Meat", "Medicine", "Paper", "Peanuts", "Pearls", "Porcelain", "Tea Leaves", "Tin", "Tobacco",
+    ]  # fmt: skip
+    assert all(info == ItemInfo(weight=None, base_price=None) for info in ITEMS.values())
+
+
+def test_item_names_match_like_cities() -> None:
+    assert match_item("tea  leaves") == NameMatch("Tea Leaves", 100)
+    assert match_item("Tobaco").matched == "Tobacco"
+    assert match_item("Dy") == NameMatch("Dye", 80)  # 2 * 2 / 5
+    assert match_item("Me") == NameMatch(None, 66.7)  # 2 * 2 / 6 against "Meat"

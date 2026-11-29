@@ -1,5 +1,91 @@
 {
   "file": "Screenshot_20251103-174706.png",
   "screen": "sell",
-  "city_matched": "Cape Town"
+  "city_matched": "Cape Town",
+  "cards": [
+    {
+      "item_matched": "Diamonds",
+      "price": 1286,
+      "price_pct": 107,
+      "weight": 80,
+      "partial": false
+    },
+    {
+      "item_matched": "Peanuts",
+      "price": 120,
+      "price_pct": 109,
+      "weight": 10,
+      "partial": false
+    },
+    {
+      "item_matched": "Dye",
+      "price": 319,
+      "price_pct": 106,
+      "weight": 20,
+      "partial": false
+    },
+    {
+      "item_matched": "Cloth",
+      "price": 272,
+      "price_pct": 109,
+      "weight": 22,
+      "partial": false
+    },
+    {
+      "item_matched": "Bananas",
+      "price": 53,
+      "price_pct": 106,
+      "weight": 4,
+      "partial": false
+    },
+    {
+      "item_matched": "Firearms",
+      "price": 1167,
+      "price_pct": 106,
+      "weight": 100,
+      "partial": false
+    },
+    {
+      "item_matched": "Fish",
+      "price": 74,
+      "price_pct": 106,
+      "weight": 5,
+      "partial": false
+    },
+    {
+      "item_matched": "Meat",
+      "price": 87,
+      "price_pct": 97,
+      "weight": 6,
+      "partial": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 150,
+      "price_pct": 100,
+      "weight": 11,
+      "partial": false
+    },
+    {
+      "item_matched": "Tobacco",
+      "price": 480,
+      "price_pct": 96,
+      "weight": 50,
+      "partial": false
+    },
+    {
+      "item_matched": "Pearls",
+      "price": 757,
+      "price_pct": 101,
+      "weight": 68,
+      "partial": false
+    },
+    {
+      "item_matched": "Agate",
+      "price": 953,
+      "price_pct": 95,
+      "weight": 100,
+      "partial": false
+    }
+  ]
 }

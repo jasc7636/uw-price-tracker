@@ -1,5 +1,91 @@
 {
   "file": "snapshot_001.jpg",
   "screen": "sell",
-  "city_matched": "Hangzhou"
+  "city_matched": "Hangzhou",
+  "cards": [
+    {
+      "item_matched": null,
+      "price": 989,
+      "price_pct": 110,
+      "weight": 75,
+      "partial": true
+    },
+    {
+      "item_matched": null,
+      "price": 318,
+      "price_pct": 106,
+      "weight": 20,
+      "partial": true
+    },
+    {
+      "item_matched": "Pearls",
+      "price": 812,
+      "price_pct": 108,
+      "weight": 68,
+      "partial": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 157,
+      "price_pct": 105,
+      "weight": 11,
+      "partial": false
+    },
+    {
+      "item_matched": "Tobacco",
+      "price": 506,
+      "price_pct": 101,
+      "weight": 50,
+      "partial": false
+    },
+    {
+      "item_matched": "Cloth",
+      "price": 266,
+      "price_pct": 106,
+      "weight": 22,
+      "partial": false
+    },
+    {
+      "item_matched": "Bananas",
+      "price": 53,
+      "price_pct": 106,
+      "weight": 4,
+      "partial": false
+    },
+    {
+      "item_matched": "Peanuts",
+      "price": 111,
+      "price_pct": 101,
+      "weight": 10,
+      "partial": false
+    },
+    {
+      "item_matched": "Diamonds",
+      "price": 1139,
+      "price_pct": 95,
+      "weight": 80,
+      "partial": false
+    },
+    {
+      "item_matched": "Tea Leaves",
+      "price": 432,
+      "price_pct": 96,
+      "weight": 37,
+      "partial": false
+    },
+    {
+      "item_matched": "Meat",
+      "price": 88,
+      "price_pct": 98,
+      "weight": 6,
+      "partial": false
+    },
+    {
+      "item_matched": "Tin",
+      "price": 359,
+      "price_pct": 103,
+      "weight": 25,
+      "partial": false
+    }
+  ]
 }

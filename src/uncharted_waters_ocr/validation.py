@@ -1,7 +1,8 @@
 """Reference data and checks on what OCR read: known names and fuzzy matching against them."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from rapidfuzz import fuzz, process
 
@@ -49,6 +50,44 @@ CITIES: tuple[str, ...] = (
 )
 """Every city in the game, spelled as the game shows it (README table)."""
 
+
+@dataclass(frozen=True, slots=True)
+class ItemInfo:
+    """What is known about a good; unset until the item table is provided."""
+
+    weight: int | None = None
+    base_price: int | None = None
+
+
+ITEMS: Mapping[str, ItemInfo] = MappingProxyType(
+    {
+        name: ItemInfo()
+        for name in (
+            "Agate",
+            "Alcohol",
+            "Bananas",
+            "Carpets",
+            "Cloth",
+            "Diamonds",
+            "Dye",
+            "Firearms",
+            "Fish",
+            "Gold",
+            "Leather",
+            "Meat",
+            "Medicine",
+            "Paper",
+            "Peanuts",
+            "Pearls",
+            "Porcelain",
+            "Tea Leaves",
+            "Tin",
+            "Tobacco",
+        )
+    }
+)
+"""Every good in the game, spelled as the game shows it, with its weight and base price."""
+
 MATCH_THRESHOLD = 80.0
 """A name is only matched when its best score (0-100) reaches this."""
 
@@ -84,3 +123,8 @@ def match_name(raw: str | None, names: Sequence[str]) -> NameMatch:
 def match_city(raw: str | None) -> NameMatch:
     """Match an OCR read of a city name against ``CITIES``."""
     return match_name(raw, CITIES)
+
+
+def match_item(raw: str | None) -> NameMatch:
+    """Match an OCR read of a good's name against ``ITEMS``."""
+    return match_name(raw, tuple(ITEMS))

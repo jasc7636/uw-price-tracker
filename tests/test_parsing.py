@@ -1,0 +1,228 @@
+"""Seam B: OCR text lines of a market card's text area in, typed card fields out; no engine needed."""
+
+import pytest
+
+from uncharted_waters_ocr.ocr import Box, TextLine
+from uncharted_waters_ocr.parsing import market_card_from_lines
+
+ROW_HEIGHT = 30
+
+
+def rows(*texts: str, confidence: float = 0.9) -> list[TextLine]:
+    """One TextLine per text, stacked top to bottom like the lines of a card."""
+    return [
+        TextLine(text, Box(0, i * ROW_HEIGHT, 12 * len(text), ROW_HEIGHT - 6), confidence)
+        for i, text in enumerate(texts)
+    ]
+
+
+def test_complete_purchase_card() -> None:
+    card = market_card_from_lines(rows("Diamonds", "Price 1222 (102%)", "Weight 80"))
+
+    assert card is not None
+    assert (card.item_raw, card.item_matched, card.item_score) == ("Diamonds", "Diamonds", 100)
+    assert (card.price, card.price_pct, card.weight) == (1222, 102, 80)
+    assert card.partial is False
+    assert card.confidence == {"item": 0.9, "price": 0.9, "price_pct": 0.9, "weight": 0.9}
+
+
+def test_sell_card_profit_line_is_ignored() -> None:
+    card = market_card_from_lines(rows("Firearms", "Price 1167 (106%)", "Profit +12.4%", "Weight 100"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Firearms", 1167, 106, 100)
+
+
+def test_misread_labels_still_anchor_their_lines() -> None:
+    card = market_card_from_lines(rows("Pearls", "Prlce 813 (108%)", "Proflt +4.6%", "Welght 68"))
+
+    assert card is not None
+    assert (card.price, card.price_pct, card.weight) == (813, 108, 68)
+
+
+def test_label_glued_to_its_number() -> None:
+    card = market_card_from_lines(rows("Agate", "Price1030(103%)", "Weight100"))
+
+    assert card is not None
+    assert (card.price, card.price_pct, card.weight) == (1030, 103, 100)
+
+
+def test_digit_lookalikes_are_fixed_inside_numbers_only() -> None:
+    card = market_card_from_lines(rows("Cloth", "Price 1O3O (lO3%)", "Weight l00"))
+
+    assert card is not None
+    assert card.item_raw == "Cloth"
+    assert (card.price, card.price_pct, card.weight) == (1030, 103, 100)
+
+
+@pytest.mark.parametrize("price_line", ["Price 1222 (102%", "Price 1222 102 %", "Price 1222 (102 %)", "Price 1222 102%)"])
+def test_malformed_percentages(price_line: str) -> None:
+    card = market_card_from_lines(rows("Diamonds", price_line, "Weight 80"))
+
+    assert card is not None
+    assert (card.price, card.price_pct) == (1222, 102)
+
+
+def test_line_order_fallback_when_labels_are_unreadable() -> None:
+    card = market_card_from_lines(rows("Diamonds", "#$%& 1222 (102%)", "~~ 80"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1222, 102, 80)
+
+
+def test_line_order_fallback_skips_the_profit_line() -> None:
+    card = market_card_from_lines(rows("Dye", "319 (106%)", "+15.2%", "20"))
+
+    assert card is not None
+    assert (card.price, card.price_pct, card.weight) == (319, 106, 20)
+
+
+def test_boxes_on_the_same_row_are_read_as_one_line() -> None:
+    # RapidOCR may return a line as several boxes, in no particular order.
+    lines = [
+        TextLine("Price", Box(0, 30, 60, 24), 0.95),
+        TextLine("(102%)", Box(130, 31, 70, 24), 0.85),
+        TextLine("1222", Box(65, 29, 55, 24), 0.9),
+        TextLine("Diamonds", Box(0, 0, 100, 24), 0.99),
+        TextLine("Weight", Box(0, 60, 70, 24), 0.97),
+        TextLine("80", Box(75, 61, 25, 24), 0.96),
+    ]
+
+    card = market_card_from_lines(lines)
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1222, 102, 80)
+    assert card.confidence == {"item": 0.99, "price": 0.85, "price_pct": 0.85, "weight": 0.96}
+
+
+def test_partial_card_without_name() -> None:
+    # Weight 100 fits both Agate and Firearms: no name may be guessed from it.
+    card = market_card_from_lines(rows("Price 1030 (103%)", "Weight 100"), partial=True)
+
+    assert card is not None
+    assert card.partial is True
+    assert (card.item_raw, card.item_matched, card.item_score) == (None, None, None)
+    assert (card.price, card.price_pct, card.weight) == (1030, 103, 100)
+    assert "item" not in card.confidence
+
+
+def test_partial_card_without_price() -> None:
+    card = market_card_from_lines(rows("Tin"), partial=True)
+
+    assert card is not None
+    assert card.partial is True
+    assert card.item_matched == "Tin"
+    assert (card.price, card.price_pct, card.weight) == (None, None, None)
+    assert set(card.confidence) == {"item"}
+
+
+def test_partial_card_with_only_a_weight_is_dropped() -> None:
+    assert market_card_from_lines(rows("Weight 80"), partial=True) is None
+
+
+def test_card_with_nothing_readable_is_dropped() -> None:
+    assert market_card_from_lines([]) is None
+    assert market_card_from_lines(rows("~", "."), partial=True) is None
+
+
+def test_item_name_below_the_threshold_keeps_raw_text_and_score() -> None:
+    card = market_card_from_lines(rows("Qwerty", "Price 51 (102%)", "Weight 4"))
+
+    assert card is not None
+    assert card.item_raw == "Qwerty"
+    assert card.item_matched is None
+    assert card.item_score is not None and card.item_score < 80
+
+
+def test_item_name_misread_by_ocr_still_matches() -> None:
+    card = market_card_from_lines(rows("Diarnonds", "Price 1222 (102%)", "Weight 80"))
+
+    assert card is not None
+    assert card.item_raw == "Diarnonds"
+    assert card.item_matched == "Diamonds"
+    assert card.item_score is not None and 80 <= card.item_score < 100
+
+
+def test_speck_beside_the_name_does_not_replace_it() -> None:
+    # The thumbs-up badge in the card's corner can come out as a stray character.
+    card = market_card_from_lines(rows("e", "Leather", "Price 171 (86%)", "Weight 16"))
+
+    assert card is not None
+    assert card.item_raw == "Leather"
+
+
+def test_badge_read_as_a_digit_above_the_name_is_ignored() -> None:
+    card = market_card_from_lines(rows("0", "Diamonds", "Price 1286 (107%)", "Profit +22%", "Weight 80"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1286, 107, 80)
+
+
+def test_badge_digit_with_unreadable_labels() -> None:
+    card = market_card_from_lines(rows("0", "Diamonds", "1286 (107%)", "+22%", "80"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1286, 107, 80)
+
+
+def test_stray_letter_before_a_price_does_not_hide_it() -> None:
+    card = market_card_from_lines(rows("Tin", "Price e331 (95%)", "Weight 25"))
+
+    assert card is not None
+    assert (card.price, card.price_pct) == (331, 95)
+
+
+def test_lookalikes_inside_a_word_are_not_a_number() -> None:
+    card = market_card_from_lines(rows("Toolbox", "Price 51 (102%)", "Weight 4"))
+
+    assert card is not None
+    assert card.item_raw == "Toolbox"
+    assert card.price == 51
+
+
+def test_overlapping_boxes_on_the_weight_line() -> None:
+    # RapidOCR can detect a line as two overlapping boxes: the first cuts the
+    # number short, the second repeats the end of the label.
+    lines = [
+        TextLine("Tobacco", Box(0, 0, 100, 24), 0.99),
+        TextLine("Price 546 (109%)", Box(0, 30, 200, 24), 0.99),
+        TextLine("Weight5", Box(0, 60, 90, 24), 0.95),
+        TextLine("t 50", Box(70, 60, 45, 24), 0.84),
+    ]
+
+    card = market_card_from_lines(lines)
+
+    assert card is not None
+    assert card.weight == 50
+
+
+@pytest.mark.parametrize("raw", ["Dye |", "Tin )", "| Tin ;", "Tea Leaves !"])
+def test_specks_around_a_short_name_do_not_spoil_the_match(raw: str) -> None:
+    card = market_card_from_lines(rows(raw, "Price 51 (102%)", "Weight 4"))
+
+    assert card is not None
+    assert card.item_raw == raw, "the raw text stays as read"
+    assert card.item_matched == raw.strip("|;)! ")
+    assert card.item_score == 100
+
+
+def test_item_name_that_looks_like_a_label_is_a_name() -> None:
+    # "Porce" scores 80 against "price", as high as a misread "Prlce".
+    card = market_card_from_lines(rows("Porcelain", "Price 300 (100%)", "Weight 30"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.weight) == ("Porcelain", 300, 30)
+
+
+def test_digit_misread_inside_a_name_keeps_it_a_name() -> None:
+    card = market_card_from_lines(rows("Diam0nds", "Price 1222 (102%)", "Weight 80"))
+
+    assert card is not None
+    assert (card.item_raw, card.item_matched) == ("Diam0nds", "Diamonds")
+
+
+def test_digit_misread_inside_a_name_invents_no_numbers_without_labels() -> None:
+    card = market_card_from_lines(rows("Diam0nds", "1222 (102%)", "80"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1222, 102, 80)

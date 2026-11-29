@@ -12,7 +12,7 @@ import pytest
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS
 
 from uncharted_waters_ocr.debug import DebugSink
-from uncharted_waters_ocr.models import MARKET_SCREENS, Screen
+from uncharted_waters_ocr.models import MARKET_SCREENS, MarketCard, Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.validation import CITIES, MATCH_THRESHOLD
@@ -108,6 +108,47 @@ def test_city_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
     assert result.city_matched == ground_truth(image)["city_matched"], (result.city_raw, result.warnings)
     assert result.city_raw is not None
     assert result.city_score is not None and result.city_score >= MATCH_THRESHOLD
+
+
+@pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
+def test_every_market_image_has_labelled_cards(image: Path) -> None:
+    cards = ground_truth(image)["cards"]
+
+    assert cards
+    for card in cards:
+        assert card.keys() == {"item_matched", "price", "price_pct", "weight", "partial"}
+        assert card["item_matched"] is not None or card["price"] is not None, "a card needs a name or a price"
+
+
+def _partial_flags(cards: list[MarketCard]) -> list[bool]:
+    return [card.partial for card in cards]
+
+
+@pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
+def test_cards_found_match_ground_truth(pipeline: Pipeline, image: Path) -> None:
+    # Which cards are found, in reading order, and which are cut off; their field
+    # values are measured by the scoring script, not asserted here.
+    result = pipeline.process(image)
+
+    expected = [card["partial"] for card in ground_truth(image)["cards"]]
+    assert _partial_flags(result.cards) == expected, [(c.item_raw, c.price) for c in result.cards]
+    assert all(card.item_raw is not None or card.price is not None for card in result.cards)
+    assert result.timings.segment > 0 and result.timings.ocr > 0
+
+
+def test_cards_are_found_on_a_narrow_screen(pipeline: Pipeline, tmp_path: Path) -> None:
+    # No 592 px wide market screenshot exists yet; shrink a 1080 px one.
+    source = IMGS / "Screenshot_20251103-174706.png"
+    image = read_image(source)
+    assert image is not None
+    scale = 592 / image.shape[1]
+    narrow = tmp_path / source.name
+    write_image(narrow, cast(Image, cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)))
+
+    result = pipeline.process(narrow)
+
+    assert result.screen == "sell"
+    assert _partial_flags(result.cards) == [card["partial"] for card in ground_truth(source)["cards"]]
 
 
 def test_unreadable_title_plate_leaves_city_null_with_a_warning(pipeline: Pipeline, tmp_path: Path) -> None:

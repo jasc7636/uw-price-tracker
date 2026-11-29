@@ -2,19 +2,25 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 from pathlib import Path
 
 import cv2
 
+from uncharted_waters_ocr.models import MarketCard
 from uncharted_waters_ocr.ocr import Box, Image
 from uncharted_waters_ocr.screens.classifier import Classification
+from uncharted_waters_ocr.screens.market import CardRegion
 
 type Colour = tuple[int, int, int]
 """BGR."""
 
+type LineWeight = Literal["thin", "normal", "thick"]
+
 GREEN: Colour = (0, 200, 0)
 ORANGE: Colour = (0, 140, 255)
 RED: Colour = (0, 0, 230)
+CYAN: Colour = (230, 200, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +30,7 @@ class Overlay:
     box: Box
     label: str
     colour: Colour = GREEN
-    thick: bool = False
+    line: LineWeight = "normal"
 
 
 def classification_overlays(classification: Classification) -> list[Overlay]:
@@ -33,7 +39,7 @@ def classification_overlays(classification: Classification) -> list[Overlay]:
     for region in classification.regions:
         if region.label is not None:
             label = f"{region.label} (active)" if region.active else region.label
-            overlays.append(Overlay(region.box, label, GREEN, thick=region.active))
+            overlays.append(Overlay(region.box, label, GREEN, line="thick" if region.active else "normal"))
         else:
             name = region.kind.replace("_", " ")
             overlays.append(Overlay(region.box, f"rejected {name}: {region.text or 'no text'}", RED))
@@ -45,6 +51,22 @@ def title_plate_overlay(plate: Box, raw: str | None, matched: str | None) -> Ove
     if raw is None:
         return Overlay(plate, "city: unreadable", ORANGE)
     return Overlay(plate, f"city: {raw!r} -> {matched or 'no match'}", GREEN if matched else ORANGE)
+
+
+def card_overlays(region: CardRegion, card: MarketCard | None) -> list[Overlay]:
+    """The card box with what was read (green complete, orange partial, red dropped) and its text-area crop."""
+    text_area = Overlay(region.text_area, "", CYAN, line="thin")
+    if card is None:
+        return [Overlay(region.box, "dropped: no name or price", RED), text_area]
+    name = card.item_matched or (f"{card.item_raw!r}?" if card.item_raw else "?")
+    pct = f"{card.price_pct}%" if card.price_pct is not None else "?%"
+    label = f"{name} {_or_unknown(card.price)} ({pct}) w{_or_unknown(card.weight)}"
+    return [Overlay(region.box, label, ORANGE if card.partial else GREEN), text_area]
+
+
+def _or_unknown(value: int | None) -> str:
+    """The value, or "?" when it couldn't be read."""
+    return "?" if value is None else str(value)
 
 
 class DebugSink:
@@ -70,8 +92,10 @@ class DebugSink:
 
 def _draw_overlay(canvas: Image, overlay: Overlay, scale: float) -> None:
     box = overlay.box
-    thickness = max(1, round(scale * (6 if overlay.thick else 3)))
+    thickness = 1 if overlay.line == "thin" else max(1, round(scale * (6 if overlay.line == "thick" else 3)))
     cv2.rectangle(canvas, (box.x, box.y), (box.x + box.width, box.y + box.height), overlay.colour, thickness)
+    if not overlay.label:
+        return
     _draw_label(canvas, overlay.label, (box.x, box.y), overlay.colour, scale, below=box.y < 40 * scale)
 
 

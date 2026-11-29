@@ -30,6 +30,12 @@ class RapidOcrEngine:
                 "Det.ocr_version": OCRVersion.PPOCRV5,
                 "Det.model_type": ModelType.MOBILE,
                 "Det.lang_type": LangDet.MULTI,
+                # By default detection first enlarges every input to a short side of
+                # 736 px, which makes a card's text area 3x larger and detection 2-3x
+                # slower. The shared preprocess step already scales crops to a fixed
+                # text height, so the input is only rounded to RapidOCR's 32 px grid.
+                "Det.limit_type": "min",
+                "Det.limit_side_len": 32,
                 "Rec.ocr_version": OCRVersion.PPOCRV5,
                 "Rec.model_type": ModelType.MOBILE,
                 "Rec.lang_type": LangRec.EN,

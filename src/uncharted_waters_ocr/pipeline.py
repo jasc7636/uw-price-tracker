@@ -8,11 +8,12 @@ from typing import cast
 import cv2
 import numpy as np
 
-from uncharted_waters_ocr.debug import DebugSink, Overlay, classification_overlays, title_plate_overlay
+from uncharted_waters_ocr.debug import DebugSink, Overlay, card_overlays, classification_overlays, title_plate_overlay
 from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult
 from uncharted_waters_ocr.ocr import Image, OcrEngine
-from uncharted_waters_ocr.screens.classifier import classify
-from uncharted_waters_ocr.screens.market import find_title_plate, read_title_plate
+from uncharted_waters_ocr.parsing import market_card_from_lines
+from uncharted_waters_ocr.screens.classifier import Classification, classify
+from uncharted_waters_ocr.screens.market import card_text_crop, find_cards, find_title_plate, read_title_plate
 from uncharted_waters_ocr.validation import match_city
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ class Pipeline:
             overlays = classification_overlays(classification)
             if result.screen in MARKET_SCREENS:
                 overlays.extend(self._read_city(image, result))
+                overlays.extend(self._read_cards(image, classification, result))
 
             if self._debug is not None:
                 self._debug.write(path, image, overlays, caption=f"screen: {classification.screen}")
@@ -76,6 +78,34 @@ class Pipeline:
         if match.matched is None:
             result.warnings.append(f"city {line.text!r} matches no known city well enough (best score {match.score})")
         return [title_plate_overlay(plate, line.text, match.matched)]
+
+    def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
+        """Fill in the market screen's item cards; returns the debug overlays for them."""
+        stage = time.perf_counter()
+        regions = find_cards(image, _footer_top(classification))
+        crops = [card_text_crop(image, region) for region in regions]
+        result.timings.segment += _ms_since(stage)
+        if not regions:
+            result.warnings.append("no item cards found")
+            return []
+
+        overlays = []
+        for region, crop in zip(regions, crops, strict=True):
+            stage = time.perf_counter()
+            lines = self._engine.read_block(crop)
+            result.timings.ocr += _ms_since(stage)
+            card = market_card_from_lines(lines, partial=region.partial)
+            log.debug("card at %s: %s -> %s", region.box, [line.text for line in lines], card)
+            if card is not None:
+                result.cards.append(card)
+            overlays.extend(card_overlays(region, card))
+        return overlays
+
+
+def _footer_top(classification: Classification) -> int | None:
+    """Where the market's footer starts: the top of the confirmed Purchase / Sell buttons."""
+    buttons = [r.box.y for r in classification.regions if r.kind == "button" and r.confirmed]
+    return min(buttons) if buttons else None
 
 
 def _load_image(path: Path) -> Image:

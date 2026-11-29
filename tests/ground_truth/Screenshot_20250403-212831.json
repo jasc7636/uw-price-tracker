@@ -1,5 +1,91 @@
 {
   "file": "Screenshot_20250403-212831.png",
   "screen": "purchase",
-  "city_matched": "Boston"
+  "city_matched": "Boston",
+  "cards": [
+    {
+      "item_matched": "Diamonds",
+      "price": 1222,
+      "price_pct": 102,
+      "weight": 80,
+      "partial": false
+    },
+    {
+      "item_matched": "Bananas",
+      "price": 51,
+      "price_pct": 102,
+      "weight": 4,
+      "partial": false
+    },
+    {
+      "item_matched": "Agate",
+      "price": 1030,
+      "price_pct": 103,
+      "weight": 100,
+      "partial": false
+    },
+    {
+      "item_matched": "Carpets",
+      "price": 427,
+      "price_pct": 107,
+      "weight": 30,
+      "partial": false
+    },
+    {
+      "item_matched": "Pearls",
+      "price": 813,
+      "price_pct": 108,
+      "weight": 68,
+      "partial": false
+    },
+    {
+      "item_matched": "Fish",
+      "price": 76,
+      "price_pct": 109,
+      "weight": 5,
+      "partial": false
+    },
+    {
+      "item_matched": "Alcohol",
+      "price": 927,
+      "price_pct": 109,
+      "weight": 65,
+      "partial": false
+    },
+    {
+      "item_matched": "Tobacco",
+      "price": 546,
+      "price_pct": 109,
+      "weight": 50,
+      "partial": false
+    },
+    {
+      "item_matched": "Leather",
+      "price": 171,
+      "price_pct": 86,
+      "weight": 16,
+      "partial": false
+    },
+    {
+      "item_matched": "Paper",
+      "price": 125,
+      "price_pct": 96,
+      "weight": 13,
+      "partial": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 145,
+      "price_pct": 97,
+      "weight": 11,
+      "partial": false
+    },
+    {
+      "item_matched": "Dye",
+      "price": 293,
+      "price_pct": 98,
+      "weight": 20,
+      "partial": false
+    }
+  ]
 }
