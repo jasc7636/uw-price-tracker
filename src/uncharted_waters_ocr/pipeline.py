@@ -2,6 +2,7 @@
 
 import logging
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -32,7 +33,7 @@ from uncharted_waters_ocr.screens.market import (
     read_title_plate,
 )
 from uncharted_waters_ocr.screens.products_info import CityCardRegion, cell_text_crop, find_city_cards, read_city_name
-from uncharted_waters_ocr.validation import match_city
+from uncharted_waters_ocr.validation import ITEMS, ItemInfo, match_city, validate
 
 log = logging.getLogger(__name__)
 
@@ -42,9 +43,13 @@ class ImageLoadError(Exception):
 
 
 class Pipeline:
-    def __init__(self, engine: OcrEngine, debug: DebugSink | None = None) -> None:
+    def __init__(
+        self, engine: OcrEngine, debug: DebugSink | None = None, items: Mapping[str, ItemInfo] = ITEMS
+    ) -> None:
+        """``items`` is the item table that cards and goods are checked against."""
         self._engine = engine
         self._debug = debug
+        self._items = items
 
     def process(self, path: Path) -> ImageResult:
         """Process one image. Never raises: any failure becomes an error in the result."""
@@ -117,6 +122,7 @@ class Pipeline:
                 continue
             if result.screen == "purchase":
                 overlays.extend(self._read_stock(image, region, card, result))
+            validate(card, self._items)
             result.cards.append(card)
         return overlays
 
@@ -193,6 +199,7 @@ class Pipeline:
             log.debug("goods cell at %s: %s -> %s", cell.box, [line.text for line in lines], good)
             overlays.append(goods_cell_overlay(cell, good))
             if good is not None:
+                validate(good, self._items)
                 row.goods.append(good)
         log.debug("city card at %s: %r -> %s", region.box, row.city_raw, row.city_matched)
         if row.city_raw is None and not row.goods:

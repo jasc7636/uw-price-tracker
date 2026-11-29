@@ -1,10 +1,12 @@
-"""Reference data and checks on what OCR read: known names and fuzzy matching against them."""
+"""Reference data and checks on what OCR read: known names, fuzzy matching against them, and validation."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
 from rapidfuzz import fuzz, process
+
+from uncharted_waters_ocr.models import MarketCard, PricedGood
 
 CITIES: tuple[str, ...] = (
     "Stockholm",
@@ -128,3 +130,51 @@ def match_city(raw: str | None) -> NameMatch:
 def match_item(raw: str | None) -> NameMatch:
     """Match an OCR read of a good's name against ``ITEMS``."""
     return match_name(raw, tuple(ITEMS))
+
+
+_PLAUSIBLE_PCT = (85, 110)
+"""The price percentages the game shows (README: prices are 85-110% of the base price), inclusive."""
+
+_PRICE_TOLERANCE = 0.02
+"""A price may differ this much (as a fraction) from base price × percentage / 100."""
+
+
+def validate(target: MarketCard | PricedGood, items: Mapping[str, ItemInfo] = ITEMS) -> None:
+    """Add warnings to ``target`` for values that look misread; never change a value.
+
+    Plausibility checks always run. The checks against ``items`` run only for a matched
+    item, and each only once its table entry (weight, base price) is filled in.
+    """
+    info = items.get(target.item_matched) if target.item_matched is not None else None
+    _check_price(target, info)
+    if isinstance(target, MarketCard):
+        _check_weight(target, info)
+
+
+def _check_price(target: MarketCard | PricedGood, info: ItemInfo | None) -> None:
+    if target.price is not None and target.price <= 0:
+        target.warnings.append(f"price {target.price} is not a positive number; misread")
+    low, high = _PLAUSIBLE_PCT
+    if target.price_pct is not None and not low <= target.price_pct <= high:
+        target.warnings.append(f"price percentage {target.price_pct}% is outside the plausible {low}-{high}%; misread")
+    if info is None or info.base_price is None or target.price is None or target.price_pct is None:
+        return
+    expected = info.base_price * target.price_pct / 100
+    if abs(target.price - expected) > _PRICE_TOLERANCE * expected:
+        target.warnings.append(
+            f"price {target.price} is not within {_PRICE_TOLERANCE:.0%} of {expected:.0f} "
+            f"(base price {info.base_price} for {target.item_matched} at {target.price_pct}%); "
+            "misread price or percentage"
+        )
+
+
+def _check_weight(card: MarketCard, info: ItemInfo | None) -> None:
+    if card.weight is None:
+        return
+    if card.weight <= 0:
+        card.warnings.append(f"weight {card.weight} is not a positive number; misread")
+    if info is not None and info.weight is not None and card.weight != info.weight:
+        card.warnings.append(
+            f"weight {card.weight} is not the item table's {info.weight} for {card.item_matched}; "
+            "misread or wrong item match"
+        )

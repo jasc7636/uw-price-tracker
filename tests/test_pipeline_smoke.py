@@ -12,11 +12,11 @@ import pytest
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS
 
 from uncharted_waters_ocr.debug import DebugSink
-from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, Screen
+from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, PricedGood, Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
-from uncharted_waters_ocr.validation import CITIES, MATCH_THRESHOLD
+from uncharted_waters_ocr.validation import CITIES, ITEMS, MATCH_THRESHOLD, ItemInfo
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
 
@@ -369,3 +369,21 @@ def test_part_of_a_label_is_not_confirmed() -> None:
     result = Pipeline(FixedTextEngine("Info")).process(IMGS / "snapshot_101.jpg")
 
     assert result.screen == "unknown", result.warnings
+
+
+WRONG_TABLE = {name: ItemInfo(weight=1, base_price=1) for name in ITEMS}
+"""An item table that no real card agrees with."""
+
+
+@pytest.mark.parametrize("image", ["Screenshot_20250403-212831.png", "snapshot_101.jpg"])
+def test_cards_and_goods_are_validated_against_the_given_item_table(engine: OcrEngine, image: str) -> None:
+    result = Pipeline(engine, items=WRONG_TABLE).process(IMGS / image)
+
+    entries: list[MarketCard | PricedGood] = [*result.cards, *(good for row in result.city_rows for good in row.goods)]
+    checked = [e for e in entries if e.item_matched is not None and e.price is not None and e.price_pct is not None]
+    assert checked, "the image should give matched, priced entries"
+    for entry in checked:
+        assert any("base price" in warning for warning in entry.warnings), entry.warnings
+    for card in result.cards:
+        if card.item_matched is not None and card.weight is not None:
+            assert any("item table" in warning for warning in card.warnings), card.warnings
