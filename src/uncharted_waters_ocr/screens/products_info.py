@@ -233,4 +233,3 @@ def _reading_order(cells: tuple[GoodsCell, ...]) -> tuple[GoodsCell, ...]:
         else:
             rows.append([cell])
     return tuple(cell for row in rows for cell in sorted(row, key=lambda c: c.box.x))
-
