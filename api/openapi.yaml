@@ -1,0 +1,1455 @@
+openapi: 3.0.3
+info:
+  title: Uncharted Waters Prices API
+  version: 1.0.0
+  description: |
+    Shared market prices for Uncharted Waters, collected per alliance from
+    screenshots and screen recordings by OCR.
+
+    ## Access
+
+    There are no user accounts. Access is granted by capability tokens:
+
+    | Token    | Comes from                                   | Allows                                                        |
+    |----------|----------------------------------------------|---------------------------------------------------------------|
+    | `uwm_…`  | Member link `https://uw.example/#uwm_…`      | Read everything, upload                                       |
+    | `uwa_…`  | Admin link `https://uw.example/#uwa_…`       | Everything                                                    |
+    | `uwe_…`  | Returned once by `POST /uploads`             | `PATCH` / `DELETE` on the observations created by that upload |
+
+    - A token identifies its alliance, so paths contain no alliance id.
+    - Send the token as `Authorization: Bearer <token>` (preferred) or as
+      `?token=<token>`. If both are present and differ, the request fails
+      with `400`. The query form exists for `<img>`/`<video>` tags and
+      spreadsheet CSV imports. The server strips `token` from access logs.
+    - The secret part of a link lives in the URL fragment, so the browser
+      never sends it when the page loads. The web app reads it from
+      `location.hash`, removes it from the address bar and sends it on
+      every API call.
+    - `401`: token missing, unknown or rotated (always the same message).
+      `403`: valid token without permission for the operation.
+    - Edit tokens never expire and are not affected by
+      `POST /alliances/links:rotate`. They stop working only when all
+      observations they cover are deleted.
+    - Admin tokens are stored as SHA-256 hashes only. Member tokens are
+      stored encrypted (key from an environment variable) so that
+      `GET /alliances` can show the member link again. Edit tokens are
+      stored as hashes only.
+
+    ## Price cycles
+
+    All prices reset at the same moment for everyone, at fixed UTC times set
+    in server configuration (`PRICE_RESET_TIMES_UTC`, currently
+    `08:00,11:00,14:00,17:00,20:00`; the 20:00 cycle lasts until 08:00 the
+    next day). The schedule itself is not part of the API; responses that
+    depend on it carry `valid_until`, the time of the next reset.
+
+    A reading belongs to the cycle in which it was captured (`captured_at`).
+    Only readings from the current cycle count for prices, routes, coverage
+    and stats.
+
+    Within a cycle each (city, item) has exactly one price and percentage,
+    the same on the Purchase tab, the Sell tab and the Products Info popup.
+    The current price is the consensus of all current-cycle readings:
+
+    1. If an admin-edited reading exists, the most recently edited one wins.
+    2. Otherwise the majority value wins, weighted by OCR confidence.
+       Uploader-edited readings count as one reading with confidence 1.0.
+
+    Readings that disagree with the consensus have status `conflict`.
+    Stock changes during a cycle: `current_stock` is the newest captured
+    stock reading (an admin-edited reading still wins over OCR) and
+    `max_stock` the highest stock read in the cycle. Sold out is
+    `current_stock = 0`.
+
+    ## Conventions
+
+    - Errors: RFC 9457 `application/problem+json`.
+    - Timestamps: ISO-8601 UTC. IDs: ULIDs.
+    - City and item names are the canonical names (`City`, `Item`).
+    - CSV: send `Accept: text/csv` or `?format=csv` on endpoints that
+      list it.
+    - Pagination: `?cursor=…&limit=…`; the response carries `next_cursor`.
+
+servers:
+  - url: /api/v1
+
+tags:
+  - name: alliances
+  - name: prices
+  - name: uploads
+  - name: observations
+  - name: analysis
+
+security:
+  - bearerToken: []
+  - queryToken: []
+
+paths:
+  /alliances:
+    post:
+      operationId: createAlliance
+      tags: [alliances]
+      summary: Create an alliance
+      description: |
+        Needs no token. Rate-limited per IP. Returns both capability links;
+        the admin link is shown only here and by `links:rotate`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AllianceCreate'
+      responses:
+        '201':
+          description: Alliance created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllianceCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      operationId: getAlliance
+      tags: [alliances]
+      summary: Alliance of the token
+      description: Name, creation date, current-cycle stats and the member link.
+      x-roles: [member, admin]
+      responses:
+        '200':
+          description: The alliance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alliance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      operationId: deleteAlliance
+      tags: [alliances]
+      summary: Delete the alliance
+      description: Deletes the alliance with all observations, readings and media.
+      x-roles: [admin]
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /alliances/links:rotate:
+    post:
+      operationId: rotateAllianceLinks
+      tags: [alliances]
+      summary: Replace both capability links
+      description: |
+        Issues a new member link and a new admin link. Both old links stop
+        working immediately, including the admin link that made this call.
+        Edit tokens, observations and prices are not affected.
+      x-roles: [admin]
+      responses:
+        '200':
+          description: The new links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllianceLinks'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /prices:
+    get:
+      operationId: listPrices
+      tags: [prices]
+      summary: Current prices
+      description: One entry per (city, item) with a price in the current cycle.
+      x-roles: [member, admin]
+      parameters:
+        - name: city
+          in: query
+          schema:
+            $ref: '#/components/schemas/City'
+        - name: item
+          in: query
+          schema:
+            $ref: '#/components/schemas/Item'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Current prices
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceList'
+            text/csv:
+              schema:
+                type: string
+              example: |
+                city,item,price,price_pct,max_stock,current_stock,captured_at,readings,conflict,edited_by
+                Seville,Tobacco,412,88,52000,45812,2026-11-29T13:40:12Z,4,false,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /uploads:
+    post:
+      operationId: createUpload
+      tags: [uploads]
+      summary: Upload images and/or videos
+      description: |
+        Each accepted file becomes one observation that is processed in the
+        background. All frames of a video are merged into the readings of
+        its one observation.
+
+        The server sets `captured_at` of each file from EXIF / video
+        metadata, else from the file name (`Screenshot_20251129-133800`),
+        else the upload time. A wrong `captured_at` or city is corrected
+        later with `PATCH /observations/{oid}`. The uploader's name is not
+        recorded.
+
+        A file whose SHA-256 matches an existing observation of the alliance
+        is not stored again; the existing observation is returned with
+        `duplicate: true` and `editable: false`.
+
+        The response carries one `edit_token` that allows `PATCH` and
+        `DELETE` on every observation created by this request. It is shown
+        only once. It is missing when no file was accepted as new.
+
+        The response is `202` when at least one file was accepted (new or
+        duplicate). When every file is rejected, the request fails with
+        `400`, `413` or `415`.
+      x-roles: [member, admin]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  description: |
+                    Images (`png`, `jpg`, `webp`) and/or videos (`mp4`, `mov`).
+                    Per-file size, video length and total request size are
+                    limited by server configuration.
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '202':
+          description: Files accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /observations:
+    get:
+      operationId: listObservations
+      tags: [observations]
+      summary: List observations
+      description: Observations (uploaded files) of the alliance, newest upload first.
+      x-roles: [member, admin]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObservationStatus'
+        - name: city
+          in: query
+          description: Observations with at least one reading for this city.
+          schema:
+            $ref: '#/components/schemas/City'
+        - name: item
+          in: query
+          description: Observations with at least one reading for this item.
+          schema:
+            $ref: '#/components/schemas/Item'
+        - name: cycle
+          in: query
+          schema:
+            type: string
+            enum: [current, all]
+            default: all
+        - name: edited_by
+          in: query
+          description: |
+            `none`: no reading edited. `uploader` / `admin`: at least one
+            reading edited by that role.
+          schema:
+            type: string
+            enum: [none, uploader, admin]
+        - name: needs_review
+          in: query
+          description: |
+            `true`: observations with at least one reading that is
+            `rejected`, `conflict`, or unedited with warnings.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: A page of observations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObservationList'
+            text/csv:
+              schema:
+                type: string
+              example: |
+                id,kind,status,file_name,uploaded_at,captured_at,current_cycle,cities,readings,current,conflict,rejected,warnings,edited_by
+                01JE5Q…,video,done,rec_0412.mp4,2026-11-29T13:45:02Z,2026-11-29T13:38:00Z,true,Seville;Lisbon,18,15,1,2,3,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /observations/{oid}:
+    parameters:
+      - $ref: '#/components/parameters/ObservationId'
+    get:
+      operationId: getObservation
+      tags: [observations]
+      summary: One observation with its readings
+      x-roles: [member, admin]
+      responses:
+        '200':
+          description: The observation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Observation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateObservation
+      tags: [observations]
+      summary: Correct, add or delete readings
+      description: |
+        Allowed with the admin token or the edit token of the upload that
+        created the observation.
+
+        Each entry in `readings` is one of:
+        - `{id, <fields>}`: change fields of an existing reading. The
+          reading is validated again; a rejected reading that becomes valid
+          counts from now on.
+        - `{id, delete: true}`: remove the reading.
+        - `{city, item, price, …}` without `id`: add a reading the OCR missed.
+
+        Changed and added readings get `edited_by` (`admin` or `uploader`)
+        and `edited_at`. Changing `captured_at` can move all readings of the
+        observation into another cycle. Affected prices are recalculated.
+      x-roles: [admin, edit]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObservationPatch'
+            example:
+              captured_at: '2026-11-29T13:38:00Z'
+              readings:
+                - id: r_02
+                  item: Pearls
+                - id: r_07
+                  delete: true
+                - city: Seville
+                  item: Dye
+                  price: 301
+                  price_pct: 95
+      responses:
+        '200':
+          description: The updated observation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Observation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The observation is still `queued` or `processing`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    delete:
+      operationId: deleteObservation
+      tags: [observations]
+      summary: Delete an observation
+      description: |
+        Allowed with the admin token or the edit token of the upload that
+        created the observation. Removes the observation, its readings and
+        its media. Affected prices are recalculated.
+      x-roles: [admin, edit]
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /observations/{oid}/media:
+    parameters:
+      - $ref: '#/components/parameters/ObservationId'
+    get:
+      operationId: getObservationMedia
+      tags: [observations]
+      summary: Original image or video
+      description: |
+        The uploaded file with its original content type. Supports `Range`
+        requests for video scrubbing. Works with `?token=` in `<img>` and
+        `<video>` tags.
+      x-roles: [member, admin]
+      parameters:
+        - name: Range
+          in: header
+          schema:
+            type: string
+          example: bytes=0-1048575
+      responses:
+        '200':
+          description: The whole file
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/webp:
+              schema: {type: string, format: binary}
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/quicktime:
+              schema: {type: string, format: binary}
+        '206':
+          description: The requested byte range
+          content:
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/quicktime:
+              schema: {type: string, format: binary}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '416':
+          description: Range not satisfiable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /routes:
+    get:
+      operationId: listRoutes
+      tags: [analysis]
+      summary: Best trade routes
+      description: |
+        Ranks routes by `net_gain` using current-cycle prices only.
+
+        A route is a sequence of stops. At each stop the ship first sells,
+        then buys for the next stop; at the last stop it only sells. A city
+        has one price per item, so buying in A and selling in B gains
+        `price(B) − price(A)` per unit.
+
+        Goods given in `items` are already on board. They take up capacity
+        and can be sold at any stop. Their purchase price is unknown, so
+        selling them counts their full sale price as gain; cargo still on
+        board at the end counts as 0.
+
+        Quantities are limited by free capacity (item weights from the item
+        table) and, with `use_stock`, by the stock read in the buying city.
+      x-roles: [member, admin]
+      parameters:
+        - name: capacity
+          in: query
+          required: true
+          description: Total cargo weight capacity of the ship.
+          schema:
+            type: integer
+            minimum: 1
+        - name: from
+          in: query
+          description: Start city. If omitted, routes may start anywhere.
+          schema:
+            $ref: '#/components/schemas/City'
+        - name: legs
+          in: query
+          description: Maximum number of sailings (stops − 1).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+            default: 1
+        - name: items
+          in: query
+          description: |
+            Goods already on board, as `<item>:<quantity>`. Repeat the
+            parameter for several goods, e.g.
+            `items=Tobacco:120&items=Tea%20Leaves:40`. Fails with `422` when
+            their total weight exceeds `capacity`.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              pattern: '^[^:]+:[0-9]+$'
+          example: ['Tobacco:120', 'Tea Leaves:40']
+        - name: use_stock
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: Ranked routes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /coverage:
+    get:
+      operationId: getCoverage
+      tags: [analysis]
+      summary: Cities and goods without prices in the current cycle
+      description: Cities without prices first, then by fewest prices.
+      x-roles: [member, admin]
+      parameters:
+        - $ref: '#/components/parameters/Format'
+      responses:
+        '200':
+          description: Coverage of the current cycle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Coverage'
+            text/csv:
+              schema:
+                type: string
+              example: |
+                city,prices,items_missing,conflicts,last_captured_at
+                Darwin,0,Agate;Alcohol;…,0,
+                Lisbon,3,Agate;…,1,2026-11-29T13:02:44Z
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+      description: Member (`uwm_…`), admin (`uwa_…`) or edit (`uwe_…`) token. Preferred.
+    queryToken:
+      type: apiKey
+      in: query
+      name: token
+      description: Same tokens as `bearerToken`, for clients that cannot set headers.
+
+  parameters:
+    ObservationId:
+      name: oid
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Ulid'
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Format:
+      name: format
+      in: query
+      description: Alternative to the `Accept` header.
+      schema:
+        type: string
+        enum: [json, csv]
+        default: json
+
+  responses:
+    BadRequest:
+      description: Malformed request, or `Authorization` and `?token=` differ.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Token missing, unknown or rotated.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: The token does not allow this operation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Not found in this alliance.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unprocessable:
+      description: Well-formed but invalid values.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: A file or the whole request exceeds the configured limits.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: No file has a supported image or video type.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Ulid:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+      example: 01JE5Q8M3XK2T4V7W9Y0Z1A2B3
+
+    City:
+      type: string
+      enum:
+        - Stockholm
+        - Copenhagen
+        - Hamburg
+        - Amsterdam
+        - London
+        - Nantes
+        - Marseille
+        - Lisbon
+        - Seville
+        - Venice
+        - Istanbul
+        - Nassau
+        - Boston
+        - Jamaica
+        - Panama City
+        - Cayenne
+        - Rio de Janeiro
+        - Buenos Aires
+        - Las Palmas
+        - St. George’s
+        - Tunis
+        - Alexandria
+        - Luanda
+        - Cape Town
+        - Mozambique
+        - Kolkata
+        - Calicut
+        - Basrah
+        - Aden
+        - Ceylon
+        - Hangzhou
+        - Quanzhou
+        - Manila
+        - Edo
+        - Brunei
+        - Malacca
+        - Pinjarra
+        - Darwin
+        - Santo Domingo
+        - Athens
+
+    Item:
+      type: string
+      enum:
+        - Agate
+        - Alcohol
+        - Bananas
+        - Carpets
+        - Cloth
+        - Diamonds
+        - Dye
+        - Firearms
+        - Fish
+        - Gold
+        - Leather
+        - Meat
+        - Medicine
+        - Paper
+        - Peanuts
+        - Pearls
+        - Porcelain
+        - Tea Leaves
+        - Tin
+        - Tobacco
+
+    Screen:
+      type: string
+      enum: [purchase, sell, products_info, unknown]
+
+    Editor:
+      type: string
+      enum: [uploader, admin]
+
+    ValidUntil:
+      type: string
+      format: date-time
+      description: Next price reset. The data in the response is valid until then.
+      example: '2026-11-29T14:00:00Z'
+
+    # ---------- Alliances ----------
+
+    AllianceCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: Northern Traders
+
+    AllianceLinks:
+      type: object
+      required: [member_url, admin_url]
+      properties:
+        member_url:
+          type: string
+          format: uri
+          example: 'https://uw.example/#uwm_k7Qp9vX…'
+        admin_url:
+          type: string
+          format: uri
+          example: 'https://uw.example/#uwa_Zr41Lw…'
+
+    AllianceCreated:
+      allOf:
+        - type: object
+          required: [id, name, created_at]
+          properties:
+            id:
+              $ref: '#/components/schemas/Ulid'
+            name:
+              type: string
+            created_at:
+              type: string
+              format: date-time
+        - $ref: '#/components/schemas/AllianceLinks'
+
+    Alliance:
+      type: object
+      required: [id, name, created_at, role, member_url, stats]
+      properties:
+        id:
+          $ref: '#/components/schemas/Ulid'
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum: [member, admin]
+          description: Role of the token used for this request.
+        member_url:
+          type: string
+          format: uri
+        stats:
+          $ref: '#/components/schemas/AllianceStats'
+
+    AllianceStats:
+      type: object
+      description: All counts cover the current cycle.
+      required:
+        - cities_with_prices
+        - prices
+        - conflicts
+        - observations
+        - observations_processing
+      properties:
+        cities_with_prices:
+          type: integer
+        prices:
+          type: integer
+          description: (city, item) pairs with a price.
+        conflicts:
+          type: integer
+          description: Prices with disagreeing readings.
+        observations:
+          type: integer
+          description: Observations captured in the current cycle.
+        observations_processing:
+          type: integer
+          description: Observations with status `queued` or `processing`.
+        last_upload_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    # ---------- Prices ----------
+
+    PriceList:
+      type: object
+      required: [valid_until, prices]
+      properties:
+        valid_until:
+          $ref: '#/components/schemas/ValidUntil'
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Price'
+
+    Price:
+      type: object
+      required: [city, item, price, price_pct, max_stock, current_stock, captured_at, readings, conflict]
+      properties:
+        city:
+          $ref: '#/components/schemas/City'
+        item:
+          $ref: '#/components/schemas/Item'
+        price:
+          type: integer
+          example: 412
+        price_pct:
+          type: integer
+          example: 88
+        max_stock:
+          type: integer
+          nullable: true
+          description: Highest stock read in the current cycle; null if never read.
+          example: 52000
+        current_stock:
+          type: integer
+          nullable: true
+          description: Newest stock read; 0 when sold out; null if never read.
+          example: 45812
+        captured_at:
+          type: string
+          format: date-time
+          description: Newest capture time of the readings behind this price.
+        readings:
+          type: integer
+          description: Number of current-cycle readings for this (city, item).
+        conflict:
+          type: boolean
+          description: At least one reading disagrees with the price.
+        edited_by:
+          allOf:
+            - $ref: '#/components/schemas/Editor'
+          nullable: true
+          description: Set when the winning value comes from an edited reading.
+
+    # ---------- Uploads ----------
+
+    UploadResult:
+      type: object
+      required: [observations]
+      properties:
+        edit_token:
+          type: string
+          description: |
+            Shown only once. Allows `PATCH` and `DELETE` on every observation
+            in this response with `editable: true`. Never expires. Missing
+            when no file was accepted as new.
+          example: uwe_9fK2…
+        observations:
+          type: array
+          description: One entry per uploaded file, in upload order.
+          items:
+            $ref: '#/components/schemas/UploadedFile'
+
+    UploadedFile:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          description: File name as uploaded.
+        id:
+          allOf:
+            - $ref: '#/components/schemas/Ulid'
+          description: Observation id. Missing when the file was rejected.
+        kind:
+          type: string
+          enum: [image, video]
+        status:
+          $ref: '#/components/schemas/ObservationStatus'
+        duplicate:
+          type: boolean
+          description: The file was uploaded before; `id` is the existing observation.
+        editable:
+          type: boolean
+          description: Whether `edit_token` covers this observation.
+        error:
+          type: object
+          description: Present only when the file was rejected.
+          required: [type]
+          properties:
+            type:
+              type: string
+              enum: [unsupported_media_type, file_too_large, video_too_long, unreadable]
+            detail:
+              type: string
+      example:
+        file: rec_0412.mp4
+        id: 01JE5Q8M3XK2T4V7W9Y0Z1A2B3
+        kind: video
+        status: queued
+        editable: true
+
+    # ---------- Observations ----------
+
+    ObservationStatus:
+      type: string
+      enum: [queued, processing, done, failed]
+
+    ObservationList:
+      type: object
+      required: [observations]
+      properties:
+        observations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ObservationSummary'
+        next_cursor:
+          type: string
+          nullable: true
+
+    ObservationSummary:
+      type: object
+      required:
+        - id
+        - kind
+        - status
+        - file_name
+        - media_url
+        - uploaded_at
+        - captured_at
+        - current_cycle
+        - screens
+        - cities
+        - summary
+      properties:
+        id:
+          $ref: '#/components/schemas/Ulid'
+        kind:
+          type: string
+          enum: [image, video]
+        status:
+          $ref: '#/components/schemas/ObservationStatus'
+        file_name:
+          type: string
+        media_url:
+          type: string
+          nullable: true
+          description: Null once the media has been deleted by the retention policy.
+          example: /api/v1/observations/01JE5Q8M3XK2T4V7W9Y0Z1A2B3/media
+        uploaded_at:
+          type: string
+          format: date-time
+        captured_at:
+          type: string
+          format: date-time
+        current_cycle:
+          type: boolean
+        screens:
+          type: array
+          items:
+            $ref: '#/components/schemas/Screen'
+        cities:
+          type: array
+          items:
+            $ref: '#/components/schemas/City'
+        summary:
+          $ref: '#/components/schemas/ObservationCounts'
+        edited_by:
+          allOf:
+            - $ref: '#/components/schemas/Editor'
+          nullable: true
+          description: |
+            `admin` if any reading was edited by an admin, else `uploader`
+            if any reading was edited by the uploader, else null.
+
+    ObservationCounts:
+      type: object
+      required: [readings, current, conflict, rejected, expired, warnings]
+      properties:
+        readings:
+          type: integer
+        current:
+          type: integer
+        conflict:
+          type: integer
+        rejected:
+          type: integer
+        expired:
+          type: integer
+        warnings:
+          type: integer
+          description: Readings with at least one warning.
+
+    Observation:
+      allOf:
+        - $ref: '#/components/schemas/ObservationSummary'
+        - type: object
+          required: [engine, readings]
+          properties:
+            engine:
+              type: string
+              enum: [rapidocr, tessdata_best, tessdata_fast]
+            error:
+              type: string
+              nullable: true
+              description: Set when `status` is `failed`.
+            processing_ms:
+              type: integer
+              nullable: true
+            readings:
+              type: array
+              items:
+                $ref: '#/components/schemas/Reading'
+
+    ReadingStatus:
+      type: string
+      description: |
+        - `current`: agrees with the current price.
+        - `conflict`: disagrees with the current price.
+        - `rejected`: not used, see `reason`.
+        - `expired`: captured in an earlier cycle.
+      enum: [current, conflict, rejected, expired]
+
+    Reading:
+      type: object
+      required: [id, status, warnings]
+      properties:
+        id:
+          type: string
+          description: Unique within the observation.
+          example: r_01
+        city:
+          allOf:
+            - $ref: '#/components/schemas/City'
+          nullable: true
+        item:
+          allOf:
+            - $ref: '#/components/schemas/Item'
+          nullable: true
+        price:
+          type: integer
+          nullable: true
+        price_pct:
+          type: integer
+          nullable: true
+        stock:
+          type: integer
+          nullable: true
+          description: |
+            Stock read on the Purchase tab; 0 when sold out. Null on other
+            screens or when unreadable.
+        status:
+          $ref: '#/components/schemas/ReadingStatus'
+        reason:
+          type: string
+          nullable: true
+          description: Set when `status` is `rejected`.
+          enum: [city_unmatched, item_unmatched, no_price, implausible, previous_cycle, null]
+        screen:
+          allOf:
+            - $ref: '#/components/schemas/Screen'
+          nullable: true
+          description: Null for added readings.
+        partial:
+          type: boolean
+          description: The card or row was cut off at the edge of the scroll area.
+        raw:
+          type: object
+          nullable: true
+          description: OCR text before matching. Null for added readings.
+          properties:
+            city:
+              type: string
+              nullable: true
+            item:
+              type: string
+              nullable: true
+        confidence:
+          type: object
+          description: OCR confidence (0–1) per field. Empty for added readings.
+          additionalProperties:
+            type: number
+            minimum: 0
+            maximum: 1
+          example:
+            item: 0.98
+            price: 0.95
+            price_pct: 0.97
+            stock: 0.91
+        location:
+          type: object
+          nullable: true
+          description: Where the reading was found in the media. Null for added readings.
+          properties:
+            frame_ms:
+              type: integer
+              nullable: true
+              description: Position in the video. Null for images.
+            bbox:
+              type: array
+              description: '[x, y, width, height] in pixels of the image or frame.'
+              minItems: 4
+              maxItems: 4
+              items:
+                type: integer
+        warnings:
+          type: array
+          items:
+            type: string
+        edited_by:
+          allOf:
+            - $ref: '#/components/schemas/Editor'
+          nullable: true
+          description: Who last changed or added this reading; null if unedited.
+        edited_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ObservationPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        captured_at:
+          type: string
+          format: date-time
+        readings:
+          type: array
+          minItems: 1
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ReadingUpdate'
+              - $ref: '#/components/schemas/ReadingDelete'
+              - $ref: '#/components/schemas/ReadingAdd'
+
+    ReadingUpdate:
+      type: object
+      required: [id]
+      minProperties: 2
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        city:
+          $ref: '#/components/schemas/City'
+        item:
+          $ref: '#/components/schemas/Item'
+        price:
+          type: integer
+          minimum: 1
+        price_pct:
+          type: integer
+          minimum: 1
+        stock:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 0 means sold out.
+
+    ReadingDelete:
+      type: object
+      required: [id, delete]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        delete:
+          type: boolean
+          enum: [true]
+
+    ReadingAdd:
+      type: object
+      required: [city, item, price, price_pct]
+      additionalProperties: false
+      properties:
+        city:
+          $ref: '#/components/schemas/City'
+        item:
+          $ref: '#/components/schemas/Item'
+        price:
+          type: integer
+          minimum: 1
+        price_pct:
+          type: integer
+          minimum: 1
+        stock:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 0 means sold out.
+
+    # ---------- Analysis ----------
+
+    RouteList:
+      type: object
+      required: [valid_until, routes]
+      properties:
+        valid_until:
+          $ref: '#/components/schemas/ValidUntil'
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Route'
+
+    Route:
+      type: object
+      required: [rank, net_gain, stops, warnings]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        net_gain:
+          type: integer
+          description: Sum of all sales minus sum of all purchases on the route.
+          example: 18420
+        gain_per_capacity:
+          type: number
+          description: '`net_gain` divided by `capacity`.'
+          example: 15.35
+        stops:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/RouteStop'
+        warnings:
+          type: array
+          items:
+            type: string
+          example:
+            - Stock in Seville unknown, quantity limited by capacity only
+            - Price for Tobacco in Istanbul has conflicting readings
+      example:
+        rank: 1
+        net_gain: 18420
+        gain_per_capacity: 15.35
+        stops:
+          - city: Seville
+            sell:
+              - {item: Dye, quantity: 40, price: 330, amount: 13200}
+            buy:
+              - {item: Tobacco, quantity: 120, price: 412, amount: 49440}
+          - city: Istanbul
+            sell:
+              - {item: Tobacco, quantity: 120, price: 506, amount: 60720}
+            buy: []
+        warnings: []
+
+    RouteStop:
+      type: object
+      required: [city, sell, buy]
+      properties:
+        city:
+          $ref: '#/components/schemas/City'
+        sell:
+          type: array
+          description: Sold first at this stop.
+          items:
+            $ref: '#/components/schemas/Trade'
+        buy:
+          type: array
+          description: Bought after selling, for later stops. Empty at the last stop.
+          items:
+            $ref: '#/components/schemas/Trade'
+
+    Trade:
+      type: object
+      required: [item, quantity, price, amount]
+      properties:
+        item:
+          $ref: '#/components/schemas/Item'
+        quantity:
+          type: integer
+          minimum: 1
+        price:
+          type: integer
+          description: Unit price in this city.
+        amount:
+          type: integer
+          description: quantity × price.
+
+    Coverage:
+      type: object
+      required: [valid_until, summary, cities]
+      properties:
+        valid_until:
+          $ref: '#/components/schemas/ValidUntil'
+        summary:
+          type: object
+          required: [cities_total, with_prices, without_prices]
+          properties:
+            cities_total:
+              type: integer
+            with_prices:
+              type: integer
+            without_prices:
+              type: integer
+        cities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CityCoverage'
+
+    CityCoverage:
+      type: object
+      required: [city, prices, items_missing, conflicts]
+      properties:
+        city:
+          $ref: '#/components/schemas/City'
+        prices:
+          type: integer
+          description: Items with a price in the current cycle.
+        items_missing:
+          type: array
+          description: Items without a price in this city in the current cycle.
+          items:
+            $ref: '#/components/schemas/Item'
+        conflicts:
+          type: integer
+        last_captured_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    # ---------- Errors ----------
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          example: /problems/forbidden
+        title:
+          type: string
+          example: Forbidden
+        status:
+          type: integer
+          example: 403
+        detail:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          description: Field-level validation errors (400 / 422).
+          items:
+            type: object
+            required: [pointer, detail]
+            properties:
+              pointer:
+                type: string
+                description: JSON pointer into the request, or the parameter name.
+                example: /readings/1/item
+              detail:
+                type: string
