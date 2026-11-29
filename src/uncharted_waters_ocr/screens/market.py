@@ -10,10 +10,16 @@ and gaps are relative to the image width, never fixed pixel positions.
 Item cards are beige panels in a two-column grid between the header and the footer.
 They are found by colour and contour (see ``find_cards``); everything inside a card
 is measured relative to the card.
+
+Each card has a dark icon square on its left. On the Purchase tab the bottom strip
+of the square shows the stock in white ("598", "45.812K") or "Sold out" in red. The
+square is found by colour and contour in the uncut cards; cards cut off by the header
+or footer get it from the grid, placed from their uncut edge. The strip is measured
+relative to the square.
 """
 
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -145,6 +151,41 @@ _TEXT_VERTICAL_MARGIN = 0.04
 _TEXT_HEIGHT = 0.11
 """Glyph height of the card's text as a fraction of the card height (23 px on a 213 px card)."""
 
+# The icon square, inside an uncut card.
+_ICON_SEARCH_WIDTH = 0.5
+"""The icon square lies in this left fraction of the card width."""
+_ICON_MAX_VALUE = 140
+"""The square's background is darker than this (HSV value; ~60-125, the beige ~160-185)."""
+_ICON_MIN_SIDE = 0.5
+"""The square's side is at least this fraction of the card height (0.77 on the test images)."""
+_ICON_SQUARENESS = 0.1
+"""Width and height of the square differ by at most this fraction of its side..."""
+_ICON_MIN_FILL = 0.9
+"""...and its dark area fills at least this fraction of its bounding box. The picture
+inside is bright, but the dark background around it keeps the outline closed."""
+
+# The stock strip, as fractions of the icon square's side.
+_STRIP_TOP, _STRIP_BOTTOM = 0.72, 0.93
+"""The stock's digits sit at 0.75-0.87 of the side, from the top. Starting the strip
+closer to them keeps the picture's lower edge out; padding would smear it into stripes
+that Tesseract reads as characters."""
+_STRIP_SIDE_MARGIN = 0.04
+"""Left and right, inside the square's frame."""
+_STOCK_TEXT_HEIGHT = 0.13
+"""Glyph height of the stock's digits (21 px on a 163 px square)."""
+
+# The red of "Sold out" (OpenCV HSV, hue wraps around 0). The picture above the strip
+# can hold dull or pinkish reds (medicine, meat, peanuts); the lettering is brighter
+# and more saturated.
+_RED_HUE_MAX, _RED_HUE_MIN = 10, 170
+_RED_MIN_SATURATION, _RED_MIN_VALUE = 120, 150
+_SOLD_OUT_RED = 0.04
+"""A strip with at least this fraction of red pixels says "Sold out" (11-14% on the test
+images, against at most 1.2% in the other strips)."""
+
+STOCK_ALLOWLIST = "0123456789.KM"
+"""Characters the stock on the icon can contain."""
+
 
 @dataclass(frozen=True, slots=True)
 class CardRegion:
@@ -158,6 +199,18 @@ class CardRegion:
     """Height of an uncut card of this grid; the text size follows from it."""
     partial: bool
     """The card is cut off by the header or the footer."""
+    stock_strip: Box | None = None
+    """The bottom strip of the icon square, where the stock (Purchase tab) is shown; None
+    when it is cut off or no icon square was found in the grid."""
+
+
+@dataclass(frozen=True, slots=True)
+class _IconPlacement:
+    """Where the icon square sits in an uncut card of the grid, from the card's top left."""
+
+    dx: int
+    dy: int
+    side: int
 
 
 def find_cards(image: Image, footer_top: int | None = None) -> list[CardRegion]:
@@ -194,14 +247,91 @@ def find_cards(image: Image, footer_top: int | None = None) -> list[CardRegion]:
             continue
         partial = box.height < _PARTIAL_HEIGHT * full_height
         regions.append(CardRegion(box, _text_area(box, full_height), full_height, partial))
+
+    uncut = [region.box for region in regions if not region.partial]
+    icon = _icon_placement(image, uncut)
+    if icon is not None:
+        grid_top = min(box.y for box in uncut)
+        regions = [replace(region, stock_strip=_stock_strip(region, icon, grid_top)) for region in regions]
     return _reading_order(regions)
 
 
 def card_text_crop(image: Image, card: CardRegion) -> Image:
     """The card's text area, rescaled and padded for OCR."""
-    area = card.text_area
-    crop = image[area.y : area.y + area.height, area.x : area.x + area.width]
-    return rescale_and_pad(crop, _TEXT_HEIGHT * card.full_height)
+    return rescale_and_pad(_crop(image, card.text_area), _TEXT_HEIGHT * card.full_height)
+
+
+def is_sold_out(image: Image, strip: Box) -> bool:
+    """The stock strip (see ``CardRegion.stock_strip``) says "Sold out" in red."""
+    crop = _crop(image, strip)
+    if crop.size == 0:
+        return False
+    hue, saturation, value = cv2.split(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV))
+    red = (
+        ((hue <= _RED_HUE_MAX) | (hue >= _RED_HUE_MIN))
+        & (saturation >= _RED_MIN_SATURATION)
+        & (value >= _RED_MIN_VALUE)
+    )
+    return float(red.mean()) >= _SOLD_OUT_RED
+
+
+def read_stock_strip(image: Image, strip: Box, engine: OcrEngine) -> TextLine | None:
+    """Read the stock in the strip (see ``CardRegion.stock_strip``), as text."""
+    text_height = _STOCK_TEXT_HEIGHT / (_STRIP_BOTTOM - _STRIP_TOP) * strip.height
+    return engine.read_line(rescale_and_pad(_crop(image, strip), text_height), STOCK_ALLOWLIST)
+
+
+def _crop(image: Image, box: Box) -> Image:
+    return image[box.y : box.y + box.height, box.x : box.x + box.width]
+
+
+def _icon_placement(image: Image, uncut: list[Box]) -> _IconPlacement | None:
+    """The icon square's place in the grid's cards: the median over the uncut cards."""
+    found = [(card, icon) for card in uncut if (icon := _find_icon(image, card)) is not None]
+    if not found:
+        return None
+    return _IconPlacement(
+        dx=round(statistics.median(icon.x - card.x for card, icon in found)),
+        dy=round(statistics.median(icon.y - card.y for card, icon in found)),
+        side=round(statistics.median((icon.width + icon.height) / 2 for _, icon in found)),
+    )
+
+
+def _find_icon(image: Image, card: Box) -> Box | None:
+    """The dark icon square inside an uncut card, in full-image pixels; None if it isn't clear."""
+    left = image[card.y : card.y + card.height, card.x : card.x + round(_ICON_SEARCH_WIDTH * card.width)]
+    if left.size == 0:
+        return None
+    dark = (cv2.cvtColor(left, cv2.COLOR_BGR2HSV)[:, :, 2] < _ICON_MAX_VALUE).astype(np.uint8)
+    contours = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    if not contours:
+        return None
+    outline = max(contours, key=cv2.contourArea)
+    x, y, w, h = (int(v) for v in cv2.boundingRect(outline))
+    if (
+        min(w, h) < _ICON_MIN_SIDE * card.height
+        or abs(w - h) > _ICON_SQUARENESS * max(w, h)
+        or cv2.contourArea(outline) < _ICON_MIN_FILL * w * h
+    ):
+        return None
+    return Box(card.x + x, card.y + y, w, h)
+
+
+def _stock_strip(card: CardRegion, icon: _IconPlacement, grid_top: int) -> Box | None:
+    """The bottom strip of the card's icon square; None when the card's cut hides it.
+
+    A card above the grid's uncut cards is cut off by the header, so its bottom edge
+    is real; any other card's top edge is.
+    """
+    box = card.box
+    card_top = box.y + box.height - card.full_height if card.partial and box.y < grid_top else box.y
+    icon_top = card_top + icon.dy
+    margin = round(_STRIP_SIDE_MARGIN * icon.side)
+    top = icon_top + round(_STRIP_TOP * icon.side)
+    bottom = icon_top + round(_STRIP_BOTTOM * icon.side)
+    if top < box.y or bottom > box.y + box.height:
+        return None
+    return Box(box.x + icon.dx + margin, top, icon.side - 2 * margin, bottom - top)
 
 
 def _beige_panels(image: Image, footer_top: int | None) -> list[Box]:

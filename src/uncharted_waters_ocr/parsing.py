@@ -16,6 +16,9 @@ header or footer show only some of these lines.
 - Rows whose label is unreadable are assigned by line order: of the numeric rows
   below the name, the first is the price and the next one the weight; a "+n%" row
   is a profit.
+
+On the Purchase tab the card's icon also shows the stock ("598", "45.812K");
+``parse_stock`` turns what was read there into an integer.
 """
 
 import re
@@ -171,6 +174,35 @@ def market_card_from_lines(lines: Sequence[TextLine], partial: bool = False) -> 
     if card.item_raw is None and card.price is None:
         return None
     return card
+
+
+_STOCK = re.compile(r"(\d+)(?:[.,](\d+))?\s*([KkMm])?")
+"""A stock number: digits, maybe decimals (the dot may be misread as a comma), maybe a suffix."""
+_STOCK_SCALE = {"": 0, "K": 3, "M": 6}
+"""Per suffix, the power of ten it stands for: also the most decimals a value with it has."""
+_STOCK_MAX_WHOLE_DIGITS = 3
+"""Before a suffix: at 1000K the game switches to M."""
+
+
+def parse_stock(text: str) -> int | None:
+    """The stock shown on a Purchase card's icon as an integer; None when unreadable.
+
+    The game shows small stock as is ("598") and larger stock with a suffix and up to
+    as many decimals as the suffix has digits, trailing zeros dropped ("45.812K" is
+    45812, "19.83K" is 19830, "1.65M" is 1650000). The first number in ``text`` is
+    taken, so that specks around it (the item's picture read as a dot) don't matter.
+    Decimals without a suffix mean the suffix was lost, so the size is unknown; more
+    than three digits before a suffix mean the dot was read as a digit ("122248K").
+    """
+    match = _STOCK.search(text)
+    if match is None:
+        return None
+    whole, decimals, suffix = match.group(1), match.group(2) or "", (match.group(3) or "").upper()
+    scale = _STOCK_SCALE[suffix]
+    if len(decimals) > scale or (suffix and len(whole.lstrip("0")) > _STOCK_MAX_WHOLE_DIGITS):
+        return None
+    # The decimals filled up to the suffix's power of ten follow the whole part: 19.83K -> 19 830.
+    return int(whole + decimals.ljust(scale, "0"))
 
 
 def _group_rows(lines: Sequence[TextLine]) -> list[_Row]:

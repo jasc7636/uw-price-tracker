@@ -8,77 +8,99 @@
       "price": 277,
       "price_pct": 92,
       "weight": 20,
-      "partial": true
+      "partial": true,
+      "stock": 14767,
+      "sold_out": false
     },
     {
       "item_matched": "Agate",
       "price": 938,
       "price_pct": 94,
       "weight": 100,
-      "partial": true
+      "partial": true,
+      "stock": 6532,
+      "sold_out": false
     },
     {
       "item_matched": "Tin",
       "price": 331,
       "price_pct": 95,
       "weight": 25,
-      "partial": false
+      "partial": false,
+      "stock": 13321,
+      "sold_out": false
     },
     {
       "item_matched": "Leather",
       "price": 196,
       "price_pct": 98,
       "weight": 16,
-      "partial": false
+      "partial": false,
+      "stock": 19830,
+      "sold_out": false
     },
     {
       "item_matched": "Carpets",
       "price": 394,
       "price_pct": 99,
       "weight": 30,
-      "partial": false
+      "partial": false,
+      "stock": 12248,
+      "sold_out": false
     },
     {
       "item_matched": "Meat",
       "price": 91,
       "price_pct": 101,
       "weight": 6,
-      "partial": false
+      "partial": false,
+      "stock": 33688,
+      "sold_out": false
     },
     {
       "item_matched": "Peanuts",
       "price": 113,
       "price_pct": 103,
       "weight": 10,
-      "partial": false
+      "partial": false,
+      "stock": 29675,
+      "sold_out": false
     },
     {
       "item_matched": "Medicine",
       "price": 158,
       "price_pct": 105,
       "weight": 11,
-      "partial": false
+      "partial": false,
+      "stock": 24869,
+      "sold_out": false
     },
     {
       "item_matched": "Diamonds",
       "price": 1265,
       "price_pct": 105,
       "weight": 80,
-      "partial": false
+      "partial": false,
+      "stock": 5832,
+      "sold_out": false
     },
     {
       "item_matched": "Firearms",
       "price": 1163,
       "price_pct": 106,
       "weight": 100,
-      "partial": false
+      "partial": false,
+      "stock": 6135,
+      "sold_out": false
     },
     {
       "item_matched": "Alcohol",
       "price": 928,
       "price_pct": 109,
       "weight": 65,
-      "partial": false
+      "partial": false,
+      "stock": 7115,
+      "sold_out": false
     }
   ]
 }

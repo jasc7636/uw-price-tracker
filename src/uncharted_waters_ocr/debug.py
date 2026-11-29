@@ -64,6 +64,13 @@ def card_overlays(region: CardRegion, card: MarketCard | None) -> list[Overlay]:
     return [Overlay(region.box, label, ORANGE if card.partial else GREEN), text_area]
 
 
+def stock_overlay(strip: Box, card: MarketCard) -> Overlay:
+    """The icon's stock strip with the decision: red sold out, green the stock read, orange unreadable."""
+    if card.sold_out:
+        return Overlay(strip, "sold out", RED, line="thin")
+    return Overlay(strip, f"stock {_or_unknown(card.stock)}", ORANGE if card.stock is None else GREEN, line="thin")
+
+
 def _or_unknown(value: int | None) -> str:
     """The value, or "?" when it couldn't be read."""
     return "?" if value is None else str(value)

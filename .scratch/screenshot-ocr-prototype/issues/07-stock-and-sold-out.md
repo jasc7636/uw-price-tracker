@@ -9,13 +9,13 @@ On the Sell tab neither field is populated. See the spec ("Market screen" storie
 
 **Blocked by:** 05 — Market item cards; 06 — Scoring script
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Icon square and its bottom strip located relative to each card (no fixed fractions)
-- [ ] Red-text detection sets `sold_out = true` and `stock = 0` (verified on the Boston "Sold out" cards)
-- [ ] Otherwise `read_line` with allowlist `0123456789.KM`; K/M suffix parsed into an integer
-- [ ] Unreadable strip → `stock = null` plus a warning; `sold_out = false`
-- [ ] Sell-tab cards have `stock` and `sold_out` null
-- [ ] `--debug-dir` overlay shows the strip box and the stock value or sold-out decision
-- [ ] Ground truth holds stock and sold-out for every Purchase-tab card; the scorer reports them without changes
-- [ ] Seam B unit tests (no engine): plain integers, K and M suffixes, decimals with trailing zeros dropped (19.83K), stray characters, empty input
+- [x] Icon square and its bottom strip located relative to each card (no fixed fractions)
+- [x] Red-text detection sets `sold_out = true` and `stock = 0` (verified on the Boston "Sold out" cards)
+- [x] Otherwise `read_line` with allowlist `0123456789.KM`; K/M suffix parsed into an integer
+- [x] Unreadable strip → `stock = null` plus a warning; `sold_out = false`
+- [x] Sell-tab cards have `stock` and `sold_out` null
+- [x] `--debug-dir` overlay shows the strip box and the stock value or sold-out decision
+- [x] Ground truth holds stock and sold-out for every Purchase-tab card; the scorer reports them without changes
+- [x] Seam B unit tests (no engine): plain integers, K and M suffixes, decimals with trailing zeros dropped (19.83K), stray characters, empty input

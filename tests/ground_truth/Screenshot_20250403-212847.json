@@ -8,77 +8,99 @@
       "price": 813,
       "price_pct": 108,
       "weight": 68,
-      "partial": false
+      "partial": false,
+      "stock": 7465,
+      "sold_out": false
     },
     {
       "item_matched": "Fish",
       "price": 76,
       "price_pct": 109,
       "weight": 5,
-      "partial": false
+      "partial": false,
+      "stock": 39987,
+      "sold_out": false
     },
     {
       "item_matched": "Alcohol",
       "price": 927,
       "price_pct": 109,
       "weight": 65,
-      "partial": false
+      "partial": false,
+      "stock": 7115,
+      "sold_out": false
     },
     {
       "item_matched": "Tobacco",
       "price": 546,
       "price_pct": 109,
       "weight": 50,
-      "partial": false
+      "partial": false,
+      "stock": 10731,
+      "sold_out": false
     },
     {
       "item_matched": "Leather",
       "price": 171,
       "price_pct": 86,
       "weight": 16,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     },
     {
       "item_matched": "Paper",
       "price": 125,
       "price_pct": 96,
       "weight": 13,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     },
     {
       "item_matched": "Medicine",
       "price": 145,
       "price_pct": 97,
       "weight": 11,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     },
     {
       "item_matched": "Dye",
       "price": 293,
       "price_pct": 98,
       "weight": 20,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     },
     {
       "item_matched": "Tin",
       "price": 342,
       "price_pct": 98,
       "weight": 25,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     },
     {
       "item_matched": "Cloth",
       "price": 250,
       "price_pct": 100,
       "weight": 22,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     },
     {
       "item_matched": "Firearms",
       "price": 1116,
       "price_pct": 101,
       "weight": 100,
-      "partial": false
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
     }
   ]
 }

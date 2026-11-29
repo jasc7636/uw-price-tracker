@@ -8,12 +8,27 @@ from typing import cast
 import cv2
 import numpy as np
 
-from uncharted_waters_ocr.debug import DebugSink, Overlay, card_overlays, classification_overlays, title_plate_overlay
-from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult
+from uncharted_waters_ocr.debug import (
+    DebugSink,
+    Overlay,
+    card_overlays,
+    classification_overlays,
+    stock_overlay,
+    title_plate_overlay,
+)
+from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard
 from uncharted_waters_ocr.ocr import Image, OcrEngine
-from uncharted_waters_ocr.parsing import market_card_from_lines
+from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock
 from uncharted_waters_ocr.screens.classifier import Classification, classify
-from uncharted_waters_ocr.screens.market import card_text_crop, find_cards, find_title_plate, read_title_plate
+from uncharted_waters_ocr.screens.market import (
+    CardRegion,
+    card_text_crop,
+    find_cards,
+    find_title_plate,
+    is_sold_out,
+    read_stock_strip,
+    read_title_plate,
+)
 from uncharted_waters_ocr.validation import match_city
 
 log = logging.getLogger(__name__)
@@ -96,10 +111,40 @@ class Pipeline:
             result.timings.ocr += _ms_since(stage)
             card = market_card_from_lines(lines, partial=region.partial)
             log.debug("card at %s: %s -> %s", region.box, [line.text for line in lines], card)
-            if card is not None:
-                result.cards.append(card)
             overlays.extend(card_overlays(region, card))
+            if card is None:
+                continue
+            if result.screen == "purchase":
+                overlays.extend(self._read_stock(image, region, card, result))
+            result.cards.append(card)
         return overlays
+
+    def _read_stock(self, image: Image, region: CardRegion, card: MarketCard, result: ImageResult) -> list[Overlay]:
+        """Fill in the Purchase card's stock and sold-out status; returns the debug overlay for them."""
+        strip = region.stock_strip
+        if strip is None:
+            card.warnings.append("stock strip cut off or icon not found; stock unknown")
+            return []
+
+        stage = time.perf_counter()
+        sold_out = is_sold_out(image, strip)
+        result.timings.segment += _ms_since(stage)
+        card.sold_out = sold_out
+        if sold_out:
+            card.stock = 0
+            return [stock_overlay(strip, card)]
+
+        stage = time.perf_counter()
+        line = read_stock_strip(image, strip, self._engine)
+        result.timings.ocr += _ms_since(stage)
+        card.stock = parse_stock(line.text) if line is not None else None
+        log.debug("stock at %s: %r -> %s", strip, line.text if line else None, card.stock)
+        if card.stock is None:
+            seen = f"read {line.text!r}" if line is not None else "nothing read"
+            card.warnings.append(f"stock strip unreadable ({seen}); stock unknown")
+        elif line is not None:
+            card.confidence["stock"] = line.confidence
+        return [stock_overlay(strip, card)]
 
 
 def _footer_top(classification: Classification) -> int | None:

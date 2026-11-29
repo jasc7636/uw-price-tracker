@@ -3,7 +3,7 @@
 import pytest
 
 from uncharted_waters_ocr.ocr import Box, TextLine
-from uncharted_waters_ocr.parsing import market_card_from_lines
+from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock
 
 ROW_HEIGHT = 30
 
@@ -226,3 +226,62 @@ def test_digit_misread_inside_a_name_invents_no_numbers_without_labels() -> None
 
     assert card is not None
     assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1222, 102, 80)
+
+
+# --- Stock (the number on a Purchase card's icon) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "stock"),
+    [
+        ("598", 598),
+        ("7465", 7465),
+        ("45.812K", 45812),
+        ("12.248K", 12248),
+        ("19.83K", 19830),  # the game drops trailing zeros
+        ("10.7K", 10700),
+        ("350K", 350000),
+        ("1.65M", 1650000),
+        ("1.0088M", 1008800),
+        ("26.847M", 26847000),
+        ("12M", 12000000),
+    ],
+)
+def test_stock_with_and_without_suffix(text: str, stock: int) -> None:
+    assert parse_stock(text) == stock
+
+
+@pytest.mark.parametrize(
+    ("text", "stock"),
+    [
+        (".39.987K", 39987),  # the fish's tail above the strip read as a dot
+        ("39.987K.", 39987),
+        (" 598 ", 598),
+        ("45.812 K", 45812),
+        ("45.812k", 45812),
+        ("45,812K", 45812),  # a dot misread as a comma
+        ("598.", 598),
+        ("K598", 598),  # a speck read as the suffix letter, before the number
+    ],
+)
+def test_stray_characters_around_the_stock(text: str, stock: int) -> None:
+    assert parse_stock(text) == stock
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "   ",
+        ".",
+        "K",
+        "KM",
+        "45.812",  # decimals without their suffix: the K was lost, the size is unknown
+        "45.8123K",  # more decimals than a K value has
+        "1.2345678M",  # more decimals than an M value has
+        "122248K",  # the dot of 12.248K read as a digit: past 999K the game shows M
+        "1000M",
+    ],
+)
+def test_unreadable_stock_is_none(text: str) -> None:
+    assert parse_stock(text) is None

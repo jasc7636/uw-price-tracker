@@ -8,84 +8,108 @@
       "price": 747,
       "price_pct": 88,
       "weight": 65,
-      "partial": false
+      "partial": false,
+      "stock": 3179,
+      "sold_out": false
     },
     {
       "item_matched": "Medicine",
       "price": 137,
       "price_pct": 91,
       "weight": 11,
-      "partial": false
+      "partial": false,
+      "stock": 24869,
+      "sold_out": false
     },
     {
       "item_matched": "Firearms",
       "price": 1037,
       "price_pct": 94,
       "weight": 100,
-      "partial": false
+      "partial": false,
+      "stock": 6135,
+      "sold_out": false
     },
     {
       "item_matched": "Tin",
       "price": 331,
       "price_pct": 95,
       "weight": 25,
-      "partial": false
+      "partial": false,
+      "stock": 13321,
+      "sold_out": false
     },
     {
       "item_matched": "Carpets",
       "price": 383,
       "price_pct": 96,
       "weight": 30,
-      "partial": false
+      "partial": false,
+      "stock": 12248,
+      "sold_out": false
     },
     {
       "item_matched": "Diamonds",
       "price": 1161,
       "price_pct": 97,
       "weight": 80,
-      "partial": false
+      "partial": false,
+      "stock": 5832,
+      "sold_out": false
     },
     {
       "item_matched": "Gold",
       "price": 884,
       "price_pct": 98,
       "weight": 75,
-      "partial": false
+      "partial": false,
+      "stock": 6999,
+      "sold_out": false
     },
     {
       "item_matched": "Meat",
       "price": 89,
       "price_pct": 99,
       "weight": 6,
-      "partial": false
+      "partial": false,
+      "stock": 33688,
+      "sold_out": false
     },
     {
       "item_matched": "Tea Leaves",
       "price": 448,
       "price_pct": 100,
       "weight": 37,
-      "partial": false
+      "partial": false,
+      "stock": 11385,
+      "sold_out": false
     },
     {
       "item_matched": "Dye",
       "price": 299,
       "price_pct": 100,
       "weight": 20,
-      "partial": false
+      "partial": false,
+      "stock": 14767,
+      "sold_out": false
     },
     {
       "item_matched": "Bananas",
       "price": 50,
       "price_pct": 100,
       "weight": 4,
-      "partial": true
+      "partial": true,
+      "stock": 51326,
+      "sold_out": false
     },
     {
       "item_matched": "Peanuts",
       "price": 112,
       "price_pct": 102,
       "weight": 10,
-      "partial": true
+      "partial": true,
+      "stock": 29675,
+      "sold_out": false
     }
   ]
 }

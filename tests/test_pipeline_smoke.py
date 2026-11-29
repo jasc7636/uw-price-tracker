@@ -15,6 +15,7 @@ from uncharted_waters_ocr.debug import DebugSink
 from uncharted_waters_ocr.models import MARKET_SCREENS, MarketCard, Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
+from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
 from uncharted_waters_ocr.validation import CITIES, MATCH_THRESHOLD
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
@@ -112,12 +113,18 @@ def test_city_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
 
 @pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
 def test_every_market_image_has_labelled_cards(image: Path) -> None:
-    cards = ground_truth(image)["cards"]
+    truth = ground_truth(image)
+    cards = truth["cards"]
+    keys = {"item_matched", "price", "price_pct", "weight", "partial"}
+    if truth["screen"] == "purchase":
+        keys |= {"stock", "sold_out"}
 
     assert cards
     for card in cards:
-        assert card.keys() == {"item_matched", "price", "price_pct", "weight", "partial"}
+        assert card.keys() == keys
         assert card["item_matched"] is not None or card["price"] is not None, "a card needs a name or a price"
+        if card.get("sold_out"):
+            assert card["stock"] == 0, "a sold-out card has no stock"
 
 
 def _partial_flags(cards: list[MarketCard]) -> list[bool]:
@@ -134,6 +141,54 @@ def test_cards_found_match_ground_truth(pipeline: Pipeline, image: Path) -> None
     assert _partial_flags(result.cards) == expected, [(c.item_raw, c.price) for c in result.cards]
     assert all(card.item_raw is not None or card.price is not None for card in result.cards)
     assert result.timings.segment > 0 and result.timings.ocr > 0
+
+
+PURCHASE_IMAGES = [p for p in MARKET_IMAGES if ground_truth(p)["screen"] == "purchase"]
+SELL_IMAGES = [p for p in MARKET_IMAGES if ground_truth(p)["screen"] == "sell"]
+
+
+@pytest.mark.parametrize("image", PURCHASE_IMAGES, ids=lambda p: p.name)
+def test_sold_out_flags_match_ground_truth(pipeline: Pipeline, image: Path) -> None:
+    # Sold out is decided by colour, so it's asserted like the partial flags; the
+    # stock values are read by OCR and measured by the scoring script.
+    result = pipeline.process(image)
+
+    expected = [card["sold_out"] for card in ground_truth(image)["cards"]]
+    assert [card.sold_out for card in result.cards] == expected, [(c.item_raw, c.stock) for c in result.cards]
+    assert all(card.stock == 0 for card in result.cards if card.sold_out)
+
+
+@pytest.mark.parametrize("image", SELL_IMAGES, ids=lambda p: p.name)
+def test_sell_cards_have_no_stock(pipeline: Pipeline, image: Path) -> None:
+    result = pipeline.process(image)
+
+    assert result.cards
+    assert all((card.stock, card.sold_out) == (None, None) for card in result.cards)
+
+
+class StockBlindEngine:
+    """Wraps an engine; reads nothing where the stock is read."""
+
+    def __init__(self, engine: OcrEngine) -> None:
+        self._engine = engine
+        self.name = engine.name
+
+    def read_block(self, image: Image) -> list[TextLine]:
+        return self._engine.read_block(image)
+
+    def read_line(self, image: Image, allowlist: str | None = None) -> TextLine | None:
+        return None if allowlist == STOCK_ALLOWLIST else self._engine.read_line(image, allowlist)
+
+
+def test_unreadable_stock_strip_leaves_stock_null_with_a_warning(engine: OcrEngine) -> None:
+    result = Pipeline(StockBlindEngine(engine)).process(IMGS / "Screenshot_20250403-212831.png")
+
+    assert result.screen == "purchase"
+    in_stock = [card for card in result.cards if not card.sold_out]
+    assert in_stock and any(card.sold_out for card in result.cards)
+    for card in in_stock:
+        assert (card.stock, card.sold_out) == (None, False)
+        assert any("stock" in warning for warning in card.warnings), card.warnings
 
 
 def test_cards_are_found_on_a_narrow_screen(pipeline: Pipeline, tmp_path: Path) -> None:
