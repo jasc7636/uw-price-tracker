@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field
 
 Screen = Literal["purchase", "sell", "products_info", "unknown"]
 
+MARKET_SCREENS: frozenset[Screen] = frozenset({"purchase", "sell"})
+"""The market's two tabs, which share one layout."""
+
 
 class Timings(BaseModel):
     """Per-stage wall-clock times in milliseconds."""

@@ -21,6 +21,7 @@ from rapidfuzz import fuzz
 
 from uncharted_waters_ocr.models import Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine
+from uncharted_waters_ocr.validation import normalise
 
 log = logging.getLogger(__name__)
 
@@ -236,10 +237,6 @@ def _vividness(hsv: Image, box: Box) -> float:
 # --- helpers -------------------------------------------------------------------------
 
 
-def _normalise(text: str) -> str:
-    return " ".join(text.casefold().split())
-
-
 def _score(text: str, expected: str) -> float:
     """How well ``text`` matches ``expected``, 0-100.
 
@@ -248,7 +245,7 @@ def _score(text: str, expected: str) -> float:
     hide it. Whole words only: part of a label isn't the label, and a longer word
     that contains it ("Sellers") isn't either.
     """
-    words, label = _normalise(text).split(), _normalise(expected)
+    words, label = normalise(text).split(), normalise(expected)
     size = len(label.split())
     runs = [" ".join(words[i : i + size]) for i in range(max(len(words) - size + 1, 1))]
     return max(float(fuzz.ratio(run, label)) for run in runs)

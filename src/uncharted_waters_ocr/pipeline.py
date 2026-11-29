@@ -8,10 +8,12 @@ from typing import cast
 import cv2
 import numpy as np
 
-from uncharted_waters_ocr.debug import DebugSink, classification_overlays
-from uncharted_waters_ocr.models import ImageResult
+from uncharted_waters_ocr.debug import DebugSink, Overlay, classification_overlays, title_plate_overlay
+from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult
 from uncharted_waters_ocr.ocr import Image, OcrEngine
 from uncharted_waters_ocr.screens.classifier import classify
+from uncharted_waters_ocr.screens.market import find_title_plate, read_title_plate
+from uncharted_waters_ocr.validation import match_city
 
 log = logging.getLogger(__name__)
 
@@ -40,14 +42,40 @@ class Pipeline:
             result.warnings.extend(classification.warnings)
             log.debug("%s: %s, regions %s", path, classification.screen, classification.regions)
 
-            # Segmentation and OCR of fields come in later slices.
+            overlays = classification_overlays(classification)
+            if result.screen in MARKET_SCREENS:
+                overlays.extend(self._read_city(image, result))
+
             if self._debug is not None:
-                self._debug.write(path, image, classification_overlays(classification), caption=f"screen: {classification.screen}")
+                self._debug.write(path, image, overlays, caption=f"screen: {classification.screen}")
         except Exception as exc:
             log.debug("failed to process %s", path, exc_info=True)
             result.errors.append(f"{type(exc).__name__}: {exc}")
         result.timings.total = _ms_since(start)
         return result
+
+    def _read_city(self, image: Image, result: ImageResult) -> list[Overlay]:
+        """Fill in the market screen's city; returns the debug overlays for it."""
+        stage = time.perf_counter()
+        plate = find_title_plate(image)
+        result.timings.segment += _ms_since(stage)
+        if plate is None:
+            result.warnings.append("city title plate not found; city unknown")
+            return []
+
+        stage = time.perf_counter()
+        line = read_title_plate(image, plate, self._engine)
+        result.timings.ocr += _ms_since(stage)
+        if line is None:
+            result.warnings.append("city title plate unreadable; city unknown")
+            return [title_plate_overlay(plate, None, None)]
+
+        match = match_city(line.text)
+        result.city_raw, result.city_matched, result.city_score = line.text, match.matched, match.score
+        log.debug("city %r -> %s (%s)", line.text, match.matched, match.score)
+        if match.matched is None:
+            result.warnings.append(f"city {line.text!r} matches no known city well enough (best score {match.score})")
+        return [title_plate_overlay(plate, line.text, match.matched)]
 
 
 def _load_image(path: Path) -> Image:

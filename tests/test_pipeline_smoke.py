@@ -12,9 +12,10 @@ import pytest
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS
 
 from uncharted_waters_ocr.debug import DebugSink
-from uncharted_waters_ocr.models import Screen
+from uncharted_waters_ocr.models import MARKET_SCREENS, Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
+from uncharted_waters_ocr.validation import CITIES, MATCH_THRESHOLD
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
 
@@ -86,6 +87,45 @@ def test_screen_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
 
     assert result.screen == ground_truth(image)["screen"], result.warnings
     assert result.timings.classify > 0
+
+
+def _is_market_image(image: Path) -> bool:
+    return ground_truth(image)["screen"] in MARKET_SCREENS
+
+
+MARKET_IMAGES = [p for p in TEST_IMAGES if _is_market_image(p)]
+
+
+@pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
+def test_every_market_image_has_a_labelled_city(image: Path) -> None:
+    assert ground_truth(image)["city_matched"] in CITIES
+
+
+@pytest.mark.parametrize("image", MARKET_IMAGES, ids=lambda p: p.name)
+def test_city_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
+    result = pipeline.process(image)
+
+    assert result.city_matched == ground_truth(image)["city_matched"], (result.city_raw, result.warnings)
+    assert result.city_raw is not None
+    assert result.city_score is not None and result.city_score >= MATCH_THRESHOLD
+
+
+def test_unreadable_title_plate_leaves_city_null_with_a_warning(pipeline: Pipeline, tmp_path: Path) -> None:
+    source = IMGS / "Screenshot_20250403-212831.png"
+    image = read_image(source)
+    assert image is not None
+    height, width = image.shape[:2]
+    # Paint over the header's top-left, where the city name is; the buttons stay.
+    image[: height // 4, : width * 3 // 4] = (40, 40, 40)
+    painted = tmp_path / source.name
+    write_image(painted, image)
+
+    result = pipeline.process(painted)
+
+    assert result.errors == []
+    assert result.screen == "purchase"
+    assert (result.city_raw, result.city_matched, result.city_score) == (None, None, None)
+    assert any("city" in warning for warning in result.warnings), result.warnings
 
 
 def test_image_showing_neither_screen_is_unknown_with_a_warning(pipeline: Pipeline, tmp_path: Path) -> None:

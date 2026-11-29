@@ -13,6 +13,7 @@ type Colour = tuple[int, int, int]
 """BGR."""
 
 GREEN: Colour = (0, 200, 0)
+ORANGE: Colour = (0, 140, 255)
 RED: Colour = (0, 0, 230)
 
 
@@ -37,6 +38,13 @@ def classification_overlays(classification: Classification) -> list[Overlay]:
             name = region.kind.replace("_", " ")
             overlays.append(Overlay(region.box, f"rejected {name}: {region.text or 'no text'}", RED))
     return overlays
+
+
+def title_plate_overlay(plate: Box, raw: str | None, matched: str | None) -> Overlay:
+    """The city title plate with what was read and matched: green when matched, orange otherwise."""
+    if raw is None:
+        return Overlay(plate, "city: unreadable", ORANGE)
+    return Overlay(plate, f"city: {raw!r} -> {matched or 'no match'}", GREEN if matched else ORANGE)
 
 
 class DebugSink:
