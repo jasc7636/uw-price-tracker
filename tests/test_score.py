@@ -152,6 +152,113 @@ def test_any_card_field_in_ground_truth_is_scored(tmp_path: Path) -> None:
     assert summary["card_fields"]["sold_out"] == {"correct": 1, "total": 1, "accuracy": 1.0}
 
 
+def city_row(city: str | None, *goods: dict[str, Any], partial: bool = False, **fields: Any) -> dict[str, Any]:
+    return {"city_matched": city, "partial": partial, "goods": list(goods), **fields}
+
+
+def good(item: str | None, price: int | None, price_pct: int | None = None, **fields: Any) -> dict[str, Any]:
+    return {"item_matched": item, "price": price, "price_pct": price_pct, **fields}
+
+
+def test_popup_city_rows_and_their_goods_are_scored(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [
+            record(
+                "p.jpg",
+                screen="products_info",
+                city_rows=[
+                    city_row("Manila", good("Leather", 214, 107), good("Meat", 69, 107)),
+                    city_row(None, city_raw="Bostn"),
+                    city_row("Jamaica", good("Tin", 330, 99), partial=True),
+                ],
+            )
+        ],
+        [
+            {
+                "file": "p.jpg",
+                "screen": "products_info",
+                "city_rows": [
+                    city_row("Manila", good("Leather", 214, 107), good("Meat", 96, 107)),
+                    city_row("Boston"),
+                    city_row("Jamaica", partial=True),
+                ],
+            }
+        ],
+    )
+
+    # Rows pair by city, falling back to position like cards; goods pair by item within a row.
+    assert summary["city_rows"] == {"expected": 3, "found": 3, "missed": 0, "spurious": 0}
+    assert summary["city_row_fields"] == {
+        "city_matched": {"correct": 2, "total": 3, "accuracy": 2 / 3},
+        "partial": {"correct": 3, "total": 3, "accuracy": 1.0},
+    }
+    assert summary["goods"] == {"expected": 2, "found": 2, "missed": 0, "spurious": 1}
+    assert summary["goods_fields"] == {
+        "item_matched": {"correct": 2, "total": 2, "accuracy": 1.0},
+        "price": {"correct": 1, "total": 2, "accuracy": 0.5},
+        "price_pct": {"correct": 2, "total": 2, "accuracy": 1.0},
+    }
+    # Popup images don't touch the market card tallies.
+    assert summary["card_fields"] == {}
+    assert summary["cards"] == {"expected": 0, "found": 0, "missed": 0, "spurious": 0}
+    assert summary["per_image"]["p.jpg"] == [
+        {"city_row": 1, "city": "Manila", "good": 2, "item": "Meat", "field": "price", "expected": 96, "actual": 69},
+        {"city_row": 2, "city": "Boston", "field": "city_matched", "expected": "Boston", "actual": None, "raw": "Bostn"},
+        {"city_row": 3, "city": "Jamaica", "output_good": 1, "item": "Tin", "spurious": True},
+    ]
+
+
+def test_a_missed_city_row_misses_its_goods(tmp_path: Path) -> None:
+    summary, _ = run(
+        tmp_path,
+        [record("p.jpg", city_rows=[city_row("Boston"), city_row("Lisbon")])],
+        [
+            {
+                "file": "p.jpg",
+                "city_rows": [city_row("Manila", good("Leather", 214, 107), good("Meat", 96, 107)), city_row("Boston")],
+            }
+        ],
+    )
+
+    assert summary["city_rows"] == {"expected": 2, "found": 1, "missed": 1, "spurious": 1}
+    assert summary["city_row_fields"]["city_matched"] == {"correct": 1, "total": 2, "accuracy": 0.5}
+    assert summary["goods"] == {"expected": 2, "found": 0, "missed": 2, "spurious": 0}
+    assert summary["goods_fields"]["price"] == {"correct": 0, "total": 2, "accuracy": 0.0}
+    assert summary["per_image"]["p.jpg"] == [
+        {"city_row": 1, "city": "Manila", "missed": True},
+        {"output_city_row": 2, "city": "Lisbon", "spurious": True},
+    ]
+
+
+def test_prints_popup_scores(tmp_path: Path) -> None:
+    _, text = run(
+        tmp_path,
+        [record("p.jpg", city_rows=[city_row("Manila", good("Leather", 214, 107)), city_row("Lisbon")])],
+        [
+            {
+                "file": "p.jpg",
+                "city_rows": [city_row("Manila", good("Leather", 214, 107), good("Meat", 96, 107)), city_row("Boston")],
+            }
+        ],
+    )
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+
+    assert "City rows: 2 expected, 1 found, 1 missed, 1 spurious" in lines
+    assert "Priced goods: 2 expected, 1 found, 1 missed, 0 spurious" in lines
+    assert "city_matched 1/2 50.0%" in lines
+    assert "price_pct 1/2 50.0%" in lines
+    assert "city row 1 (Manila) good 2 (Meat): missed" in lines
+    assert "city row 2 (Boston): missed" in lines
+    assert "output city row 2 (Lisbon): spurious" in lines
+
+
+def test_market_only_scores_print_no_popup_lines(tmp_path: Path) -> None:
+    _, text = run(tmp_path, [record("a.png", cards=[card("Tin", 331)])], [{"file": "a.png", "cards": [card("Tin", 331)]}])
+
+    assert "City rows" not in text and "Priced goods" not in text
+
+
 def test_images_missing_from_either_side_are_reported(tmp_path: Path) -> None:
     summary, _ = run(
         tmp_path,
@@ -250,9 +357,13 @@ def test_tracked_ground_truth_scores_perfectly_against_itself(tmp_path: Path) ->
     assert data["images"]["missing_from_output"] == []
     assert {"screen", "city_matched"} <= set(data["image_fields"])
     assert {"item_matched", "price", "price_pct", "weight"} <= set(data["card_fields"])
-    for tally in [*data["image_fields"].values(), *data["card_fields"].values()]:
+    assert {"city_matched", "partial"} <= set(data["city_row_fields"])
+    assert {"item_matched", "price", "price_pct"} <= set(data["goods_fields"])
+    fields = ("image_fields", "card_fields", "city_row_fields", "goods_fields")
+    for tally in [tally for name in fields for tally in data[name].values()]:
         assert tally["accuracy"] == 1.0
-    assert data["cards"]["missed"] == data["cards"]["spurious"] == 0
+    for counts in ("cards", "city_rows", "goods"):
+        assert data[counts]["missed"] == data[counts]["spurious"] == 0
     assert all(found == [] for found in data["per_image"].values())
 
 

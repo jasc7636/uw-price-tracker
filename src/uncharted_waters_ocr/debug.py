@@ -7,10 +7,11 @@ from pathlib import Path
 
 import cv2
 
-from uncharted_waters_ocr.models import MarketCard
+from uncharted_waters_ocr.models import MarketCard, PopupCityRow, PricedGood
 from uncharted_waters_ocr.ocr import Box, Image
 from uncharted_waters_ocr.screens.classifier import Classification
 from uncharted_waters_ocr.screens.market import CardRegion
+from uncharted_waters_ocr.screens.products_info import CityCardRegion, GoodsCell
 
 type Colour = tuple[int, int, int]
 """BGR."""
@@ -21,6 +22,7 @@ GREEN: Colour = (0, 200, 0)
 ORANGE: Colour = (0, 140, 255)
 RED: Colour = (0, 0, 230)
 CYAN: Colour = (230, 200, 0)
+GREY: Colour = (160, 160, 160)
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +33,8 @@ class Overlay:
     label: str
     colour: Colour = GREEN
     line: LineWeight = "normal"
+    label_below: bool = False
+    """Draw the label under the box instead of above it, where it would hide other text."""
 
 
 def classification_overlays(classification: Classification) -> list[Overlay]:
@@ -58,9 +62,7 @@ def card_overlays(region: CardRegion, card: MarketCard | None) -> list[Overlay]:
     text_area = Overlay(region.text_area, "", CYAN, line="thin")
     if card is None:
         return [Overlay(region.box, "dropped: no name or price", RED), text_area]
-    name = card.item_matched or (f"{card.item_raw!r}?" if card.item_raw else "?")
-    pct = f"{card.price_pct}%" if card.price_pct is not None else "?%"
-    label = f"{name} {_or_unknown(card.price)} ({pct}) w{_or_unknown(card.weight)}"
+    label = f"{_name(card.item_raw, card.item_matched)} {_price(card.price, card.price_pct)} w{_or_unknown(card.weight)}"
     return [Overlay(region.box, label, ORANGE if card.partial else GREEN), text_area]
 
 
@@ -69,6 +71,33 @@ def stock_overlay(strip: Box, card: MarketCard) -> Overlay:
     if card.sold_out:
         return Overlay(strip, "sold out", RED, line="thin")
     return Overlay(strip, f"stock {_or_unknown(card.stock)}", ORANGE if card.stock is None else GREEN, line="thin")
+
+
+def city_row_overlays(region: CityCardRegion, row: PopupCityRow | None) -> list[Overlay]:
+    """The city card with its name (green complete, orange partial, red dropped) and its name line."""
+    overlays = [Overlay(region.name_area, "", CYAN, line="thin")] if region.name_area is not None else []
+    if row is None:
+        return [Overlay(region.box, "dropped: no city name or priced goods", RED), *overlays]
+    label = f"{_name(row.city_raw, row.city_matched)}: {len(row.goods)} priced"
+    return [Overlay(region.box, label, ORANGE if row.partial else GREEN), *overlays]
+
+
+def goods_cell_overlay(cell: GoodsCell, good: PricedGood | None) -> Overlay:
+    """A goods cell with what was read (green complete, orange partial) or why it was skipped (grey)."""
+    if good is None:
+        return Overlay(cell.box, "no price", GREY, line="thin", label_below=True)
+    label = f"{_name(good.item_raw, good.item_matched)} {_price(good.price, good.price_pct)}"
+    return Overlay(cell.box, label, ORANGE if cell.partial else GREEN, label_below=True)
+
+
+def _name(raw: str | None, matched: str | None) -> str:
+    """The matched name, else the raw read marked with "?", else "?"."""
+    return matched or (f"{raw!r}?" if raw else "?")
+
+
+def _price(price: int | None, pct: int | None) -> str:
+    """ "<price> (<pct>%)", with "?" for what couldn't be read."""
+    return f"{_or_unknown(price)} ({_or_unknown(pct)}%)"
 
 
 def _or_unknown(value: int | None) -> str:
@@ -103,7 +132,10 @@ def _draw_overlay(canvas: Image, overlay: Overlay, scale: float) -> None:
     cv2.rectangle(canvas, (box.x, box.y), (box.x + box.width, box.y + box.height), overlay.colour, thickness)
     if not overlay.label:
         return
-    _draw_label(canvas, overlay.label, (box.x, box.y), overlay.colour, scale, below=box.y < 40 * scale)
+    if overlay.label_below:
+        _draw_label(canvas, overlay.label, (box.x, box.y + box.height), overlay.colour, scale, below=True)
+    else:
+        _draw_label(canvas, overlay.label, (box.x, box.y), overlay.colour, scale, below=box.y < 40 * scale)
 
 
 def _draw_label(canvas: Image, text: str, origin: tuple[int, int], colour: Colour, scale: float, below: bool) -> None:

@@ -59,6 +59,8 @@ class PopupCityRow(BaseModel):
     city_score: float | None = None
     partial: bool = False
     goods: list[PricedGood] = Field(default_factory=list)
+    """Only the priced goods; "Specialties" and "Shareable goods" cells are left out."""
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ImageResult(BaseModel):

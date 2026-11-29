@@ -19,6 +19,11 @@ header or footer show only some of these lines.
 
 On the Purchase tab the card's icon also shows the stock ("598", "45.812K");
 ``parse_stock`` turns what was read there into an integer.
+
+A goods cell in the Products Info popup holds the item name over
+``<price>(<pct>%)``, or over a red "Specialties", or is an empty "Shareable goods"
+placeholder; ``priced_good_from_lines`` reads the priced ones with the same row
+grouping and number rules, and skips the others.
 """
 
 import re
@@ -28,9 +33,9 @@ from typing import Literal
 
 from rapidfuzz import fuzz
 
-from uncharted_waters_ocr.models import MarketCard
+from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.ocr import TextLine
-from uncharted_waters_ocr.validation import match_item
+from uncharted_waters_ocr.validation import match_item, normalise
 
 Label = Literal["price", "profit", "weight"]
 _LABELS: tuple[Label, ...] = ("price", "profit", "weight")
@@ -155,15 +160,9 @@ def market_card_from_lines(lines: Sequence[TextLine], partial: bool = False) -> 
 
     card = MarketCard(partial=partial)
     if name is not None:
-        match = match_item(_letter_words(name.row.text))
-        card.item_raw, card.item_matched, card.item_score = name.row.text, match.matched, match.score
-        card.confidence["item"] = name.row.confidence
+        _set_item(card, name.row)
     if price is not None:
-        card.price, card.price_pct = _price_and_pct(price.row.text)
-        if card.price is not None:
-            card.confidence["price"] = price.row.confidence
-        if card.price_pct is not None:
-            card.confidence["price_pct"] = price.row.confidence
+        _set_price(card, price.row)
     if weight is not None:
         numbers = _numbers(weight.row.text)
         if numbers:
@@ -174,6 +173,73 @@ def market_card_from_lines(lines: Sequence[TextLine], partial: bool = False) -> 
     if card.item_raw is None and card.price is None:
         return None
     return card
+
+
+_PLACEHOLDERS = ("specialties", "shareable goods", "shareable", "goods")
+"""What the Products Info popup's cells without a price say: "<item>" over a red
+"Specialties", or an empty "Shareable goods" placeholder (on one or two lines)."""
+_PLACEHOLDER_MIN_SCORE = 70.0
+"""A row reads as a placeholder from this fuzzy score (0-100) on; "Speclalties" scores 91."""
+_MIN_UNREADABLE_PRICE_CHARS = 3
+"""An unread price line must have at least this many characters; fewer is a speck."""
+
+
+def priced_good_from_lines(lines: Sequence[TextLine], partial: bool = False) -> PricedGood | None:
+    """The priced good read from a Products Info goods cell; None for any other cell.
+
+    A priced cell holds the item name over ``<price>(<pct>%)``. Cells whose text reads
+    "Specialties" or "Shareable goods" have no price and give None, as does a cell with
+    nothing readable. A cell whose price line holds no number is only reported when
+    the cell is uncut and the line was read as something other than a placeholder
+    (price None, with a warning). A cut-off cell showing only a name gives None: its
+    hidden line may have said "Specialties", so nothing shows that it is priced.
+    """
+    rows = _group_rows(lines)
+    if any(_is_placeholder(row.text) for row in rows):
+        return None
+    price_index = next((i for i, row in enumerate(rows) if _numbers(row.text)), None)
+    above_price = rows if price_index is None else rows[:price_index]
+    names = [row for row in above_price if sum(ch.isalpha() for ch in row.text) >= _MIN_NAME_LETTERS]
+    name = max(names, key=lambda row: (_item_score(row.text), len(row.text)), default=None)
+
+    good = PricedGood()
+    if name is not None:
+        _set_item(good, name)
+    if price_index is not None:
+        _set_price(good, rows[price_index])
+        return good
+
+    unread = rows[rows.index(name) + 1 :] if name is not None else []
+    if partial or not any(len(row.text.replace(" ", "")) >= _MIN_UNREADABLE_PRICE_CHARS for row in unread):
+        return None
+    seen = ", ".join(repr(row.text) for row in unread)
+    good.warnings.append(f"price line unreadable (read {seen}); price unknown")
+    return good
+
+
+def _set_item(target: MarketCard | PricedGood, name: _Row) -> None:
+    """Fill in the item name read in ``name`` and its match."""
+    match = match_item(_letter_words(name.text))
+    target.item_raw, target.item_matched, target.item_score = name.text, match.matched, match.score
+    target.confidence["item"] = name.confidence
+
+
+def _set_price(target: MarketCard | PricedGood, price: _Row) -> None:
+    """Fill in the price and percentage read in ``price``."""
+    target.price, target.price_pct = _price_and_pct(price.text)
+    if target.price is not None:
+        target.confidence["price"] = price.confidence
+    if target.price_pct is not None:
+        target.confidence["price_pct"] = price.confidence
+
+
+def _is_placeholder(text: str) -> bool:
+    """The row reads as "Specialties" or "Shareable goods" (or part of it) better than as an item."""
+    words = normalise(_letter_words(text)).strip(".,:;!|")
+    if not words:
+        return False
+    score = max(fuzz.ratio(words, placeholder) for placeholder in _PLACEHOLDERS)
+    return score >= _PLACEHOLDER_MIN_SCORE and score > _item_score(text)
 
 
 _STOCK = re.compile(r"(\d+)(?:[.,](\d+))?\s*([KkMm])?")

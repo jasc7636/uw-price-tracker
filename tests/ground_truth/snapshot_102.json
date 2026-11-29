@@ -1,4 +1,26 @@
 {
   "file": "snapshot_102.jpg",
-  "screen": "products_info"
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Lisbon",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Seville",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Marseille",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Venice",
+      "partial": false,
+      "goods": []
+    }
+  ]
 }

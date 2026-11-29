@@ -5,9 +5,10 @@ Run the CLI once per engine with ``-o``, then score each file:
     python scripts/score.py results-rapidocr.jsonl [--ground-truth tests/ground_truth] [--json summary.json]
 
 Every field present in a ground-truth file is compared with the record for the
-same image: image fields (screen, city_matched, ...) and, for each card, every
-card field (item_matched, price, ...). So newly labelled fields are scored
-without changing this script. See the README ("Comparing engines").
+same image: image fields (screen, city_matched, ...), for each market card every
+card field (item_matched, price, ...), and for each Products Info city row its
+fields (city_matched, partial) and those of its priced goods. So newly labelled
+fields are scored without changing this script. See the README ("Comparing engines").
 """
 
 import argparse
@@ -24,7 +25,9 @@ from typing import Any
 DEFAULT_GROUND_TRUTH = Path(__file__).parents[1] / "tests" / "ground_truth"
 
 PAIR_KEY = "item_matched"
-"""The card field that cards are paired by."""
+"""The field that market cards, and the goods of a popup city row, are paired by."""
+CITY_PAIR_KEY = "city_matched"
+"""The field that popup city rows are paired by."""
 
 Json = dict[str, Any]
 
@@ -47,7 +50,9 @@ class Tally:
 
 
 @dataclass
-class CardCounts:
+class Counts:
+    """How many cards, city rows or goods were expected, found, missed and spurious."""
+
     expected: int = 0
     found: int = 0
     missed: int = 0
@@ -79,7 +84,12 @@ class Summary:
     images: Coverage = field(default_factory=Coverage)
     image_fields: dict[str, Tally] = field(default_factory=dict)
     card_fields: dict[str, Tally] = field(default_factory=dict)
-    cards: CardCounts = field(default_factory=CardCounts)
+    cards: Counts = field(default_factory=Counts)
+    city_row_fields: dict[str, Tally] = field(default_factory=dict)
+    city_rows: Counts = field(default_factory=Counts)
+    goods_fields: dict[str, Tally] = field(default_factory=dict)
+    """The priced goods inside popup city rows."""
+    goods: Counts = field(default_factory=Counts)
     total_ms: list[float] = field(default_factory=list)
     """Total time per image in the output, labelled or not (the first record per image)."""
     per_image: dict[str, list[Json]] = field(default_factory=dict)
@@ -103,6 +113,10 @@ class Summary:
             "image_fields": {name: t.to_json() for name, t in self.image_fields.items()},
             "card_fields": {name: t.to_json() for name, t in self.card_fields.items()},
             "cards": vars(self.cards),
+            "city_row_fields": {name: t.to_json() for name, t in self.city_row_fields.items()},
+            "city_rows": vars(self.city_rows),
+            "goods_fields": {name: t.to_json() for name, t in self.goods_fields.items()},
+            "goods": vars(self.goods),
             "timing_ms": self.timing_json(),
             "per_image": self.per_image,
         }
@@ -113,11 +127,11 @@ def _image_name(file: str) -> str:
     return re.split(r"[\\/]", file)[-1]
 
 
-def _pair_cards(expected: list[Json], actual: list[Json]) -> dict[int, int]:
+def _pair(expected: list[Json], actual: list[Json], key: str) -> dict[int, int]:
     """Pair ground-truth cards with output cards, as {ground-truth index: output index}.
 
-    Cards with the same matched item name pair up first, each with the first
-    unpaired card of that name. The name-paired cards in reading order then
+    Cards with the same matched name (``key``) pair up first, each with the first
+    unpaired card of that name. Popup city rows and their goods pair the same way. The name-paired cards in reading order then
     split both lists into gaps, and the leftover cards of each gap pair up by
     position within it: counted back from the named card below in the top gap
     (where cards are cut off by the header), else from the named card above.
@@ -127,9 +141,9 @@ def _pair_cards(expected: list[Json], actual: list[Json]) -> dict[int, int]:
     pairs: dict[int, int] = {}
     unused = set(range(len(actual)))
     for i, want in enumerate(expected):
-        if (name := want.get(PAIR_KEY)) is None:
+        if (name := want.get(key)) is None:
             continue
-        j = next((j for j in sorted(unused) if actual[j].get(PAIR_KEY) == name), None)
+        j = next((j for j in sorted(unused) if actual[j].get(key) == name), None)
         if j is not None:
             pairs[i] = j
             unused.discard(j)
@@ -146,7 +160,7 @@ def _pair_cards(expected: list[Json], actual: list[Json]) -> dict[int, int]:
         if gap == 0 and anchors:
             left, right = left[::-1], right[::-1]
         for i, j in zip(left, right):
-            if expected[i].get(PAIR_KEY) is None or actual[j].get(PAIR_KEY) is None:
+            if expected[i].get(key) is None or actual[j].get(key) is None:
                 pairs[i] = j
                 unused.discard(j)
     return pairs
@@ -178,21 +192,73 @@ def _score_fields(tallies: dict[str, Tally], expected: Json, actual: Json, label
     return mismatches
 
 
-def _score_cards(summary: Summary, expected: list[Json], actual: list[Json]) -> list[Json]:
-    pairs = _pair_cards(expected, actual)
-    summary.cards.add(len(expected), len(actual), len(pairs))
+def _list_of_objects(value: Any) -> list[Json]:
+    """The list of objects in an output field; anything else counts as an empty list."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _all_wrong(tallies: dict[str, Tally], expected: Json) -> None:
+    """A missed entry is wrong in every field."""
+    for key in expected:
+        tallies.setdefault(key, Tally()).add(False)
+
+
+def _score_entries(
+    tallies: dict[str, Tally],
+    counts: Counts,
+    expected: list[Json],
+    actual: list[Json],
+    noun: str,
+    context: Json | None = None,
+) -> list[Json]:
+    """Pair and score a list of cards or goods (paired by ``PAIR_KEY``); return the mismatches.
+
+    Mismatches are labelled ``{noun: n, "item": ...}`` (``output_<noun>`` when spurious),
+    after the ``context`` they are in (the city row of a good).
+    """
+    context = context or {}
+    pairs = _pair(expected, actual, PAIR_KEY)
+    counts.add(len(expected), len(actual), len(pairs))
     mismatches = []
     for i, want in enumerate(expected):
-        label = {"card": i + 1, "item": want.get(PAIR_KEY)}
+        label = {**context, noun: i + 1, "item": want.get(PAIR_KEY)}
         if (j := pairs.get(i)) is not None:
-            mismatches += _score_fields(summary.card_fields, want, actual[j], label)
+            mismatches += _score_fields(tallies, want, actual[j], label)
         else:
-            for key in want:  # a missed card is wrong in every field
-                summary.card_fields.setdefault(key, Tally()).add(False)
+            _all_wrong(tallies, want)
             mismatches.append({**label, "missed": True})
     for j in sorted(set(range(len(actual))) - set(pairs.values())):
         item = actual[j].get(PAIR_KEY) or actual[j].get("item_raw")
-        mismatches.append({"output_card": j + 1, "item": item, "spurious": True})
+        mismatches.append({**context, f"output_{noun}": j + 1, "item": item, "spurious": True})
+    return mismatches
+
+
+def _score_city_rows(summary: Summary, expected: list[Json], actual: list[Json]) -> list[Json]:
+    """Pair popup city rows by city, score their fields and, within each pair, their goods.
+
+    A missed row misses its goods too; a spurious row's goods are spurious.
+    """
+    pairs = _pair(expected, actual, CITY_PAIR_KEY)
+    summary.city_rows.add(len(expected), len(actual), len(pairs))
+    mismatches = []
+    for i, want in enumerate(expected):
+        label = {"city_row": i + 1, "city": want.get(CITY_PAIR_KEY)}
+        row_fields = {k: v for k, v in want.items() if k != "goods"}
+        goods = _list_of_objects(want.get("goods"))
+        if (j := pairs.get(i)) is not None:
+            mismatches += _score_fields(summary.city_row_fields, row_fields, actual[j], label)
+            got = _list_of_objects(actual[j].get("goods"))
+            mismatches += _score_entries(summary.goods_fields, summary.goods, goods, got, "good", label)
+        else:
+            _all_wrong(summary.city_row_fields, row_fields)
+            summary.goods.add(len(goods), 0, 0)
+            for missed in goods:
+                _all_wrong(summary.goods_fields, missed)
+            mismatches.append({**label, "missed": True})
+    for j in sorted(set(range(len(actual))) - set(pairs.values())):
+        summary.goods.add(0, len(_list_of_objects(actual[j].get("goods"))), 0)
+        city = actual[j].get(CITY_PAIR_KEY) or actual[j].get("city_raw")
+        mismatches.append({"output_city_row": j + 1, "city": city, "spurious": True})
     return mismatches
 
 
@@ -216,11 +282,14 @@ def score(records: list[Json], truth: dict[str, Json]) -> Summary:
             summary.images.without_ground_truth.append(name)
             continue
         summary.images.scored.append(name)
-        image_fields = {k: v for k, v in expected.items() if k not in ("file", "cards")}
+        image_fields = {k: v for k, v in expected.items() if k not in ("file", "cards", "city_rows")}
         mismatches = _score_fields(summary.image_fields, image_fields, rec, {})
         if "cards" in expected:
-            cards = rec.get("cards")
-            mismatches += _score_cards(summary, expected["cards"], cards if isinstance(cards, list) else [])
+            cards = _list_of_objects(rec.get("cards"))
+            mismatches += _score_entries(summary.card_fields, summary.cards, expected["cards"], cards, "card")
+        if "city_rows" in expected:
+            rows = _list_of_objects(rec.get("city_rows"))
+            mismatches += _score_city_rows(summary, expected["city_rows"], rows)
         summary.per_image[name] = mismatches
     summary.images.missing_from_output = sorted(set(truth) - seen)
     return summary
@@ -230,10 +299,23 @@ def _show(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+_WHERE: tuple[tuple[str, str, str], ...] = (
+    ("card", "card", "item"),
+    ("output_card", "output card", "item"),
+    ("city_row", "city row", "city"),
+    ("output_city_row", "output city row", "city"),
+    ("good", "good", "item"),
+    ("output_good", "output good", "item"),
+)
+"""Per mismatch key: how it reads, and the key of the name shown with it."""
+
+
 def _describe(mismatch: Json) -> str:
+    where = " ".join(
+        f"{text} {mismatch[key]} ({mismatch[name]})" for key, text, name in _WHERE if key in mismatch
+    )
     if mismatch.get("spurious"):
-        return f"output card {mismatch['output_card']} ({mismatch['item']}): spurious"
-    where = f"card {mismatch['card']} ({mismatch['item']})" if "card" in mismatch else ""
+        return f"{where}: spurious"
     if mismatch.get("missed"):
         return f"{where}: missed"
     what = f"{where} {mismatch['field']}".strip()
@@ -265,8 +347,11 @@ def render(summary: Summary) -> str:
     lines.append("")
     lines += _field_table("Image fields", summary.image_fields)
     lines += _field_table("Card fields (a missed card counts as wrong in each)", summary.card_fields)
-    c = summary.cards
-    lines.append(f"Cards: {c.expected} expected, {c.found} found, {c.missed} missed, {c.spurious} spurious")
+    lines += _field_table("City row fields (a missed row counts as wrong in each)", summary.city_row_fields)
+    lines += _field_table("Priced goods fields (a missed good counts as wrong in each)", summary.goods_fields)
+    for title, c in (("Cards", summary.cards), ("City rows", summary.city_rows), ("Priced goods", summary.goods)):
+        if c.expected or c.spurious:
+            lines.append(f"{title}: {c.expected} expected, {c.found} found, {c.missed} missed, {c.spurious} spurious")
     if timing := summary.timing_json():
         lines.append(
             f"Time per image (ms, {timing['images']} images): "

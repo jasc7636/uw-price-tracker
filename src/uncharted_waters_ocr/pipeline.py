@@ -12,13 +12,15 @@ from uncharted_waters_ocr.debug import (
     DebugSink,
     Overlay,
     card_overlays,
+    city_row_overlays,
     classification_overlays,
+    goods_cell_overlay,
     stock_overlay,
     title_plate_overlay,
 )
-from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard
+from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, PopupCityRow
 from uncharted_waters_ocr.ocr import Image, OcrEngine
-from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock
+from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock, priced_good_from_lines
 from uncharted_waters_ocr.screens.classifier import Classification, classify
 from uncharted_waters_ocr.screens.market import (
     CardRegion,
@@ -29,6 +31,7 @@ from uncharted_waters_ocr.screens.market import (
     read_stock_strip,
     read_title_plate,
 )
+from uncharted_waters_ocr.screens.products_info import CityCardRegion, cell_text_crop, find_city_cards, read_city_name
 from uncharted_waters_ocr.validation import match_city
 
 log = logging.getLogger(__name__)
@@ -62,6 +65,8 @@ class Pipeline:
             if result.screen in MARKET_SCREENS:
                 overlays.extend(self._read_city(image, result))
                 overlays.extend(self._read_cards(image, classification, result))
+            elif result.screen == "products_info":
+                overlays.extend(self._read_city_rows(image, classification, result))
 
             if self._debug is not None:
                 self._debug.write(path, image, overlays, caption=f"screen: {classification.screen}")
@@ -87,12 +92,8 @@ class Pipeline:
             result.warnings.append("city title plate unreadable; city unknown")
             return [title_plate_overlay(plate, None, None)]
 
-        match = match_city(line.text)
-        result.city_raw, result.city_matched, result.city_score = line.text, match.matched, match.score
-        log.debug("city %r -> %s (%s)", line.text, match.matched, match.score)
-        if match.matched is None:
-            result.warnings.append(f"city {line.text!r} matches no known city well enough (best score {match.score})")
-        return [title_plate_overlay(plate, line.text, match.matched)]
+        _set_city(result, line.text, result.warnings)
+        return [title_plate_overlay(plate, line.text, result.city_matched)]
 
     def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
         """Fill in the market screen's item cards; returns the debug overlays for them."""
@@ -145,6 +146,67 @@ class Pipeline:
         elif line is not None:
             card.confidence["stock"] = line.confidence
         return [stock_overlay(strip, card)]
+
+    def _read_city_rows(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
+        """Fill in the popup's city rows; returns the debug overlays for them."""
+        title_bar = next(r.box for r in classification.regions if r.kind == "title_bar" and r.confirmed)
+        stage = time.perf_counter()
+        regions = find_city_cards(image, title_bar)
+        result.timings.segment += _ms_since(stage)
+        if not regions:
+            result.warnings.append("no city cards found in the Products Info popup")
+            return []
+
+        overlays = []
+        for region in regions:
+            row, row_overlays = self._read_city_row(image, region, result)
+            overlays.extend(city_row_overlays(region, row))
+            overlays.extend(row_overlays)
+            if row is not None:
+                result.city_rows.append(row)
+        return overlays
+
+    def _read_city_row(
+        self, image: Image, region: CityCardRegion, result: ImageResult
+    ) -> tuple[PopupCityRow | None, list[Overlay]]:
+        """One city card read; None when neither its city name nor any priced good is readable."""
+        row = PopupCityRow(partial=region.partial)
+        stage = time.perf_counter()
+        line = read_city_name(image, region, self._engine)
+        result.timings.ocr += _ms_since(stage)
+        if region.name_area is None:
+            row.warnings.append("city name cut off; city unknown")
+        elif line is None:
+            row.warnings.append("city name unreadable; city unknown")
+        else:
+            _set_city(row, line.text, row.warnings)
+
+        overlays = []
+        for cell in region.cells:
+            stage = time.perf_counter()
+            crop = cell_text_crop(image, cell)
+            result.timings.segment += _ms_since(stage)
+            stage = time.perf_counter()
+            lines = self._engine.read_block(crop)
+            result.timings.ocr += _ms_since(stage)
+            good = priced_good_from_lines(lines, partial=cell.partial)
+            log.debug("goods cell at %s: %s -> %s", cell.box, [line.text for line in lines], good)
+            overlays.append(goods_cell_overlay(cell, good))
+            if good is not None:
+                row.goods.append(good)
+        log.debug("city card at %s: %r -> %s", region.box, row.city_raw, row.city_matched)
+        if row.city_raw is None and not row.goods:
+            return None, overlays
+        return row, overlays
+
+
+def _set_city(target: ImageResult | PopupCityRow, raw: str, warnings: list[str]) -> None:
+    """Fill in the city read as ``raw`` and its match; warn into ``warnings`` when nothing matches."""
+    match = match_city(raw)
+    target.city_raw, target.city_matched, target.city_score = raw, match.matched, match.score
+    log.debug("city %r -> %s (%s)", raw, match.matched, match.score)
+    if match.matched is None:
+        warnings.append(f"city {raw!r} matches no known city well enough (best score {match.score})")
 
 
 def _footer_top(classification: Classification) -> int | None:

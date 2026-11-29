@@ -1,4 +1,42 @@
 {
   "file": "snapshot_101.jpg",
-  "screen": "products_info"
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Manila",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Leather",
+          "price": 214,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Meat",
+          "price": 96,
+          "price_pct": 107
+        }
+      ]
+    },
+    {
+      "city_matched": "Boston",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Nassau",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Santo Domingo",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Jamaica",
+      "partial": true,
+      "goods": []
+    }
+  ]
 }

@@ -11,15 +11,15 @@ See the spec ("Products Info popup" stories 38–42; Modules → screens.product
 
 **Blocked by:** 04 — City name on market screens; 05 — Market item cards; 06 — Scoring script
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] City cards detected in both popup test images, including rows cut off at the top and bottom
-- [ ] City names read and fuzzy-matched with the same raw/matched/score rule
-- [ ] Goods cells detected generically, with any number per city card
-- [ ] Only priced cells are reported (e.g. Manila: Leather 214 (107%), Meat 96 (107%)); Specialties and Shareable-goods cells are skipped
-- [ ] Partial rows are flagged; an entry is dropped only if both name and price are unreadable
-- [ ] `--debug-dir` overlay draws city-card boxes, goods-cell boxes and recognised values
-- [ ] Ground truth holds the expected city rows and priced goods for both popup test images
-- [ ] Scorer extended to popup rows: city accuracy, priced-goods found/missed, item/price/pct accuracy
-- [ ] Seam B unit tests (no engine): priced cell text, Specialties cell text, Shareable-goods placeholder text, priced cell with a noisy percentage
-- [ ] The spec's "expanded cards untested" note remains true until a sample is added
+- [x] City cards detected in both popup test images, including rows cut off at the top and bottom
+- [x] City names read and fuzzy-matched with the same raw/matched/score rule
+- [x] Goods cells detected generically, with any number per city card
+- [x] Only priced cells are reported (e.g. Manila: Leather 214 (107%), Meat 96 (107%)); Specialties and Shareable-goods cells are skipped
+- [x] Partial rows are flagged; an entry is dropped only if both name and price are unreadable
+- [x] `--debug-dir` overlay draws city-card boxes, goods-cell boxes and recognised values
+- [x] Ground truth holds the expected city rows and priced goods for both popup test images
+- [x] Scorer extended to popup rows: city accuracy, priced-goods found/missed, item/price/pct accuracy
+- [x] Seam B unit tests (no engine): priced cell text, Specialties cell text, Shareable-goods placeholder text, priced cell with a noisy percentage
+- [x] The spec's "expanded cards untested" note remains true until a sample is added

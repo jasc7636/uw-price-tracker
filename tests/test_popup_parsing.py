@@ -1,0 +1,110 @@
+"""Seam B: OCR text lines of a Products Info goods cell in, a priced good (or nothing) out; no engine needed."""
+
+import pytest
+
+from uncharted_waters_ocr.ocr import Box, TextLine
+from uncharted_waters_ocr.parsing import priced_good_from_lines
+
+ROW_HEIGHT = 30
+
+
+def rows(*texts: str, confidence: float = 0.9) -> list[TextLine]:
+    """One TextLine per text, stacked top to bottom like the lines of a goods cell."""
+    return [
+        TextLine(text, Box(0, i * ROW_HEIGHT, 12 * len(text), ROW_HEIGHT - 6), confidence)
+        for i, text in enumerate(texts)
+    ]
+
+
+def test_priced_cell() -> None:
+    good = priced_good_from_lines(rows("Leather", "214(107%)"))
+
+    assert good is not None
+    assert (good.item_raw, good.item_matched, good.item_score) == ("Leather", "Leather", 100)
+    assert (good.price, good.price_pct) == (214, 107)
+    assert good.confidence == {"item": 0.9, "price": 0.9, "price_pct": 0.9}
+    assert good.warnings == []
+
+
+def test_priced_cell_with_a_two_word_name() -> None:
+    good = priced_good_from_lines(rows("Tea Leaves", "432 (96%)"))
+
+    assert good is not None
+    assert (good.item_matched, good.price, good.price_pct) == ("Tea Leaves", 432, 96)
+
+
+def test_price_and_percentage_read_as_separate_boxes() -> None:
+    lines = [
+        TextLine("Meat", Box(0, 0, 50, 24), 0.95),
+        TextLine("96", Box(0, 30, 24, 24), 0.9),
+        TextLine("(107%)", Box(26, 31, 70, 24), 0.7),
+    ]
+
+    good = priced_good_from_lines(lines)
+
+    assert good is not None
+    assert (good.item_matched, good.price, good.price_pct) == ("Meat", 96, 107)
+    assert good.confidence == {"item": 0.95, "price": 0.7, "price_pct": 0.7}
+
+
+@pytest.mark.parametrize("price_line", ["96(107%", "96 (1O7%)", "96(107 %)", "96 107%)", "96(107%).", "96(l07%)"])
+def test_priced_cell_with_a_noisy_percentage(price_line: str) -> None:
+    good = priced_good_from_lines(rows("Meat", price_line))
+
+    assert good is not None
+    assert (good.item_matched, good.price, good.price_pct) == ("Meat", 96, 107)
+
+
+@pytest.mark.parametrize("second_line", ["Specialties", "Speclalties", "Specialtles", "specialties."])
+def test_specialties_cell_is_skipped(second_line: str) -> None:
+    assert priced_good_from_lines(rows("Leather", second_line)) is None
+
+
+@pytest.mark.parametrize("texts", [("Shareable", "goods"), ("Shareable goods",), ("Sharcable", "goods"), ("goods",)])
+def test_shareable_goods_placeholder_is_skipped(texts: tuple[str, ...]) -> None:
+    assert priced_good_from_lines(rows(*texts)) is None
+
+
+def test_cell_with_nothing_read_is_skipped() -> None:
+    assert priced_good_from_lines([]) is None
+
+
+def test_cut_off_cell_showing_only_the_price_keeps_it_without_a_name() -> None:
+    good = priced_good_from_lines(rows("214(107%)"), partial=True)
+
+    assert good is not None
+    assert (good.item_raw, good.item_matched, good.item_score) == (None, None, None)
+    assert (good.price, good.price_pct) == (214, 107)
+
+
+def test_cut_off_cell_showing_only_a_name_is_skipped() -> None:
+    # The hidden line may have said "Specialties": nothing shows the cell is priced.
+    assert priced_good_from_lines(rows("Leather"), partial=True) is None
+
+
+def test_uncut_cell_with_an_unreadable_price_keeps_the_name_with_a_warning() -> None:
+    good = priced_good_from_lines(rows("Leather", "~~ ~"))
+
+    assert good is not None
+    assert (good.item_matched, good.price, good.price_pct) == ("Leather", None, None)
+    assert any("price" in warning for warning in good.warnings), good.warnings
+
+
+def test_uncut_cell_with_only_a_name_is_skipped() -> None:
+    # The second line wasn't read at all: priced or Specialties can't be told.
+    assert priced_good_from_lines(rows("Leather")) is None
+
+
+def test_percentage_without_its_price_is_kept() -> None:
+    good = priced_good_from_lines(rows("Leather", "(107%)"))
+
+    assert good is not None
+    assert (good.item_matched, good.price, good.price_pct) == ("Leather", None, 107)
+
+
+def test_misread_item_name_still_matches() -> None:
+    good = priced_good_from_lines(rows("Leathcr", "214(107%)"))
+
+    assert good is not None
+    assert (good.item_raw, good.item_matched) == ("Leathcr", "Leather")
+    assert good.item_score is not None and good.item_score >= 80

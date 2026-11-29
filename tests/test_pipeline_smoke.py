@@ -12,7 +12,7 @@ import pytest
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS
 
 from uncharted_waters_ocr.debug import DebugSink
-from uncharted_waters_ocr.models import MARKET_SCREENS, MarketCard, Screen
+from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
@@ -206,6 +206,102 @@ def test_cards_are_found_on_a_narrow_screen(pipeline: Pipeline, tmp_path: Path) 
 
     assert result.screen == "sell"
     assert _partial_flags(result.cards) == [card["partial"] for card in ground_truth(source)["cards"]]
+
+
+POPUP_IMAGES = [p for p in TEST_IMAGES if ground_truth(p)["screen"] == "products_info"]
+
+
+@pytest.mark.parametrize("image", POPUP_IMAGES, ids=lambda p: p.name)
+def test_every_popup_image_has_labelled_city_rows(image: Path) -> None:
+    rows = ground_truth(image)["city_rows"]
+
+    assert rows
+    for row in rows:
+        assert row.keys() == {"city_matched", "partial", "goods"}
+        assert row["city_matched"] in CITIES or row["goods"], "a city row needs a city or a priced good"
+        for good in row["goods"]:
+            assert good.keys() == {"item_matched", "price", "price_pct"}
+            assert good["item_matched"] is not None or good["price"] is not None, "a good needs a name or a price"
+
+
+def _city_rows_seen(result: ImageResult) -> list[tuple[str | None, bool]]:
+    return [(row.city_matched, row.partial) for row in result.city_rows]
+
+
+@pytest.mark.parametrize("image", POPUP_IMAGES, ids=lambda p: p.name)
+def test_city_rows_found_match_ground_truth(pipeline: Pipeline, image: Path) -> None:
+    # Which city rows are found, in order, which are cut off, and their cities; the
+    # goods' values are measured by the scoring script, not asserted here.
+    result = pipeline.process(image)
+
+    expected = [(row["city_matched"], row["partial"]) for row in ground_truth(image)["city_rows"]]
+    assert _city_rows_seen(result) == expected, [row.city_raw for row in result.city_rows]
+    assert result.cards == []
+    assert all(row.city_raw is not None or row.goods for row in result.city_rows)
+    assert result.timings.segment > 0 and result.timings.ocr > 0
+
+
+def test_city_rows_are_found_on_a_wide_screen(pipeline: Pipeline, tmp_path: Path) -> None:
+    # No 1080 px wide popup screenshot exists yet; enlarge a 592 px one.
+    source = IMGS / "snapshot_101.jpg"
+    image = read_image(source)
+    assert image is not None
+    scale = 1080 / image.shape[1]
+    wide = tmp_path / source.name
+    write_image(wide, cast(Image, cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)))
+
+    result = pipeline.process(wide)
+
+    assert result.screen == "products_info"
+    expected = [(row["city_matched"], row["partial"]) for row in ground_truth(source)["city_rows"]]
+    assert _city_rows_seen(result) == expected
+    assert [len(row.goods) for row in result.city_rows] == [len(row["goods"]) for row in ground_truth(source)["city_rows"]]
+
+
+def test_every_goods_cell_of_a_taller_city_card_is_read(pipeline: Pipeline, tmp_path: Path) -> None:
+    # No screenshot of an expanded city card exists yet (see the spec). This one is
+    # made up: Manila's row of goods cells is repeated below itself, which makes its
+    # card one row taller and pushes the cards below down (Jamaica out of view).
+    source = IMGS / "snapshot_101.jpg"
+    image = read_image(source)
+    assert image is not None
+    cells_row = image[324:406].copy()  # Leather and Meat with a little card around them
+    taller = np.concatenate([image[:406], cells_row, image[406 : image.shape[0] - len(cells_row)]])
+    taller[1017:] = image[1017:]  # the panel's footer stays where it was and cuts the list off
+    expanded = tmp_path / source.name
+    write_image(expanded, cast(Image, taller))
+
+    result = pipeline.process(expanded)
+
+    assert result.screen == "products_info"
+    manila = result.city_rows[0]
+    assert (manila.city_matched, manila.partial) == ("Manila", False)
+    assert len(manila.goods) == 4  # their values are measured by the scoring script, not asserted here
+    # Jamaica's sliver is too thin to hold its name.
+    assert _city_rows_seen(result)[1:] == [("Boston", False), ("Nassau", False), ("Santo Domingo", False)]
+
+
+def test_taller_city_card_cut_off_by_the_footer_is_partial(pipeline: Pipeline, tmp_path: Path) -> None:
+    # Made up like the test above: Santo Domingo's row of cells is repeated twice, so
+    # its card runs into the footer through its last row, yet stays taller than a
+    # collapsed card.
+    source = IMGS / "snapshot_101.jpg"
+    image = read_image(source)
+    assert image is not None
+    cells_row = image[802:884].copy()
+    taller = np.concatenate([image[:884], cells_row, cells_row, image[884 : image.shape[0] - 2 * len(cells_row)]])
+    taller[1017:] = image[1017:]
+    expanded = tmp_path / source.name
+    write_image(expanded, cast(Image, taller))
+
+    result = pipeline.process(expanded)
+
+    assert _city_rows_seen(result) == [
+        ("Manila", False),
+        ("Boston", False),
+        ("Nassau", False),
+        ("Santo Domingo", True),
+    ]
 
 
 def test_unreadable_title_plate_leaves_city_null_with_a_warning(pipeline: Pipeline, tmp_path: Path) -> None:
