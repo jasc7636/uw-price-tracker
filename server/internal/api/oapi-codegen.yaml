@@ -1,0 +1,9 @@
+# Generates the API types and the strict server interface from the contract.
+# Run `go generate ./...` in server/ after changing api/openapi.yaml.
+package: api
+output: api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true
