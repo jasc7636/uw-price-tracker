@@ -95,7 +95,7 @@ def rules(tmp_path: Path) -> Rules:
         {"name": "Dye", "weight": None, "base_price": None},
         {"name": "Silk", "weight": None, "base_price": 600},
     ]
-    return load_rules(write_rules(tmp_path, items=items, stock={"min": 0, "max": 99999}))
+    return load_rules(write_rules(tmp_path, items=items, stock={"min": 1, "max": 99999}))
 
 
 def diamonds_card(**fields: object) -> MarketCard:
@@ -266,22 +266,41 @@ def test_plausible_range_comes_from_the_rules(tmp_path: Path) -> None:
     assert good.warnings == []
 
 
-@pytest.mark.parametrize("stock", [0, 99999])
+@pytest.mark.parametrize("stock", [1, 99999])
 def test_stock_within_the_rules_limits_is_accepted(rules: Rules, stock: int) -> None:
-    card = diamonds_card(stock=stock)
+    card = diamonds_card(stock=stock, sold_out=False)
 
     validate(card, rules)
 
     assert card.warnings == []
 
 
-def test_stock_outside_the_rules_limits_is_flagged_and_kept(rules: Rules) -> None:
-    card = diamonds_card(stock=100000)
+@pytest.mark.parametrize("stock", [100000, 1650000])
+def test_stock_above_the_rules_limits_is_flagged_and_kept(rules: Rules, stock: int) -> None:
+    card = diamonds_card(stock=stock, sold_out=False)
 
     validate(card, rules)
 
-    assert card.stock == 100000
-    assert card.warnings == ["stock 100000 is outside the plausible 0-99999; misread"]
+    assert card.stock == stock
+    assert card.warnings == [f"stock {stock} is outside the plausible 1-99999; misread"]
+
+
+def test_sold_out_card_with_stock_0_is_accepted(rules: Rules) -> None:
+    card = diamonds_card(stock=0, sold_out=True)
+
+    validate(card, rules)
+
+    assert card.warnings == []
+
+
+def test_stock_0_read_as_a_number_is_flagged_and_kept(rules: Rules) -> None:
+    # The game shows "Sold out" instead of 0, so a 0 read off the icon is a misread.
+    card = diamonds_card(stock=0, sold_out=False)
+
+    validate(card, rules)
+
+    assert card.stock == 0
+    assert card.warnings == ["stock 0 is outside the plausible 1-99999 and the card isn't sold out; misread"]
 
 
 def labelled_readings() -> list[MarketCard | PricedGood]:

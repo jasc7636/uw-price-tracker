@@ -43,7 +43,7 @@ def test_bundled_rules_hold_the_limits() -> None:
 
     assert rules.price_pct == Range(85, 110)
     assert rules.price_check == "rounded_pct"
-    assert rules.stock.min == 0 and rules.stock.max > 100_000
+    assert rules.stock == Range(1, 99999)
     assert rules.name_match_threshold == 80
 
 

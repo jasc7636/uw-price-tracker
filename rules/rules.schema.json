@@ -32,7 +32,7 @@
       "enum": ["rounded_pct"]
     },
     "stock": {
-      "description": "The plausible stock of a good in a market, inclusive.",
+      "description": "The plausible stock of a good in a market, inclusive, as the game shows it as a number. A sold-out good shows \"Sold out\" instead and has stock 0, which is plausible regardless.",
       "$ref": "#/$defs/range"
     },
     "name_match_threshold": {

@@ -103,5 +103,13 @@ def _check_weight(card: MarketCard, info: ItemInfo | None) -> None:
 
 
 def _check_stock(card: MarketCard, rules: Rules) -> None:
-    if card.stock is not None and card.stock not in rules.stock:
-        card.warnings.append(f"stock {card.stock} is outside the plausible {rules.stock}; misread")
+    if card.stock is None or card.stock in rules.stock:
+        return
+    if card.stock == 0:
+        # The game shows "Sold out" instead of a 0, so 0 is only plausible for a sold-out card.
+        if not card.sold_out:
+            card.warnings.append(
+                f"stock 0 is outside the plausible {rules.stock} and the card isn't sold out; misread"
+            )
+        return
+    card.warnings.append(f"stock {card.stock} is outside the plausible {rules.stock}; misread")
