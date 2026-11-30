@@ -280,7 +280,7 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
 | Percentage outside the plausible range | rejected, `implausible` |
 | Price inconsistent with base price and percentage | rejected, `implausible` |
 | Weight differs from the good's weight (wrong item match) | rejected, `implausible` |
-| Stock implausible | stock set to null, warning added; the reading is kept |
+| Stock implausible | stock value set to null (its raw text stays), warning added; the reading is kept |
 | Engines or frames disagreed | warning only |
 
 - **Effect on prices:** rejected readings don't vote. Readings with warnings vote, but make their observation show up under "needs review".
@@ -344,13 +344,14 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
 
 ### Result document (worker → `complete_job`)
 
-- **Contents:** the claimed job and attempt, `processing_ms`, the list of screens, the cities seen, observation-level warnings, and the readings.
+- **Contents:** `processing_ms`, the list of screens, the cities seen, observation-level warnings, and the readings. The claimed job and attempt aren't part of it: `complete_job` takes them as arguments, like `fail_job`.
 - **Each reading has:**
   - city, good, price, percentage and stock, each either null (not present on the screen) or an extracted value: value, raw text, confidence and engine;
   - the screen, the partial flag, the location (frame time or null, box);
   - warnings;
   - rejected or not, with a reason.
-- **Defined by a JSON Schema** that both sides validate against.
+- **Defined by a JSON Schema** that both sides validate against: `api/result-document.schema.json`.
+- A sold-out stock is decided by colour, not read: value 0, with raw text, confidence and engine null.
 
 ### API contract changes
 

@@ -1,4 +1,4 @@
-"""The Pipeline: built once with an OCR engine, then turns one image path into one ImageResult."""
+"""The Pipeline: built once with an OCR engine, then turns one image (a path or a decoded image) into one ImageResult."""
 
 import logging
 import time
@@ -18,8 +18,8 @@ from uncharted_waters_ocr.debug import (
     stock_overlay,
     title_plate_overlay,
 )
-from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, PopupCityRow
-from uncharted_waters_ocr.ocr import Image, OcrEngine
+from uncharted_waters_ocr.models import MARKET_SCREENS, BBox, ImageResult, MarketCard, PopupCityRow
+from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
 from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock, priced_good_from_lines
 from uncharted_waters_ocr.screens.classifier import Classification, classify
 from uncharted_waters_ocr.screens.market import (
@@ -50,13 +50,26 @@ class Pipeline:
         self._debug = debug
         self._rules = default_rules() if rules is None else rules
 
-    def process(self, path: Path) -> ImageResult:
-        """Process one image. Never raises: any failure becomes an error in the result."""
-        result = ImageResult(file=str(path), engine=self._engine.name)
+    @property
+    def rules(self) -> Rules:
+        """The game data names are matched and readings checked against."""
+        return self._rules
+
+    def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
+        """Process one image: a file, or an already decoded BGR image (a video frame, say).
+
+        The result's ``file`` is ``name``, by default the path (``"image"`` for a decoded
+        image); the debug image is named after it. Never raises: any failure becomes an
+        error in the result.
+        """
+        from_file = isinstance(source, Path)
+        result = ImageResult(file=name or (str(source) if from_file else "image"), engine=self._engine.name)
+        path = Path(result.file)
         start = time.perf_counter()
         try:
-            image = _load_image(path)
-            result.timings.load = _ms_since(start)
+            image = _load_image(source) if isinstance(source, Path) else source
+            if from_file:
+                result.timings.load = _ms_since(start)
 
             stage = time.perf_counter()
             classification = classify(image, self._engine)
@@ -96,7 +109,7 @@ class Pipeline:
             result.warnings.append("city title plate unreadable; city unknown")
             return [title_plate_overlay(plate, None, None)]
 
-        _set_city(result, line.text, result.warnings, self._rules)
+        _set_city(result, line, result.warnings, self._rules)
         return [title_plate_overlay(plate, line.text, result.city_matched)]
 
     def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
@@ -119,6 +132,7 @@ class Pipeline:
             overlays.extend(card_overlays(region, card))
             if card is None:
                 continue
+            card.bbox = _bbox(region.box)
             if result.screen == "purchase":
                 overlays.extend(self._read_stock(image, region, card, result))
             validate(card, self._rules)
@@ -145,11 +159,11 @@ class Pipeline:
         result.timings.ocr += _ms_since(stage)
         card.stock = parse_stock(line.text) if line is not None else None
         log.debug("stock at %s: %r -> %s", strip, line.text if line else None, card.stock)
+        if line is not None:
+            card.stock_raw, card.confidence["stock"] = line.text, line.confidence
         if card.stock is None:
             seen = f"read {line.text!r}" if line is not None else "nothing read"
             card.warnings.append(f"stock strip unreadable ({seen}); stock unknown")
-        elif line is not None:
-            card.confidence["stock"] = line.confidence
         return [stock_overlay(strip, card)]
 
     def _read_city_rows(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
@@ -184,7 +198,7 @@ class Pipeline:
         elif line is None:
             row.warnings.append("city name unreadable; city unknown")
         else:
-            _set_city(row, line.text, row.warnings, self._rules)
+            _set_city(row, line, row.warnings, self._rules)
 
         overlays = []
         for cell in region.cells:
@@ -198,6 +212,7 @@ class Pipeline:
             log.debug("goods cell at %s: %s -> %s", cell.box, [line.text for line in lines], good)
             overlays.append(goods_cell_overlay(cell, good))
             if good is not None:
+                good.bbox = _bbox(cell.box)
                 validate(good, self._rules)
                 row.goods.append(good)
         log.debug("city card at %s: %r -> %s", region.box, row.city_raw, row.city_matched)
@@ -206,13 +221,19 @@ class Pipeline:
         return row, overlays
 
 
-def _set_city(target: ImageResult | PopupCityRow, raw: str, warnings: list[str], rules: Rules) -> None:
-    """Fill in the city read as ``raw`` and its match; warn into ``warnings`` when nothing matches."""
+def _set_city(target: ImageResult | PopupCityRow, line: TextLine, warnings: list[str], rules: Rules) -> None:
+    """Fill in the city read in ``line`` and its match; warn into ``warnings`` when nothing matches."""
+    raw = line.text
     match = match_city(raw, rules)
     target.city_raw, target.city_matched, target.city_score = raw, match.matched, match.score
+    target.city_confidence = line.confidence
     log.debug("city %r -> %s (%s)", raw, match.matched, match.score)
     if match.matched is None:
         warnings.append(f"city {raw!r} matches no known city well enough (best score {match.score})")
+
+
+def _bbox(box: Box) -> BBox:
+    return (box.x, box.y, box.width, box.height)
 
 
 def _footer_top(classification: Classification) -> int | None:

@@ -32,6 +32,24 @@ The cities, the goods with their weights and base prices, the plausible percenta
 - Price check `rounded_pct`: a price is consistent when `round(price × 100 ÷ base price)`, with halves rounded up, equals the percentage read. The game shows the percentage rounded, and every labelled example reading passes.
 - `python scripts/check_rules_contract.py` checks that the `City` and `Item` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities and goods (names and order). CI runs it.
 
+## Result document
+
+The worker turns one uploaded file into one result document, the JSON it will hand to the database's `complete_job`. It's defined by the shared JSON Schema [`../api/result-document.schema.json`](../api/result-document.schema.json), which the server validates it against. The package bundles a copy in `src/uncharted_waters_ocr/data/` (a test fails while the copies differ; the Docker image copies the shared file over it).
+
+- `ObservationProcessor(Pipeline(engine)).process(path)` returns the document of one image: `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
+- `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
+- Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`. `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
+- Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its `location` (`bbox` of the card or goods cell; `frame_ms` null for images), its `warnings`, and `rejected` with a `reason`.
+- Reject or warn, the first failed check in this order deciding the reason:
+
+  | Failed check | Result |
+  | --- | --- |
+  | City not matched (on a market card: the title plate) | rejected, `city_unmatched` |
+  | Good not matched | rejected, `item_unmatched` |
+  | Price or percentage missing | rejected, `no_price` |
+  | Percentage outside the plausible range, price inconsistent with base price and percentage, weight not the good's weight, or a price or weight that isn't positive | rejected, `implausible` |
+  | Stock implausible | stock `value` set to null (its raw text stays), warning; the reading is kept |
+
 ## Model files
 
 `scripts/download_models.py` puts every model at a pinned version, checked by SHA-256, into `./models` (git-ignored, relative to the working directory). Re-running it skips files that are already correct.

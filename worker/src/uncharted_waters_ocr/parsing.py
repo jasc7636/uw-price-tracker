@@ -237,11 +237,10 @@ def _set_item(target: MarketCard | PricedGood, name: _Row, rules: Rules) -> None
 
 def _set_price(target: MarketCard | PricedGood, price: _Row) -> None:
     """Fill in the price and percentage read in ``price``."""
+    target.price_raw = price.text
     target.price, target.price_pct = _price_and_pct(price.text)
-    if target.price is not None:
-        target.confidence["price"] = price.confidence
-    if target.price_pct is not None:
-        target.confidence["price_pct"] = price.confidence
+    # Both were read from this line, even when one of them doesn't parse.
+    target.confidence["price"] = target.confidence["price_pct"] = price.confidence
 
 
 def _is_placeholder(text: str, rules: Rules) -> bool:

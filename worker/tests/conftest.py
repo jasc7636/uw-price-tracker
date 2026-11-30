@@ -1,11 +1,14 @@
 import importlib.util
 import json
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from uncharted_waters_ocr.ocr import ENGINE_NAMES, TESSERACT_ENGINES, missing_model_files
+from uncharted_waters_ocr.result_document import RESULT_DOCUMENT_SCHEMA
 from uncharted_waters_ocr.rules import BUNDLED_RULES
 
 IMGS = Path(__file__).parent / "imgs"
@@ -65,3 +68,16 @@ def write_rules(directory: Path, **changes: object) -> Path:
     path = directory / "rules.json"
     path.write_text(json.dumps(bundled_rules_data() | changes, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+@cache
+def _result_document_validator() -> Draft202012Validator:
+    schema = json.loads(RESULT_DOCUMENT_SCHEMA.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def assert_valid_result_document(data: Any) -> None:
+    """Fail with every problem found unless ``data`` matches the result-document schema."""
+    problems = [f"{error.json_path}: {error.message}" for error in _result_document_validator().iter_errors(data)]
+    assert not problems, "\n".join(problems)

@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OCR result document",
+  "description": "What the OCR worker read from one observation (an uploaded image or video), as it hands it to the database's complete_job. The worker produces it and the server validates it against this schema. The claimed job and attempt aren't part of it: complete_job takes them as arguments, like fail_job.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["processing_ms", "screens", "cities", "warnings", "readings"],
+  "properties": {
+    "processing_ms": {
+      "description": "Wall-clock time the worker spent on the observation, in milliseconds.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "screens": {
+      "description": "The screens seen, in the order first seen; unknown when a frame shows none of the known screens.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/screen" }
+    },
+    "cities": {
+      "description": "The cities recognised (as the rules file spells them), in the order first seen.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "warnings": {
+      "description": "Observation-level warnings: what couldn't be found or read on the screen as a whole.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "readings": {
+      "description": "One entry per market card or priced Products Info good, rejected ones included.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/reading" }
+    }
+  },
+  "$defs": {
+    "screen": {
+      "enum": ["purchase", "sell", "products_info", "unknown"]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "engine": {
+      "description": "The OCR engine that read the value. Not a closed list.",
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "extracted_name": {
+      "description": "A city or good: null when nothing was read for it (not on the screen, cut off, nothing readable).",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["value", "raw", "confidence", "engine"],
+      "properties": {
+        "value": {
+          "description": "The name as the rules file spells it; null when the text read matches no name well enough.",
+          "oneOf": [{ "$ref": "#/$defs/name" }, { "type": "null" }]
+        },
+        "raw": { "description": "The OCR text before matching.", "type": "string" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "engine": { "$ref": "#/$defs/engine" }
+      }
+    },
+    "extracted_number": {
+      "description": "A price or percentage: null when nothing was read for it (not on the screen, cut off, nothing readable).",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["value", "raw", "confidence", "engine"],
+      "properties": {
+        "value": {
+          "description": "Null when the text read holds no such number.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "raw": {
+          "description": "The OCR text the value was read from; price and percentage share one line.",
+          "type": "string"
+        },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "engine": { "$ref": "#/$defs/engine" }
+      }
+    },
+    "extracted_stock": {
+      "description": "A stock: null when nothing was read for it (not on the Purchase tab, cut off, nothing readable). A sold-out stock isn't read by OCR but decided by colour: value 0, with raw, confidence and engine null.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["value", "raw", "confidence", "engine"],
+      "properties": {
+        "value": {
+          "description": "Null when the text read holds no stock, or the stock is implausible.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "raw": { "type": ["string", "null"] },
+        "confidence": { "oneOf": [{ "$ref": "#/$defs/confidence" }, { "type": "null" }] },
+        "engine": { "oneOf": [{ "$ref": "#/$defs/engine" }, { "type": "null" }] }
+      },
+      "if": { "properties": { "raw": { "type": "null" } } },
+      "then": {
+        "properties": { "value": { "const": 0 }, "confidence": { "type": "null" }, "engine": { "type": "null" } }
+      },
+      "else": {
+        "properties": { "confidence": { "type": "number" }, "engine": { "type": "string" } }
+      }
+    },
+    "reading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "city", "item", "price", "price_pct", "stock",
+        "screen", "partial", "location", "warnings", "rejected", "reason"
+      ],
+      "properties": {
+        "city": { "$ref": "#/$defs/extracted_name" },
+        "item": { "$ref": "#/$defs/extracted_name" },
+        "price": { "$ref": "#/$defs/extracted_number" },
+        "price_pct": { "$ref": "#/$defs/extracted_number" },
+        "stock": { "$ref": "#/$defs/extracted_stock" },
+        "screen": { "$ref": "#/$defs/screen" },
+        "partial": {
+          "description": "The card or popup row was cut off at the edge of the scroll area.",
+          "type": "boolean"
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["frame_ms", "bbox"],
+          "properties": {
+            "frame_ms": {
+              "description": "Position in the video; null for images.",
+              "type": ["integer", "null"],
+              "minimum": 0
+            },
+            "bbox": {
+              "description": "[x, y, width, height] in pixels of the image or frame: the card, or the popup's goods cell.",
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "rejected": {
+          "description": "A rejected reading is kept for review but doesn't vote for a price.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "Why the reading is rejected; null when it isn't. city_unmatched: no city read or matched. item_unmatched: no good read or matched. no_price: price or percentage missing. implausible: percentage outside the plausible range, price inconsistent with the base price and percentage, or weight not the good's weight.",
+          "enum": ["city_unmatched", "item_unmatched", "no_price", "implausible", null]
+        }
+      },
+      "if": { "properties": { "rejected": { "const": true } } },
+      "then": { "properties": { "reason": { "type": "string" } } },
+      "else": { "properties": { "reason": { "type": "null" } } }
+    }
+  }
+}

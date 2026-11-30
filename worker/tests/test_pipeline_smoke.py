@@ -82,6 +82,20 @@ def test_pipeline_processes_image_without_errors(pipeline: Pipeline, image: Path
     assert result.timings.total > 0
 
 
+@pytest.mark.parametrize("image", ["Screenshot_20250403-212831.png", "snapshot_101.jpg"])
+def test_decoded_image_is_processed_like_the_same_image_from_its_file(pipeline: Pipeline, image: str) -> None:
+    decoded = read_image(IMGS / image)
+    assert decoded is not None
+
+    from_file = pipeline.process(IMGS / image)
+    from_memory = pipeline.process(decoded, name=image)
+
+    assert from_memory.file == image
+    assert from_memory.errors == []
+    assert from_memory.model_dump(exclude={"file", "timings"}) == from_file.model_dump(exclude={"file", "timings"})
+    assert from_memory.timings.load == 0 and from_memory.timings.total > 0
+
+
 @pytest.mark.parametrize("image", TEST_IMAGES, ids=lambda p: p.name)
 def test_screen_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
     result = pipeline.process(image)

@@ -3,6 +3,7 @@
 # next to the Dockerfile. Models are downloaded in the build, never copied.
 *
 !rules/
+!api/result-document.schema.json
 !worker/pyproject.toml
 !worker/src/
 !worker/scripts/

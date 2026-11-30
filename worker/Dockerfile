@@ -33,6 +33,8 @@ COPY worker/pyproject.toml ./
 COPY worker/src src
 # The shared rules file and its schema, as the package's bundled default game data.
 COPY rules/rules.json rules/rules.schema.json src/uncharted_waters_ocr/data/
+# The shared result-document schema, the contract with the server's complete_job.
+COPY api/result-document.schema.json src/uncharted_waters_ocr/data/
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -c docker/constraints.txt ".[rapidocr,tesseract,dev]"
 

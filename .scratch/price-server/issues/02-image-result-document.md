@@ -14,12 +14,12 @@ See the spec (stories 39–42; Implementation Decisions → Modules (worker), Va
 
 **Blocked by:** 01 — Worker reads game data from the shared rules file
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The Pipeline processes a decoded image exactly like the same image loaded from a path.
-- [ ] The observation processor returns one result document per image file, covering market screens and the Products Info popup.
-- [ ] Every extracted field is an extracted value (value, raw, confidence, engine) or null.
-- [ ] Rejected readings carry the reason from the reject/warn table. An implausible stock is nulled with a warning.
-- [ ] The result-document JSON Schema exists in a place both worker and server can use.
-- [ ] Seam 2 tests: every tracked test image produces a result document that validates against the schema, with readings matching the ground truth for screen, city and goods.
-- [ ] Engine availability works as today: tests skip with a reason when an engine or its models are missing.
+- [x] The Pipeline processes a decoded image exactly like the same image loaded from a path.
+- [x] The observation processor returns one result document per image file, covering market screens and the Products Info popup.
+- [x] Every extracted field is an extracted value (value, raw, confidence, engine) or null.
+- [x] Rejected readings carry the reason from the reject/warn table. An implausible stock is nulled with a warning.
+- [x] The result-document JSON Schema exists in a place both worker and server can use.
+- [x] Seam 2 tests: every tracked test image produces a result document that validates against the schema, with readings matching the ground truth for screen, city and goods.
+- [x] Engine availability works as today: tests skip with a reason when an engine or its models are missing.
