@@ -22,7 +22,3 @@ func (unimplemented) DeleteAlliance(context.Context, api.DeleteAllianceRequestOb
 func (unimplemented) RotateAllianceLinks(context.Context, api.RotateAllianceLinksRequestObject) (api.RotateAllianceLinksResponseObject, error) {
 	return nil, errNotImplemented
 }
-
-func (unimplemented) ListRoutes(context.Context, api.ListRoutesRequestObject) (api.ListRoutesResponseObject, error) {
-	return nil, errNotImplemented
-}

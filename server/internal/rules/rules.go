@@ -51,6 +51,15 @@ func (r *Rules) ItemNames() []string {
 	return slices.Sorted(maps.Keys(r.Items))
 }
 
+// Weights returns the weight of every good, nil while unknown.
+func (r *Rules) Weights() map[string]*int {
+	out := make(map[string]*int, len(r.Items))
+	for name, item := range r.Items {
+		out[name] = item.Weight
+	}
+	return out
+}
+
 // Range is an inclusive range of integers.
 type Range struct {
 	Min int `json:"min"`

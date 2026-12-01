@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, and `GET /coverage` (JSON and CSV). `GET /alliances` carries the current cycle's stats. Every other operation answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. Every other operation answers `501` as a problem.
 
 ## Layout
 
@@ -26,6 +26,7 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 | `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
 | `internal/coverage` | Which cities and goods have no price yet, from the prices. |
+| `internal/routes`   | The most profitable trade routes, from the prices and the goods' weights. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
@@ -107,6 +108,16 @@ The jobs table and the functions the workers call are created by the migrations 
 - CSV (`?format=csv`, or `Accept: text/csv`) has the columns `city,prices,items_missing,conflicts,last_captured_at`, the missing goods joined with `;`, `last_captured_at` empty when null.
 
 **Alliance stats** in `GET /alliances` count the current cycle: cities with a price, prices, prices in conflict, observations captured in the cycle and, of those, the ones `queued` or `processing`. `last_upload_at` is the alliance's latest upload, of any cycle.
+
+## Routes
+
+`GET /routes` ranks routes by `net_gain` from the current cycle's prices, when it is read. `gain_per_capacity` is `net_gain / capacity`, rounded to two decimals.
+
+- At each stop the ship sells, then buys for the next stop, where everything bought is sold; the last stop only sells. Every stop trades something, except a start city given as `from`, which may be left empty-handed. The last stop sells something.
+- Each sailing's hold is filled greedily by gain per unit of weight, with integer quantities. With `use_stock` (the default), a purchase is limited by the city's `current_stock` (sold out buys nothing; an unknown stock limits by capacity only). Each visit to a city may buy up to its current stock again.
+- Goods on board (`items=<item>:<quantity>`, repeatable, quantities of one good add up) can be sold at any stop with a price for them, counting their full sale price; whatever is still on board at the end counts as 0. Their weight above `capacity` is `422`, and so are more than 8 different goods on board that sell somewhere (the search doubles with each). Unknown goods, malformed entries and parameters outside the contract's limits are `400`.
+- The search is exact over the sequence of cities and where to sell the goods on board; each sequence of cities appears once, with its best plan. Equal gains have no particular order.
+- Goods with an unknown weight (`null` in the rules file, such as Porcelain) are never bought or sold. A route warns about them when they are on board or would gain on one of its sailings. It also warns about each purchase with an unknown stock, and each trade whose price has conflicting readings.
 
 ## Observations
 

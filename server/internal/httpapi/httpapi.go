@@ -50,6 +50,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		schedule:     opts.Schedule,
 		cities:       opts.Rules.Cities,
 		items:        opts.Rules.ItemNames(),
+		weights:      opts.Rules.Weights(),
 		now:          opts.Now,
 		logger:       opts.Logger,
 	}

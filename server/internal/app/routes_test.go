@@ -1,0 +1,437 @@
+package app_test
+
+import (
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// trade is one sale or purchase of GET /routes.
+type trade struct {
+	Item     string `json:"item"`
+	Quantity int    `json:"quantity"`
+	Price    int    `json:"price"`
+	Amount   int    `json:"amount"`
+}
+
+type routeStop struct {
+	City string  `json:"city"`
+	Sell []trade `json:"sell"`
+	Buy  []trade `json:"buy"`
+}
+
+type route struct {
+	Rank            int         `json:"rank"`
+	NetGain         int         `json:"net_gain"`
+	GainPerCapacity float64     `json:"gain_per_capacity"`
+	Stops           []routeStop `json:"stops"`
+	Warnings        []string    `json:"warnings"`
+}
+
+type routeList struct {
+	ValidUntil string  `json:"valid_until"`
+	Routes     []route `json:"routes"`
+}
+
+func (h *harness) routes(token, query string) routeList {
+	h.t.Helper()
+	r := h.do(request{method: "GET", path: "/routes?" + query, bearer: token})
+	if r.status != 200 {
+		h.t.Fatalf("GET /routes?%s: status %d, body %s", query, r.status, r.body)
+	}
+	var l routeList
+	r.json(h.t, &l)
+	return l
+}
+
+// stop is a route stop; nil trades are empty.
+func stop(city string, sell, buy []trade) routeStop {
+	if sell == nil {
+		sell = []trade{}
+	}
+	if buy == nil {
+		buy = []trade{}
+	}
+	return routeStop{City: city, Sell: sell, Buy: buy}
+}
+
+func tr(item string, quantity, price int) trade {
+	return trade{Item: item, Quantity: quantity, Price: price, Amount: quantity * price}
+}
+
+// wantRoutes compares the routes' stops and gains, in rank order.
+func wantRoutes(t *testing.T, got []route, want ...route) {
+	t.Helper()
+	if want == nil {
+		want = []route{}
+	}
+	for i := range want {
+		want[i].Rank = i + 1
+		if want[i].Warnings == nil {
+			want[i].Warnings = []string{}
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("routes =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestTheMostProfitableRouteRanksFirst(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Tobacco weighs 50, Fish 5: per unit of capacity Tobacco gains 2 from
+	// Seville to Lisbon, Fish only 1.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 1000, 0.95),
+		ocrReading("Seville", "Fish", 70, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 75, 100, 1000, 0.95),
+		ocrReading("Hamburg", "Tobacco", 460, 95, 1000, 0.95),
+	))
+
+	l := h.routes(token, "capacity=1000")
+
+	if l.ValidUntil != "2026-11-30T14:00:00Z" {
+		t.Errorf("valid_until = %s, want the next reset 2026-11-30T14:00:00Z", l.ValidUntil)
+	}
+	wantRoutes(t, l.Routes,
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+		}},
+		route{NetGain: 1200, GainPerCapacity: 1.2, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Hamburg", []trade{tr("Tobacco", 20, 460)}, nil),
+		}},
+		route{NetGain: 800, GainPerCapacity: 0.8, Stops: []routeStop{
+			stop("Hamburg", nil, []trade{tr("Tobacco", 20, 460)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+		}},
+	)
+}
+
+func TestRoutesSailSeveralLegsFromTheStartCity(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Tobacco (weight 50) gains 100 from Seville to Lisbon; Fish (weight 5)
+	// gains 20 on the way back.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 1000, 0.95),
+		ocrReading("Seville", "Fish", 80, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 60, 100, 1000, 0.95),
+	))
+	there := []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+	}
+	andBack := []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, []trade{tr("Fish", 200, 60)}),
+		stop("Seville", []trade{tr("Fish", 200, 80)}, nil),
+	}
+
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2").Routes,
+		route{NetGain: 6000, GainPerCapacity: 6, Stops: andBack},
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: there},
+	)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Lisbon").Routes,
+		route{NetGain: 4000, GainPerCapacity: 4, Stops: []routeStop{
+			stop("Lisbon", nil, []trade{tr("Fish", 200, 60)}),
+			stop("Seville", []trade{tr("Fish", 200, 80)}, nil),
+		}},
+	)
+	// Without prices in Hamburg, the ship sails empty to the first purchase.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Hamburg&legs=2").Routes,
+		route{NetGain: 4000, GainPerCapacity: 4, Stops: []routeStop{
+			stop("Hamburg", nil, nil),
+			stop("Lisbon", nil, []trade{tr("Fish", 200, 60)}),
+			stop("Seville", []trade{tr("Fish", 200, 80)}, nil),
+		}},
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: []routeStop{
+			stop("Hamburg", nil, nil),
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+		}},
+	)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Hamburg").Routes)
+	// The best first: limit cuts the rest.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2&limit=1").Routes,
+		route{NetGain: 6000, GainPerCapacity: 6, Stops: andBack},
+	)
+}
+
+func TestPurchasesAreLimitedByTheStockUnlessUseStockIsFalse(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 12, 0.95),
+		ocrReading("Seville", "Fish", 70, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 75, 100, 1000, 0.95),
+		ocrReading("Hamburg", "Tobacco", 450, 95, 0, 0.95), // sold out
+	))
+
+	// 12 Tobacco take 600 of the 1000; Fish fills the rest.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville").Routes,
+		route{NetGain: 1600, GainPerCapacity: 1.6, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 12, 400), tr("Fish", 80, 70)}),
+			stop("Lisbon", []trade{tr("Tobacco", 12, 500), tr("Fish", 80, 75)}, nil),
+		}},
+		route{NetGain: 600, GainPerCapacity: 0.6, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 12, 400)}),
+			stop("Hamburg", []trade{tr("Tobacco", 12, 450)}, nil),
+		}},
+	)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&use_stock=false").Routes,
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+		}},
+		route{NetGain: 1000, GainPerCapacity: 1, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Hamburg", []trade{tr("Tobacco", 20, 450)}, nil),
+		}},
+	)
+	// Nothing to buy in a sold-out Hamburg, unless stock is ignored.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Hamburg").Routes)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Hamburg&use_stock=false").Routes,
+		route{NetGain: 1000, GainPerCapacity: 1, Stops: []routeStop{
+			stop("Hamburg", nil, []trade{tr("Tobacco", 20, 450)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+		}},
+	)
+}
+
+func TestGoodsOnBoardCanBeSoldAtAnyStop(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Per unit of weight, Fish gains 2 from Seville to Lisbon, Meat 2 on the
+	// way back. Tobacco sells best in Hamburg; Lisbon has none to sell.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Fish", 70, 100, 1000, 0.95),
+		ocrReading("Seville", "Meat", 102, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 80, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Meat", 90, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 0, 0.95),
+		ocrReading("Hamburg", "Tobacco", 620, 100, 1000, 0.95),
+	))
+	// 10 Tobacco weigh 500 of the 1000. Their sale counts in full.
+	tobacco := "&items=Tobacco:10"
+
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2"+tobacco).Routes,
+		// Selling the Tobacco in Lisbon frees the hold for Meat.
+		route{NetGain: 7992, GainPerCapacity: 7.99, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Fish", 100, 70)}),
+			stop("Lisbon", []trade{tr("Fish", 100, 80), tr("Tobacco", 10, 500)}, []trade{tr("Meat", 166, 90)}),
+			stop("Seville", []trade{tr("Meat", 166, 102)}, nil),
+		}},
+		route{NetGain: 7200, GainPerCapacity: 7.2, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Fish", 100, 70)}),
+			stop("Lisbon", []trade{tr("Fish", 100, 80)}, nil),
+			stop("Hamburg", []trade{tr("Tobacco", 10, 620)}, nil),
+		}},
+		route{NetGain: 6200, GainPerCapacity: 6.2, Stops: []routeStop{
+			stop("Seville", nil, nil),
+			stop("Hamburg", []trade{tr("Tobacco", 10, 620)}, nil),
+		}},
+		// Each sequence of cities once, at its best: not also with the
+		// Tobacco kept on board, which would count 0.
+		route{NetGain: 6000, GainPerCapacity: 6, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Fish", 100, 70)}),
+			stop("Lisbon", []trade{tr("Fish", 100, 80), tr("Tobacco", 10, 500)}, nil),
+		}},
+	)
+	// Sold at the start, the Tobacco makes room for Meat.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Lisbon"+tobacco).Routes,
+		route{NetGain: 6992, GainPerCapacity: 6.99, Stops: []routeStop{
+			stop("Lisbon", []trade{tr("Tobacco", 10, 500)}, []trade{tr("Meat", 166, 90)}),
+			stop("Seville", []trade{tr("Meat", 166, 102)}, nil),
+		}},
+		route{NetGain: 6200, GainPerCapacity: 6.2, Stops: []routeStop{
+			stop("Lisbon", nil, nil),
+			stop("Hamburg", []trade{tr("Tobacco", 10, 620)}, nil),
+		}},
+	)
+	// Agate sells nowhere: it stays on board, taking 500, and counts 0.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&items=Agate:2&items=Agate:3").Routes,
+		route{NetGain: 1000, GainPerCapacity: 1, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Fish", 100, 70)}),
+			stop("Lisbon", []trade{tr("Fish", 100, 80)}, nil),
+		}},
+	)
+}
+
+func TestRoutesWarnAboutUnknownStocksConflictsAndUnknownWeights(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	h.process(token, resultDoc(
+		withStock(ocrReading("Seville", "Tobacco", 400, 88, 0, 0.95), nil),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 505, 101, 1000, 0.5), // loses the vote
+		// Porcelain's weight is unknown: it would gain from Seville to
+		// Lisbon, but never from Hamburg to Seville.
+		ocrReading("Seville", "Porcelain", 300, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Porcelain", 400, 100, 1000, 0.95),
+		ocrReading("Hamburg", "Fish", 70, 100, 1000, 0.95),
+		ocrReading("Seville", "Fish", 79, 100, 1000, 0.95),
+	))
+	toLisbon := []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+	}
+	toSeville := []routeStop{
+		stop("Hamburg", nil, []trade{tr("Fish", 200, 70)}),
+		stop("Seville", []trade{tr("Fish", 200, 79)}, nil),
+	}
+	const (
+		unknownStock = "Stock of Tobacco in Seville unknown, quantity limited by capacity only"
+		conflict     = "Price for Tobacco in Lisbon has conflicting readings"
+		porcelain    = "Weight of Porcelain unknown, left out of routes"
+	)
+
+	wantRoutes(t, h.routes(token, "capacity=1000").Routes,
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{unknownStock, conflict, porcelain}},
+		route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville},
+	)
+	// Stock that is ignored isn't missed.
+	wantRoutes(t, h.routes(token, "capacity=1000&use_stock=false").Routes,
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{conflict, porcelain}},
+		route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville},
+	)
+	// Porcelain on board is left out too: it takes no capacity and isn't
+	// sold, however much there is.
+	wantRoutes(t, h.routes(token, "capacity=1000&items=Porcelain:5000").Routes,
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{unknownStock, conflict, porcelain}},
+		route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville, Warnings: []string{porcelain}},
+	)
+}
+
+func TestCargoOnBoardHeavierThanTheCapacityIs422(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	light := []string{"Bananas", "Fish", "Meat", "Peanuts", "Medicine", "Paper", "Leather", "Dye", "Cloth"}
+	var readings []map[string]any
+	for _, item := range light {
+		readings = append(readings, ocrReading("Seville", item, 100, 100, 1000, 0.95))
+	}
+	h.process(token, resultDoc(readings...))
+	get := func(query string) response {
+		return h.do(request{method: "GET", path: "/routes?" + query, bearer: token})
+	}
+
+	// Tobacco weighs 50, Fish 5.
+	for _, query := range []string{
+		"capacity=1000&items=Tobacco:21",
+		"capacity=1000&items=Tobacco:10&items=Fish:101",
+		"capacity=1000&items=Tobacco:10&items=Tobacco:11",
+		"capacity=1000&items=Tobacco:99999999999999999999999",
+	} {
+		wantProblem(t, get(query), http.StatusUnprocessableEntity)
+	}
+	for _, query := range []string{
+		"capacity=1000&items=Tobacco:20",
+		"capacity=1000&items=Tobacco:10&items=Fish:100",
+		"capacity=1000&items=Tobacco:0",
+	} {
+		if r := get(query); r.status != 200 {
+			t.Errorf("%s: status %d, want 200; body %s", query, r.status, r.body)
+		}
+	}
+
+	// Each good on board that sells somewhere doubles the work: at most 8.
+	nine := "capacity=1000"
+	for _, item := range light {
+		nine += "&items=" + item + ":1"
+	}
+	wantProblem(t, get(nine), http.StatusUnprocessableEntity)
+	if r := get(strings.TrimSuffix(nine, "&items=Cloth:1")); r.status != 200 {
+		t.Errorf("8 goods on board: status %d, want 200; body %s", r.status, r.body)
+	}
+}
+
+func TestRoutesRejectInvalidParameters(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	for _, query := range []string{
+		"",
+		"capacity=0",
+		"capacity=lots",
+		"capacity=1000&legs=0",
+		"capacity=1000&legs=6",
+		"capacity=1000&limit=0",
+		"capacity=1000&limit=51",
+		"capacity=1000&from=Atlantis",
+		"capacity=1000&items=Tobacco",
+		"capacity=1000&items=Tobacco:",
+		"capacity=1000&items=Tobacco:-1",
+		"capacity=1000&items=Tobacco:%2B1",
+		"capacity=1000&items=Unobtainium:3",
+		"capacity=1000&use_stock=maybe",
+	} {
+		wantProblem(t, h.do(request{method: "GET", path: "/routes?" + query, bearer: a.memberToken()}), http.StatusBadRequest)
+	}
+	// Admins may ask too.
+	if r := h.do(request{method: "GET", path: "/routes?capacity=1000&legs=5&limit=50", bearer: a.adminToken()}); r.status != 200 {
+		t.Errorf("admin: status %d, want 200; body %s", r.status, r.body)
+	}
+}
+
+func TestRoutesAreQuickForFiveLegsOverEveryCityAndGood(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	cities, items := gameData(t)
+	// Every city prices every good between 85 and 110 % of 400, some
+	// without a stock, some with a conflict.
+	var readings []map[string]any
+	for c, city := range cities {
+		for i, item := range items {
+			pct := 85 + (c*7+i*13+c*i)%26
+			r := ocrReading(city, item, 4*pct, pct, 50+(c*31+i*17)%400, 0.95)
+			if (c+i)%5 == 0 {
+				r = withStock(r, nil)
+			}
+			readings = append(readings, r)
+			if (c*i)%11 == 3 {
+				readings = append(readings, ocrReading(city, item, 4*pct+1, pct, 10, 0.5))
+			}
+		}
+	}
+	h.process(token, resultDoc(readings...))
+
+	for _, query := range []string{
+		"capacity=1200&legs=5&limit=50",
+		"capacity=1200&legs=5&limit=50&use_stock=false",
+		"capacity=5000&legs=5&limit=50&items=Tobacco:20&items=Fish:30&items=Gold:5&items=Tea%20Leaves:4",
+		"capacity=5000&legs=5&limit=50&from=Seville&items=Bananas:1&items=Fish:1&items=Meat:1&items=Peanuts:1" +
+			"&items=Medicine:1&items=Paper:1&items=Leather:1&items=Dye:1",
+	} {
+		start := time.Now()
+		l := h.routes(token, query)
+		took := time.Since(start)
+		t.Logf("%s: %d routes in %v", query, len(l.Routes), took)
+		if took > 2*time.Second {
+			t.Errorf("%s took %v, want under 2s", query, took)
+		}
+		if len(l.Routes) != 50 {
+			t.Errorf("%s: %d routes, want 50", query, len(l.Routes))
+		}
+		for i, r := range l.Routes {
+			if i > 0 && r.NetGain > l.Routes[i-1].NetGain {
+				t.Errorf("%s: route %d gains %d, more than route %d", query, r.Rank, r.NetGain, i)
+			}
+			if len(r.Stops) < 2 || len(r.Stops) > 6 {
+				t.Errorf("%s: route %d has %d stops", query, r.Rank, len(r.Stops))
+			}
+		}
+	}
+}
