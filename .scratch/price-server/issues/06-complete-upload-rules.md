@@ -8,7 +8,8 @@
 - **Per-file errors:** `unsupported_media_type`, `file_too_large`, `video_too_long`, `unreadable` (headers can't be parsed). A rejected file gets no observation.
   - The request is 202 if at least one file was accepted. Otherwise it gets 400, 413 or 415.
 - **Duplicates:** a unique key on (alliance, file hash). A duplicate returns the existing observation with `duplicate: true` and `editable: false`, stores nothing new and creates no job.
-- **`captured_at`** from EXIF (images) or the creation time in the video header, else the file-name pattern (`Screenshot_YYYYMMDD-HHMMSS`), else the upload time.
+- **`captured_at`** from EXIF (images) or the creation time in the video header, else the upload time.
+  - *Decided during implementation:* the file-name pattern (`Screenshot_YYYYMMDD-HHMMSS`) is not used. Android writes it in the phone's local time, whose zone the server can't know, so it could put readings into the wrong price cycle.
 - **Videos** that pass the checks are stored and queued like images. Processing them is ticket 14.
 - **Cleanup job:** periodically removes media files without an observation and stale temporary files older than about an hour.
 
@@ -22,7 +23,7 @@ See the spec (stories 14–19, 24, 73; Implementation Decisions → Upload intak
 - [x] Oversized, overlong, too-large-in-pixels, unknown-type and unparseable files each get their specific error. Good files in the same request are still accepted.
 - [x] A request over the total size limit gets 413 without reading the whole body.
 - [x] Re-uploading the same file returns the existing observation as a duplicate and creates no job.
-- [x] `captured_at` comes from EXIF, video metadata, file name or upload time, in that order. Tests cover each source.
+- [x] `captured_at` comes from EXIF, video metadata or upload time, in that order (not the file name, see above). Tests cover each source.
 - [x] A rotated JPEG is judged by its longer side.
 - [x] The cleanup job removes orphaned and stale temporary files and never touches files that have an observation.
 - [x] Seam 1 tests cover every rule above with small generated test files.

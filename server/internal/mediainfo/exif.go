@@ -3,7 +3,6 @@ package mediainfo
 import (
 	"bytes"
 	"encoding/binary"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -109,20 +108,4 @@ func parseExifTime(dt, offset []byte) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return t.UTC(), true
-}
-
-// namePattern finds a date and time like 20251103-174706 in a file name, as
-// Android names screenshots (Screenshot_20251103-174706.png) and screen
-// recordings.
-var namePattern = regexp.MustCompile(`(?:^|\D)(\d{8})[-_](\d{6})(?:\D|$)`)
-
-// TimeFromName returns the capture time in a file name, taken as UTC, or
-// false.
-func TimeFromName(name string) (time.Time, bool) {
-	m := namePattern.FindStringSubmatch(name)
-	if m == nil {
-		return time.Time{}, false
-	}
-	t, err := time.Parse("20060102150405", m[1]+m[2])
-	return t, err == nil
 }

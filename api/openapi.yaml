@@ -230,9 +230,9 @@ paths:
         its one observation.
 
         The server sets `captured_at` of each file from EXIF / video
-        metadata, else from the file name (`Screenshot_20251129-133800`),
-        else the upload time. A wrong `captured_at` or city is corrected
-        later with `PATCH /observations/{oid}`. The uploader's name is not
+        metadata, else the upload time. Dates in file names are not used:
+        they are local times of an unknown time zone. A wrong `captured_at`
+        or city is corrected later with `PATCH /observations/{oid}`. The uploader's name is not
         recorded.
 
         A file whose SHA-256 matches an existing observation of the alliance

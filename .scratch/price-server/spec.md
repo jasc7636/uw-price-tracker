@@ -49,7 +49,7 @@ Prices are never stored. They are calculated whenever they are read, from the re
 16. As a member, I want a file that is too big, too long, too large in pixels or of an unknown type to be rejected with a specific reason, so that I know what to fix.
 17. As a member, I want the upload to fail completely only when every file is rejected, so that good files still get processed.
 18. As a member, I want a file I or someone else already uploaded to be recognised as a duplicate and linked to the existing observation, so that duplicates don't skew prices.
-19. As a member, I want the capture time taken from the file's metadata or file name, so that readings land in the right price cycle without me typing anything.
+19. As a member, I want the capture time taken from the file's metadata, so that readings land in the right price cycle without me typing anything.
 20. As a member, I want one edit token per upload that covers all new files of that upload, so that I can correct my own uploads later.
 21. As a member, I want the edit token to keep working after link rotation and never expire, so that I can still fix my uploads later.
 22. As a member, I want a "server busy" error with a retry time when the processing queue is full, so that my client can retry automatically instead of failing silently.
@@ -154,7 +154,7 @@ Prices are never stored. They are calculated whenever they are read, from the re
 - **Upload intake:** streams each file to a temporary file in the media folder while computing SHA-256 and enforcing the per-file limit.
   - Detects the type from magic bytes.
   - Reads dimensions from image headers (WebP via the extended image library) and duration and resolution from the MP4/MOV header boxes, without FFmpeg.
-  - Determines `captured_at` from EXIF or video metadata, then the file name pattern, then the upload time.
+  - Determines `captured_at` from EXIF or video metadata, then the upload time. Dates in file names aren't used: they are local times of an unknown time zone.
   - Checks for duplicates, then renames the file into place and commits the observation and its job together.
 - **Media store:** a small interface with put, open (seekable, used for Range responses) and delete, backed by a folder.
   - Paths are built only from the alliance id, the observation id and the extension, never from the uploaded file name.

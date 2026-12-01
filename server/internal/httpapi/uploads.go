@@ -258,22 +258,20 @@ func (s *Server) storeFile(ctx context.Context, part *multipart.Part, allianceID
 		FileHash:    sum,
 		MediaPath:   path,
 		MediaSize:   size,
-		CapturedAt:  captureTime(info, result.File, uploadedAt),
+		CapturedAt:  captureTime(info, uploadedAt),
 	}, nil
 }
 
 // earliestCapture is the earliest plausible capture time; earlier times
-// from metadata or file names are taken as unset.
+// from metadata are taken as unset.
 var earliestCapture = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// captureTime is when a file was captured: from its metadata, else from its
-// name, else the upload time. A time after the upload can't be right (a
-// local time taken as UTC, a wrong clock); the upload time is used instead.
-func captureTime(info mediainfo.Info, fileName string, uploadedAt time.Time) time.Time {
+// captureTime is when a file was captured: from its metadata, else the
+// upload time. Dates in file names aren't used: they are local times of an
+// unknown zone. A time after the upload can't be right (a local time taken
+// as UTC, a wrong clock); the upload time is used instead.
+func captureTime(info mediainfo.Info, uploadedAt time.Time) time.Time {
 	t := info.CapturedAt
-	if t.Before(earliestCapture) {
-		t, _ = mediainfo.TimeFromName(fileName)
-	}
 	if t.Before(earliestCapture) || t.After(uploadedAt) {
 		return uploadedAt
 	}

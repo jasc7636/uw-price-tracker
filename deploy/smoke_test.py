@@ -23,9 +23,6 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 SCREENSHOT = Path(__file__).resolve().parents[1] / "worker" / "tests" / "imgs" / "Screenshot_20251103-174706.png"
-# Uploaded without its EXIF and under a name without a date, so that its captured_at is the
-# upload time and its prices count for the current cycle.
-UPLOAD_NAME = "smoke-test.png"
 
 
 class Client:
@@ -83,14 +80,14 @@ def main() -> int:
     client.token = alliance["member_url"].split("#", 1)[1]
     print(f"created alliance {alliance['id']}")
 
-    body, content_type = multipart("files", UPLOAD_NAME, without_exif(SCREENSHOT.read_bytes()))
+    body, content_type = multipart("files", SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()))
     upload = client.call("POST", "/uploads", body, content_type)
     entry = upload["observations"][0]
     if entry.get("status") != "queued":
         print(f"FAIL upload: {entry}")
         return 1
     oid = entry["id"]
-    print(f"uploaded {SCREENSHOT.name} as {UPLOAD_NAME}, observation {oid}")
+    print(f"uploaded {SCREENSHOT.name} as observation {oid}")
 
     deadline = time.monotonic() + args.timeout
     while True:

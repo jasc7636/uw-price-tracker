@@ -6,7 +6,7 @@ Responsibilities:
 
 - HTTP API under `/api/v1`, and the built web app from `../frontend` under `/`.
 - Capability tokens (member, admin, edit), rate limits, upload and queue limits.
-- Upload checks from file headers only (size, type, image dimensions, video duration and resolution), `captured_at` from EXIF / video metadata / file name, media files in the host folder.
+- Upload checks from file headers only (size, type, image dimensions, video duration and resolution), `captured_at` from EXIF / video metadata, media files in the host folder.
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
@@ -46,7 +46,7 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
   - `video_too_long`: longer than `UPLOAD_MAX_VIDEO_SECONDS` by the movie header (`mvhd`), wherever `moov` is in the file;
   - `unreadable`: the headers don't parse (cut off, damaged). A file whose headers parse but whose content is damaged is accepted and fails in the worker.
 - A request may hold at most 20 files (`400` otherwise). Its body may be at most `UPLOAD_MAX_REQUEST_BYTES`: a larger declared `Content-Length` gets `413` before the body is read, a body without one gets `413` as soon as it passes the limit.
-- `captured_at` comes from, in this order: the EXIF `DateTimeOriginal`, `DateTimeDigitized` or `DateTime` (JPEG APP1, PNG `eXIf`, WebP `EXIF`), with its `OffsetTime*` tag if there is one; the creation time in the movie header; a date and time in the file name like `Screenshot_20251103-174706` (any `YYYYMMDD-HHMMSS` or `YYYYMMDD_HHMMSS`); the upload time. Times without an offset (most EXIF, all file names) are taken as UTC. Times before 2000 are ignored; a time after the upload is replaced by the upload time.
+- `captured_at` comes from, in this order: the EXIF `DateTimeOriginal`, `DateTimeDigitized` or `DateTime` (JPEG APP1, PNG `eXIf`, WebP `EXIF`), with its `OffsetTime*` tag if there is one; the creation time in the movie header (UTC); the upload time. Dates in file names (`Screenshot_20251103-174706`) aren't used: they are the phone's local time, of an unknown zone. EXIF times without an offset are taken as UTC. Times before 2000 are ignored; a time after the upload is replaced by the upload time.
 - **Duplicates:** observations are unique per (alliance, SHA-256 of the file). A file the alliance already has, also earlier in the same request, returns the existing observation with `duplicate: true` and `editable: false`; nothing is stored and no job is created. The check runs when committing, so concurrent uploads of the same file also end with one observation.
 - Accepted files are renamed to `<MEDIA_DIR>/<alliance id>/<observation id>.<ext>` before their observations and jobs are committed, all files of a request in one transaction, so there is never an observation without its file. The commit notifies `uw_jobs`, which wakes waiting workers. If the request fails or is interrupted, nothing is committed and its files are removed. The files of a duplicate are removed after the commit.
 - The answer is `202` when at least one file was accepted, new or duplicate. Otherwise `415` when no file has a supported type, `413` when every file is too large, else `400`; the problem lists each file's reason under `errors`.

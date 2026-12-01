@@ -179,46 +179,41 @@ func (h *harness) uploadIDs(token string, files ...uploadFile) map[string]string
 	return ids
 }
 
-func TestTheCaptureTimeComesFromMetadataThenTheFileNameThenTheUpload(t *testing.T) {
+func TestTheCaptureTimeComesFromMetadataElseTheUpload(t *testing.T) {
 	h := newHarness(t) // the upload happens at 2026-11-30 12:34 UTC
 	a := h.createAlliance("Northern Traders")
 
 	ids := h.uploadIDs(a.memberToken(),
-		// EXIF with its time zone.
+		// EXIF with its time zone. The date in the name doesn't count.
 		pngImage("Screenshot_20261130-080000.png", 8, 8,
 			&exifTags{dateTimeOriginal: "2026:11:30 11:15:07", offsetTimeOriginal: "+01:00"}),
 		// EXIF without a time zone is taken as UTC.
-		jpegImage("Screenshot_20261130-080000.jpg", 8, 8, &exifTags{dateTimeOriginal: "2026:11:30 11:15:07"}),
+		jpegImage("with-exif.jpg", 8, 8, &exifTags{dateTimeOriginal: "2026:11:30 11:15:07"}),
 		// Only IFD0's DateTime.
 		webpImage("shot.webp", 8, 8, &exifTags{dateTime: "2026:11:29 21:00:00"}),
-		// An empty EXIF date doesn't count; the file name does.
-		jpegImage("Screenshot_20261130-111500.jpg", 8, 8, &exifTags{dateTimeOriginal: "0000:00:00 00:00:00"}),
 		// The creation time in the movie header.
 		video{brand: "mp42", width: 8, height: 8, seconds: 5, created: time.Date(2026, 11, 30, 9, 59, 58, 0, time.UTC)}.
 			file("Screen_Recording_20261130-080000.mp4"),
-		// File names, also with something after the time.
+		// No usable metadata: the upload time, whatever the name says (a
+		// local time of unknown zone).
+		jpegImage("Screenshot_20261130-111500.jpg", 8, 8, &exifTags{dateTimeOriginal: "0000:00:00 00:00:00"}),
 		pngImage("Screenshot_20261130-120501.png", 8, 8, nil),
-		jpegImage("Screenshot_20261130-120502_Uncharted Waters.jpg", 8, 8, nil),
 		video{brand: "qt  ", width: 8, height: 8, seconds: 5}.file("Screen_Recording_20261130-121000.mov"),
-		// Neither: the upload time.
 		pngImage("shot.png", 8, 8, nil),
-		pngImage("Screenshot_20261341-250000.png", 8, 8, nil),
 		// A capture time after the upload can't be right: the upload time.
 		jpegImage("future.jpg", 8, 8, &exifTags{dateTimeOriginal: "2026:11:30 13:34:00"}),
 	)
 
 	want := map[string]string{
-		"Screenshot_20261130-080000.png":                  "2026-11-30T10:15:07Z",
-		"Screenshot_20261130-080000.jpg":                  "2026-11-30T11:15:07Z",
-		"shot.webp":                                       "2026-11-29T21:00:00Z",
-		"Screenshot_20261130-111500.jpg":                  "2026-11-30T11:15:00Z",
-		"Screen_Recording_20261130-080000.mp4":            "2026-11-30T09:59:58Z",
-		"Screenshot_20261130-120501.png":                  "2026-11-30T12:05:01Z",
-		"Screenshot_20261130-120502_Uncharted Waters.jpg": "2026-11-30T12:05:02Z",
-		"Screen_Recording_20261130-121000.mov":            "2026-11-30T12:10:00Z",
-		"shot.png":                                        "2026-11-30T12:34:00Z",
-		"Screenshot_20261341-250000.png":                  "2026-11-30T12:34:00Z",
-		"future.jpg":                                      "2026-11-30T12:34:00Z",
+		"Screenshot_20261130-080000.png":       "2026-11-30T10:15:07Z",
+		"with-exif.jpg":                        "2026-11-30T11:15:07Z",
+		"shot.webp":                            "2026-11-29T21:00:00Z",
+		"Screen_Recording_20261130-080000.mp4": "2026-11-30T09:59:58Z",
+		"Screenshot_20261130-111500.jpg":       "2026-11-30T12:34:00Z",
+		"Screenshot_20261130-120501.png":       "2026-11-30T12:34:00Z",
+		"Screen_Recording_20261130-121000.mov": "2026-11-30T12:34:00Z",
+		"shot.png":                             "2026-11-30T12:34:00Z",
+		"future.jpg":                           "2026-11-30T12:34:00Z",
 	}
 	if len(ids) != len(want) {
 		t.Fatalf("accepted %v, want all %d files", ids, len(want))
