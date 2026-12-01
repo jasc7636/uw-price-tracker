@@ -11,8 +11,8 @@
 // Quantities are limited by the free capacity and, when asked, by the
 // current stock in the buying city. Each sailing's hold is filled greedily
 // by gain per unit of weight. Each visit to a city may buy up to its current
-// stock: what an earlier visit bought isn't subtracted. Goods with an
-// unknown weight are left out.
+// stock: what an earlier visit bought isn't subtracted, since the game's
+// refill tokens restock a city. Goods with an unknown weight are left out.
 //
 // Every stop trades something, except a requested start city: a stop that
 // neither sells nor buys would be a detour. The last stop sells something.
