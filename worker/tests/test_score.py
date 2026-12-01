@@ -274,6 +274,18 @@ def test_images_missing_from_either_side_are_reported(tmp_path: Path) -> None:
     assert summary["image_fields"] == {"screen": {"correct": 1, "total": 1, "accuracy": 1.0}}
 
 
+def test_a_videos_ground_truth_is_not_an_image(tmp_path: Path) -> None:
+    # A video's ground truth lists its (city, good) readings; tests/test_video.py scores it.
+    summary, text = run(
+        tmp_path,
+        [record("a.png", screen="sell")],
+        [{"file": "a.png", "screen": "sell"}, {"file": "rec.mp4", "kind": "video", "readings": []}],
+    )
+
+    assert summary["images"] == {"scored": ["a.png"], "missing_from_output": [], "without_ground_truth": []}
+    assert "rec.mp4" not in text
+
+
 def test_unreadable_lines_and_duplicate_records_are_reported_and_skipped(tmp_path: Path) -> None:
     summary, text = run(
         tmp_path,
@@ -344,6 +356,7 @@ def test_prints_a_readable_summary(tmp_path: Path) -> None:
 
 def test_tracked_ground_truth_scores_perfectly_against_itself(tmp_path: Path) -> None:
     labelled = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(GROUND_TRUTH.glob("*.json"))]
+    labelled = [t for t in labelled if t.get("kind") != "video"]
     results = tmp_path / "results.jsonl"
     records = [record(**{**t, "file": f"tests/imgs/{t['file']}"}) for t in labelled]
     results.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")

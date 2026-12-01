@@ -397,11 +397,17 @@ def _load_records(path: Path, problems: list[str]) -> list[Json]:
 
 
 def _load_ground_truth(folder: Path, problems: list[str]) -> dict[str, Json]:
-    """Ground truth by image file name; unreadable or duplicate files are skipped and added to problems."""
+    """Ground truth by image file name; unreadable or duplicate files are skipped and added to problems.
+
+    A video's ground truth (``"kind": "video"``) lists its readings, not an image's, and is
+    left out: ``tests/test_video.py`` scores it.
+    """
     truth: dict[str, Json] = {}
     for path in sorted(folder.glob("*.json")):
         if (data := _parse_object(path.read_text(encoding="utf-8"))) is None:
             problems.append(f"{path.name}: not a ground-truth object with a file name")
+            continue
+        if data.get("kind") == "video":
             continue
         name = _image_name(data["file"])
         if name in truth:
