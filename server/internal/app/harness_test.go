@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -38,6 +39,8 @@ type harness struct {
 	mediaDir string
 	clock    *testClock
 	app      *app.App
+	// alliances counts the alliances createAlliance made.
+	alliances int
 }
 
 func newHarness(t *testing.T, env ...string) *harness {
@@ -212,9 +215,13 @@ func fragment(link string) string {
 }
 
 // createAlliance creates an alliance and fails the test unless that works.
+// Each call comes from another client address, so that setting up many
+// alliances doesn't run into the creation rate limit.
 func (h *harness) createAlliance(name string) createdAlliance {
 	h.t.Helper()
-	r := h.do(request{method: "POST", path: "/alliances", body: map[string]string{"name": name}})
+	h.alliances++
+	client := fmt.Sprintf("198.18.%d.%d:40000", h.alliances/256, h.alliances%256)
+	r := h.do(request{method: "POST", path: "/alliances", body: map[string]string{"name": name}, remoteAddr: client})
 	if r.status != http.StatusCreated {
 		h.t.Fatalf("creating alliance: status %d, body %s", r.status, r.body)
 	}

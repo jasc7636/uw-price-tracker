@@ -41,7 +41,7 @@ type Config struct {
 	WorkerCount int
 	// AllianceCreateMaxPerHour is how many alliances one client (IP address,
 	// IPv6 /64 network) may create within an hour
-	// (ALLIANCE_CREATE_MAX_PER_HOUR, default 10).
+	// (ALLIANCE_CREATE_MAX_PER_HOUR, default 5).
 	AllianceCreateMaxPerHour int
 	// QueueMaxPerAlliance is how many files of one alliance may wait for or
 	// be in processing (QUEUE_MAX_PER_ALLIANCE, default 30).
@@ -118,7 +118,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.WorkerCount, err = intVar(getenv, "WORKER_COUNT", 1, 1, 1000); err != nil {
 		errs = append(errs, err)
 	}
-	if cfg.AllianceCreateMaxPerHour, err = intVar(getenv, "ALLIANCE_CREATE_MAX_PER_HOUR", 10, 1, 1_000_000); err != nil {
+	if cfg.AllianceCreateMaxPerHour, err = intVar(getenv, "ALLIANCE_CREATE_MAX_PER_HOUR", 5, 1, 1_000_000); err != nil {
 		errs = append(errs, err)
 	}
 	if cfg.QueueMaxPerAlliance, err = intVar(getenv, "QUEUE_MAX_PER_ALLIANCE", 30, 1, 1_000_000); err != nil {

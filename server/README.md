@@ -161,7 +161,7 @@ Environment variables:
 | `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
 | `MEDIA_DIR`        | required | Folder for uploaded files. |
 | `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue. |
-| `ALLIANCE_CREATE_MAX_PER_HOUR` | `10` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
+| `ALLIANCE_CREATE_MAX_PER_HOUR` | `5` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
 | `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |
 | `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |

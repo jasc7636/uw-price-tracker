@@ -202,7 +202,7 @@ All limits are environment variables, with these defaults:
 | `UPLOAD_MAX_REQUEST_BYTES` | 500 MB | All files together; a larger request gets 413 |
 | `UPLOAD_MAX_DIMENSION` | 4096 | Maximum width and height in pixels, for images and videos |
 | `UPLOAD_MAX_VIDEO_SECONDS` | 180 | A longer video is rejected as `video_too_long` |
-| `ALLIANCE_CREATE_MAX_PER_HOUR` | 10 | Alliances one IP address (IPv6: /64 network) may create within an hour |
+| `ALLIANCE_CREATE_MAX_PER_HOUR` | 5 | Alliances one IP address (IPv6: /64 network) may create within an hour |
 | `QUEUE_MAX_PER_ALLIANCE` | 30 | Files `queued` or `processing` per alliance |
 | `QUEUE_MAX_TOTAL` | 150 | Files `queued` or `processing` across all alliances |
 | `WORKER_COUNT` | 1 | Worker replicas; also used by the server |
