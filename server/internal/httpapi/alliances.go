@@ -23,7 +23,7 @@ type Server struct {
 	observations *observations.Store
 	media        *media.Store
 	domain       string
-	maxFileBytes int64
+	limits       UploadLimits
 	schedule     prices.Schedule
 	now          func() time.Time
 }

@@ -5,9 +5,11 @@
 package observations
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -45,30 +47,113 @@ type New struct {
 	CapturedAt  time.Time
 }
 
+// Queued is the observation an uploaded file ended up with.
+type Queued struct {
+	ID     string
+	Kind   string
+	Status string
+	// Duplicate is set when the alliance already had an observation of the
+	// same file; it is that observation, and nothing new was stored.
+	Duplicate bool
+}
+
 // Queue commits the new observations of one upload together with their
-// jobs, all or none, and wakes the waiting workers.
-func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		for _, f := range files {
-			if _, err := tx.Exec(ctx, `
+// jobs, all or none, and wakes the waiting workers. A file the alliance
+// already has (by its hash, also earlier in files) isn't inserted: its
+// result is the existing observation, marked as a duplicate, and the caller
+// deletes its media file. The results are in the order of files.
+func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New) ([]Queued, error) {
+	// Inserted in hash order, so that two uploads of the same files lock
+	// them in the same order and can't deadlock; stable, so that of two
+	// copies in one request the first is the new one.
+	order := make([]int, len(files))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return bytes.Compare(files[a].FileHash, files[b].FileHash) })
+
+	queued := make([]Queued, len(files))
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		newJobs := 0
+		for _, i := range order {
+			f := files[i]
+			// Waits for a concurrent upload of the same file to commit or
+			// roll back, so that the check below sees its observation.
+			tag, err := tx.Exec(ctx, `
 				INSERT INTO observations (id, alliance_id, kind, content_type, file_name, file_hash,
 				                          uploaded_at, captured_at, media_path, media_size)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				ON CONFLICT (alliance_id, file_hash) DO NOTHING`,
 				f.ID, allianceID, f.Kind, f.ContentType, f.FileName, f.FileHash,
 				uploadedAt, f.CapturedAt, f.MediaPath, f.MediaSize,
-			); err != nil {
+			)
+			if err != nil {
 				return fmt.Errorf("inserting observation: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				q := Queued{Duplicate: true}
+				if err := tx.QueryRow(ctx,
+					"SELECT id, kind, status FROM observations WHERE alliance_id = $1 AND file_hash = $2",
+					allianceID, f.FileHash,
+				).Scan(&q.ID, &q.Kind, &q.Status); err != nil {
+					return fmt.Errorf("loading the observation of a duplicate: %w", err)
+				}
+				queued[i] = q
+				continue
 			}
 			if _, err := tx.Exec(ctx,
 				"INSERT INTO jobs (observation_id, alliance_id) VALUES ($1, $2)", f.ID, allianceID,
 			); err != nil {
 				return fmt.Errorf("inserting job: %w", err)
 			}
+			queued[i] = Queued{ID: f.ID, Kind: f.Kind, Status: "queued"}
+			newJobs++
+		}
+		if newJobs == 0 {
+			return nil
 		}
 		// Delivered when the transaction commits.
 		_, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", JobsChannel)
 		return err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return queued, nil
+}
+
+// FindFile returns the alliance's observation of the file with the given
+// SHA-256, or false.
+func (s *Store) FindFile(ctx context.Context, allianceID string, hash []byte) (Queued, bool, error) {
+	q := Queued{Duplicate: true}
+	err := s.pool.QueryRow(ctx,
+		"SELECT id, kind, status FROM observations WHERE alliance_id = $1 AND file_hash = $2",
+		allianceID, hash,
+	).Scan(&q.ID, &q.Kind, &q.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Queued{}, false, nil
+	}
+	if err != nil {
+		return Queued{}, false, fmt.Errorf("looking up a file: %w", err)
+	}
+	return q, true, nil
+}
+
+// Existing returns which of the observation ids exist, of any alliance.
+func (s *Store) Existing(ctx context.Context, ids []string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, "SELECT id FROM observations WHERE id = ANY($1)", ids)
+	if err != nil {
+		return nil, fmt.Errorf("looking up observations: %w", err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("looking up observations: %w", err)
+	}
+	exist := make(map[string]bool, len(found))
+	for _, id := range found {
+		exist[id] = true
+	}
+	return exist, nil
 }
 
 // Observation is a stored observation with its readings.

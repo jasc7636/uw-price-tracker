@@ -3,7 +3,8 @@
     python deploy/smoke_test.py https://uw.example.org
     python deploy/smoke_test.py https://localhost --insecure   # DOMAIN=localhost: Caddy's local CA
 
-It creates a throwaway alliance, uploads a tracked screenshot with the member token, polls
+It creates a throwaway alliance, uploads a tracked screenshot with the member token (without
+its capture time, so that it counts for the current price cycle), polls
 the observation until the worker has finished it, and checks that GET /prices shows prices
 from it, valid until the next reset. Exits 0 on success, 1 on failure. Standard library only.
 """
@@ -11,6 +12,7 @@ from it, valid until the next reset. Exits 0 on success, 1 on failure. Standard 
 import argparse
 import json
 import ssl
+import struct
 import sys
 import time
 import uuid
@@ -21,6 +23,9 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 SCREENSHOT = Path(__file__).resolve().parents[1] / "worker" / "tests" / "imgs" / "Screenshot_20251103-174706.png"
+# Uploaded without its EXIF and under a name without a date, so that its captured_at is the
+# upload time and its prices count for the current cycle.
+UPLOAD_NAME = "smoke-test.png"
 
 
 class Client:
@@ -43,13 +48,25 @@ class Client:
             raise SystemExit(f"FAIL {method} {path}: {exc.code} {exc.read().decode(errors='replace')}") from exc
 
 
-def multipart(field: str, path: Path) -> tuple[bytes, str]:
+def multipart(field: str, name: str, data: bytes) -> tuple[bytes, str]:
     boundary = uuid.uuid4().hex
     head = (
-        f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{path.name}"\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
         "Content-Type: application/octet-stream\r\n\r\n"
     ).encode()
-    return head + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+    return head + data + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+
+
+def without_exif(png: bytes) -> bytes:
+    """The PNG without its eXIf chunk, which holds the capture time."""
+    out, pos = [png[:8]], 8
+    while pos < len(png):
+        (length,) = struct.unpack(">I", png[pos : pos + 4])
+        end = pos + 12 + length
+        if png[pos + 4 : pos + 8] != b"eXIf":
+            out.append(png[pos:end])
+        pos = end
+    return b"".join(out)
 
 
 def main() -> int:
@@ -66,14 +83,14 @@ def main() -> int:
     client.token = alliance["member_url"].split("#", 1)[1]
     print(f"created alliance {alliance['id']}")
 
-    body, content_type = multipart("files", SCREENSHOT)
+    body, content_type = multipart("files", UPLOAD_NAME, without_exif(SCREENSHOT.read_bytes()))
     upload = client.call("POST", "/uploads", body, content_type)
     entry = upload["observations"][0]
     if entry.get("status") != "queued":
         print(f"FAIL upload: {entry}")
         return 1
     oid = entry["id"]
-    print(f"uploaded {SCREENSHOT.name} as observation {oid}")
+    print(f"uploaded {SCREENSHOT.name} as {UPLOAD_NAME}, observation {oid}")
 
     deadline = time.monotonic() + args.timeout
     while True:

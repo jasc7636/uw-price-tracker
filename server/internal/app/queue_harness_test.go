@@ -49,10 +49,10 @@ func jpegFile(name string) uploadFile {
 	return uploadFile{name: name, data: buf.Bytes()}
 }
 
-// webpFile starts like a WebP image (RIFF container, WEBP form type).
+// webpFile is a small WebP image header. Every call returns different
+// content.
 func webpFile(name string) uploadFile {
-	data := append([]byte("RIFF\x24\x00\x00\x00WEBPVP8 "), randomBytes(32)...)
-	return uploadFile{name: name, data: data}
+	return webpImage(name, 8, 8, nil)
 }
 
 func noise() image.Image {
@@ -250,6 +250,8 @@ type claimedJob struct {
 	JobID         int64
 	Attempt       int
 	ObservationID string
+	Kind          string
+	ContentType   string
 	MediaPath     string
 }
 
@@ -257,9 +259,9 @@ type claimedJob struct {
 func (w *worker) claim() (job claimedJob, ok bool) {
 	w.t.Helper()
 	err := w.conn.QueryRow(context.Background(),
-		"SELECT job_id, attempt, observation_id, media_path FROM claim_job($1, $2)",
+		"SELECT job_id, attempt, observation_id, kind, content_type, media_path FROM claim_job($1, $2)",
 		"test-worker", 5*time.Minute,
-	).Scan(&job.JobID, &job.Attempt, &job.ObservationID, &job.MediaPath)
+	).Scan(&job.JobID, &job.Attempt, &job.ObservationID, &job.Kind, &job.ContentType, &job.MediaPath)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return claimedJob{}, false
 	}

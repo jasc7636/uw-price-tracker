@@ -16,13 +16,13 @@ See the spec (stories 14–19, 24, 73; Implementation Decisions → Upload intak
 
 **Blocked by:** 05 — Tracer bullet: screenshot upload to price
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each limit is configurable by its environment variable with the spec's default.
-- [ ] Oversized, overlong, too-large-in-pixels, unknown-type and unparseable files each get their specific error. Good files in the same request are still accepted.
-- [ ] A request over the total size limit gets 413 without reading the whole body.
-- [ ] Re-uploading the same file returns the existing observation as a duplicate and creates no job.
-- [ ] `captured_at` comes from EXIF, video metadata, file name or upload time, in that order. Tests cover each source.
-- [ ] A rotated JPEG is judged by its longer side.
-- [ ] The cleanup job removes orphaned and stale temporary files and never touches files that have an observation.
-- [ ] Seam 1 tests cover every rule above with small generated test files.
+- [x] Each limit is configurable by its environment variable with the spec's default.
+- [x] Oversized, overlong, too-large-in-pixels, unknown-type and unparseable files each get their specific error. Good files in the same request are still accepted.
+- [x] A request over the total size limit gets 413 without reading the whole body.
+- [x] Re-uploading the same file returns the existing observation as a duplicate and creates no job.
+- [x] `captured_at` comes from EXIF, video metadata, file name or upload time, in that order. Tests cover each source.
+- [x] A rotated JPEG is judged by its longer side.
+- [x] The cleanup job removes orphaned and stale temporary files and never touches files that have an observation.
+- [x] Seam 1 tests cover every rule above with small generated test files.

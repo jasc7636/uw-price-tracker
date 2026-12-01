@@ -18,7 +18,7 @@ import (
 func TestAnUploadedScreenshotIsQueuedUnderAnIdBasedPath(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
-	shot := pngFile("Screenshot_20251103-174706.png")
+	shot := pngFile("Screenshot_20261130-121500.png")
 
 	r := h.upload(a.memberToken(), shot)
 
@@ -49,8 +49,8 @@ func TestAnUploadedScreenshotIsQueuedUnderAnIdBasedPath(t *testing.T) {
 	if o.Status != "queued" || o.FileName != shot.name || o.Kind != "image" || len(o.Readings) != 0 {
 		t.Errorf("observation = %+v, want queued %s without readings", o, shot.name)
 	}
-	if o.UploadedAt != "2026-11-30T12:34:00Z" || o.CapturedAt != "2026-11-30T12:34:00Z" || !o.CurrentCycle {
-		t.Errorf("uploaded_at %s, captured_at %s, current_cycle %v; want the upload time, in the current cycle",
+	if o.UploadedAt != "2026-11-30T12:34:00Z" || o.CapturedAt != "2026-11-30T12:15:00Z" || !o.CurrentCycle {
+		t.Errorf("uploaded_at %s, captured_at %s, current_cycle %v; want the upload time and the time in the file name, in the current cycle",
 			o.UploadedAt, o.CapturedAt, o.CurrentCycle)
 	}
 }

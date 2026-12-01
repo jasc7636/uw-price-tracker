@@ -12,7 +12,7 @@ import (
 func TestACompletedJobMakesTheObservationDoneWithItsReadings(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
-	id := h.uploadOne(a.memberToken(), pngFile("Screenshot_20251103-174706.png"))
+	id := h.uploadOne(a.memberToken(), pngFile("Screenshot_20261130-121500.png"))
 	w := h.worker()
 
 	job := w.mustClaim()

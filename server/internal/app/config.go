@@ -42,6 +42,17 @@ type Config struct {
 	// UploadMaxFileBytes is the largest file accepted (UPLOAD_MAX_FILE_BYTES,
 	// default 200 MB).
 	UploadMaxFileBytes int64
+	// UploadMaxRequestBytes is the largest upload request body accepted, all
+	// files together (UPLOAD_MAX_REQUEST_BYTES, default 500 MB); a larger
+	// request gets 413.
+	UploadMaxRequestBytes int64
+	// UploadMaxDimension is the largest width or height in pixels of an
+	// image or video (UPLOAD_MAX_DIMENSION, default 4096), compared against
+	// the longer side.
+	UploadMaxDimension int
+	// UploadMaxVideoSeconds is the longest video accepted
+	// (UPLOAD_MAX_VIDEO_SECONDS, default 180).
+	UploadMaxVideoSeconds int
 	// PriceResets is the price reset schedule (PRICE_RESET_TIMES_UTC, default
 	// 08:00,11:00,14:00,17:00,20:00).
 	PriceResets prices.Schedule
@@ -98,6 +109,17 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.UploadMaxFileBytes = int64(maxFile)
+	maxRequest, err := intVar(getenv, "UPLOAD_MAX_REQUEST_BYTES", 500_000_000, 1, 1<<40)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.UploadMaxRequestBytes = int64(maxRequest)
+	if cfg.UploadMaxDimension, err = intVar(getenv, "UPLOAD_MAX_DIMENSION", 4096, 1, 1<<16); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.UploadMaxVideoSeconds, err = intVar(getenv, "UPLOAD_MAX_VIDEO_SECONDS", 180, 1, 86400); err != nil {
+		errs = append(errs, err)
+	}
 
 	resets := strings.TrimSpace(getenv("PRICE_RESET_TIMES_UTC"))
 	if resets == "" {

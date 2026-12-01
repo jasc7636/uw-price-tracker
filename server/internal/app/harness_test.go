@@ -37,6 +37,7 @@ type harness struct {
 	dbURL    string
 	mediaDir string
 	clock    *testClock
+	app      *app.App
 }
 
 func newHarness(t *testing.T, env ...string) *harness {
@@ -72,7 +73,7 @@ func startServer(t *testing.T, dbURL string, env ...string) *harness {
 		t.Fatalf("starting the server: %v", err)
 	}
 	t.Cleanup(a.Close)
-	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock}
+	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a}
 }
 
 // testClock is the server's clock in tests. It stands still until set.
@@ -101,6 +102,10 @@ type request struct {
 	bearer string // Authorization: Bearer <bearer> when set
 	header http.Header
 	reader io.Reader // the body as is, instead of body
+	// contentLength is the body's declared length; 0 leaves it to
+	// httptest (-1, unknown, for a reader of another type than
+	// bytes.Reader, bytes.Buffer or strings.Reader).
+	contentLength int64
 }
 
 type response struct {
@@ -129,6 +134,9 @@ func (h *harness) do(r request) response {
 	req := httptest.NewRequest(r.method, "/api/v1"+r.path, body)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if r.contentLength != 0 {
+		req.ContentLength = r.contentLength
 	}
 	for k, v := range r.header {
 		req.Header[k] = v

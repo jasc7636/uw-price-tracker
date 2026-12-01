@@ -10,19 +10,20 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, image uploads (`POST /uploads`), the job queue the workers take them from, `GET /observations/{oid}` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules, the media cleanup, the job queue the workers take them from, `GET /observations/{oid}` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
 
 ## Layout
 
 | Package             | What it does |
 | ------------------- | ------------ |
 | `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. |
-| `internal/app`      | Assembles the server: database pool, migrations, HTTP handler. Its tests are the Seam 1 tests. |
+| `internal/app`      | Assembles the server: database pool, migrations, HTTP handler, the periodic media cleanup. Its tests are the Seam 1 tests. |
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
 | `internal/observations` | Stores observations with their jobs, reads them back with their readings. |
-| `internal/media`    | The media folder: temporary files, id-based paths. |
+| `internal/media`    | The media folder: temporary files, id-based paths, removing leftovers. |
+| `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
@@ -38,10 +39,22 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 ## Uploads
 
 - `POST /uploads` takes `multipart/form-data` parts named `files`. The body is read as a stream: each file goes to a temporary file in `<MEDIA_DIR>/.tmp` while its SHA-256 is computed, and is never held in memory whole.
-- The type comes from the file's first bytes (PNG, JPEG, WebP), never from its name or the part's content type. Other files are rejected as `unsupported_media_type`; files over `UPLOAD_MAX_FILE_BYTES` as `file_too_large`.
-- Accepted files are renamed to `<MEDIA_DIR>/<alliance id>/<observation id>.<ext>` before their observations and jobs are committed, all files of a request in one transaction, so there is never an observation without its file. The commit notifies `uw_jobs`, which wakes waiting workers. If the request fails or is interrupted, nothing is committed and its files are removed.
-- The answer is `202` when at least one file was accepted. Otherwise `415` when no file has a supported type, `413` when every file is too large, else `400`; the problem lists each file's reason under `errors`.
-- `captured_at` is the upload time for now.
+- The type comes from the file's first bytes (PNG, JPEG, WebP; MP4 and MOV by the `ftyp` box's major brand), never from its name or the part's content type.
+- Each file is checked from its headers only, without FFmpeg or decoding, after it is written to the temporary file. Rejected files get no observation; their reason is one of:
+  - `unsupported_media_type`: another type, including HEIF images, audio-only MP4 and an MP4/MOV without a video track;
+  - `file_too_large`: over `UPLOAD_MAX_FILE_BYTES`, or wider or taller than `UPLOAD_MAX_DIMENSION` pixels. Images are measured on their longer side, so EXIF rotation doesn't matter; videos by their video track's size (`tkhd`);
+  - `video_too_long`: longer than `UPLOAD_MAX_VIDEO_SECONDS` by the movie header (`mvhd`), wherever `moov` is in the file;
+  - `unreadable`: the headers don't parse (cut off, damaged). A file whose headers parse but whose content is damaged is accepted and fails in the worker.
+- A request may hold at most 20 files (`400` otherwise). Its body may be at most `UPLOAD_MAX_REQUEST_BYTES`: a larger declared `Content-Length` gets `413` before the body is read, a body without one gets `413` as soon as it passes the limit.
+- `captured_at` comes from, in this order: the EXIF `DateTimeOriginal`, `DateTimeDigitized` or `DateTime` (JPEG APP1, PNG `eXIf`, WebP `EXIF`), with its `OffsetTime*` tag if there is one; the creation time in the movie header; a date and time in the file name like `Screenshot_20251103-174706` (any `YYYYMMDD-HHMMSS` or `YYYYMMDD_HHMMSS`); the upload time. Times without an offset (most EXIF, all file names) are taken as UTC. Times before 2000 are ignored; a time after the upload is replaced by the upload time.
+- **Duplicates:** observations are unique per (alliance, SHA-256 of the file). A file the alliance already has, also earlier in the same request, returns the existing observation with `duplicate: true` and `editable: false`; nothing is stored and no job is created. The check runs when committing, so concurrent uploads of the same file also end with one observation.
+- Accepted files are renamed to `<MEDIA_DIR>/<alliance id>/<observation id>.<ext>` before their observations and jobs are committed, all files of a request in one transaction, so there is never an observation without its file. The commit notifies `uw_jobs`, which wakes waiting workers. If the request fails or is interrupted, nothing is committed and its files are removed. The files of a duplicate are removed after the commit.
+- The answer is `202` when at least one file was accepted, new or duplicate. Otherwise `415` when no file has a supported type, `413` when every file is too large, else `400`; the problem lists each file's reason under `errors`.
+- Videos are stored and queued like images; the worker doesn't process them yet.
+
+## Media cleanup
+
+Every 15 minutes (and at startup) the server removes files over an hour old from the media folder that are left over: temporary files in `.tmp`, and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash). Files of uploads still in progress are never removed, however long the upload takes, and files with an observation never are. Other files in the folder aren't the server's and are left alone.
 
 ## Queue
 
@@ -80,6 +93,9 @@ Environment variables:
 | `MEDIA_DIR`        | required | Folder for uploaded files. |
 | `WORKER_COUNT`     | `1`     | Number of OCR worker processes. Read but not used yet; it will feed the waiting-time estimate (`Retry-After`) when the queue is full. |
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
+| `UPLOAD_MAX_REQUEST_BYTES` | `500000000` | Largest upload request body, all files together; a larger request gets `413`. |
+| `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
+| `UPLOAD_MAX_VIDEO_SECONDS` | `180` | Longest video accepted; longer ones are rejected as `video_too_long`. |
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |
 | `LISTEN_ADDR`      | `:8080` | HTTP listen address. TLS is Caddy's job. |
 

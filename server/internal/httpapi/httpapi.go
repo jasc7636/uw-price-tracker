@@ -26,7 +26,7 @@ type Options struct {
 	Observations *observations.Store
 	Media        *media.Store
 	Domain       string // links point to https://<Domain>/
-	MaxFileBytes int64  // largest uploaded file accepted
+	Limits       UploadLimits
 	Schedule     prices.Schedule
 	Now          func() time.Time
 	Logger       *slog.Logger
@@ -39,7 +39,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		observations: opts.Observations,
 		media:        opts.Media,
 		domain:       opts.Domain,
-		maxFileBytes: opts.MaxFileBytes,
+		limits:       opts.Limits,
 		schedule:     opts.Schedule,
 		now:          opts.Now,
 	}
@@ -69,6 +69,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		return nil, err
 	}
 	var h http.Handler = authenticate(mux, opts.Store, rules, opts.Logger)
+	h = limitUploads(h, opts.Limits.MaxRequestBytes)
 	h = recoverPanics(h, opts.Logger)
 	return accessLog(h, opts.Logger), nil
 }

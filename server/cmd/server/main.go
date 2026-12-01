@@ -60,6 +60,16 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer a.Close()
+	maintenance := make(chan struct{})
+	go func() {
+		defer close(maintenance)
+		a.RunMaintenance(ctx)
+	}()
+	// Before a.Close: the cleanup may be using the database.
+	defer func() {
+		stop()
+		<-maintenance
+	}()
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

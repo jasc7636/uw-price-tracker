@@ -20,9 +20,21 @@ import (
 
 // App is a started server: migrated database, ready handler.
 type App struct {
-	pool    *pgxpool.Pool
-	handler http.Handler
+	pool         *pgxpool.Pool
+	handler      http.Handler
+	media        *media.Store
+	observations *observations.Store
+	now          func() time.Time
+	logger       *slog.Logger
 }
+
+const (
+	// leftoverAge is how old a media file without an observation, or a
+	// temporary file, must be before the cleanup removes it.
+	leftoverAge = time.Hour
+	// cleanupInterval is how often RunMaintenance cleans up.
+	cleanupInterval = 15 * time.Minute
+)
 
 // New connects to the database, runs the migrations and builds the handler.
 func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
@@ -49,21 +61,57 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		pool.Close()
 		return nil, err
 	}
+	obsStore := observations.NewStore(pool)
 	handler, err := httpapi.NewHandler(httpapi.Options{
 		Store:        store,
-		Observations: observations.NewStore(pool),
+		Observations: obsStore,
 		Media:        mediaStore,
 		Domain:       cfg.Domain,
-		MaxFileBytes: cfg.UploadMaxFileBytes,
-		Schedule:     cfg.PriceResets,
-		Now:          now,
-		Logger:       logger,
+		Limits: httpapi.UploadLimits{
+			MaxFileBytes:    cfg.UploadMaxFileBytes,
+			MaxRequestBytes: cfg.UploadMaxRequestBytes,
+			MaxDimension:    cfg.UploadMaxDimension,
+			MaxVideo:        time.Duration(cfg.UploadMaxVideoSeconds) * time.Second,
+		},
+		Schedule: cfg.PriceResets,
+		Now:      now,
+		Logger:   logger,
 	})
 	if err != nil {
 		pool.Close()
 		return nil, err
 	}
-	return &App{pool: pool, handler: handler}, nil
+	return &App{
+		pool: pool, handler: handler, media: mediaStore, observations: obsStore, now: now, logger: logger,
+	}, nil
+}
+
+// CleanUpMedia removes media files left over by interrupted uploads and
+// deletions: temporary files, and files without an observation, once they
+// are over an hour old. Files of uploads in progress are left alone.
+func (a *App) CleanUpMedia(ctx context.Context) error {
+	removed, err := a.media.CleanUp(ctx, a.now().Add(-leftoverAge), a.observations.Existing)
+	if removed > 0 {
+		a.logger.InfoContext(ctx, "removed leftover media files", "count", removed)
+	}
+	return err
+}
+
+// RunMaintenance cleans up the media folder now and then every 15 minutes,
+// until ctx is done.
+func (a *App) RunMaintenance(ctx context.Context) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	for {
+		if err := a.CleanUpMedia(ctx); err != nil && ctx.Err() == nil {
+			a.logger.WarnContext(ctx, "cleaning up the media folder failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // Migrate only migrates the database at databaseURL and sets up the worker
