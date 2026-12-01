@@ -218,13 +218,12 @@ def test_a_card_takes_its_city_only_from_its_own_frame(
     assert any(not r["rejected"] and _value(r["city"]) == "Cape Town" for r in first)
 
 
-RECORDING = Path(__file__).resolve().parents[1] / "examples" / "screencapture_after_reset.mp4"
-"""A real 6-minute screen recording (486 x 1080, 28 MB) of six cities' markets; not in git."""
+RECORDING = IMGS / "screencapture_after_reset.mp4"
+"""A real 6-minute screen recording (486 x 1080, 28 MB) of six cities' markets."""
 
 
 @requires_engine("tessdata_fast")
 @requires_engine("rapidocr")
-@pytest.mark.skipif(not RECORDING.is_file(), reason=f"the real recording isn't there: {RECORDING}")
 def test_a_real_recording_against_its_ground_truth() -> None:
     from uncharted_waters_ocr.ocr import build_engine
 

@@ -396,7 +396,7 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
     - coverage, routes (including unknown weights), CSV output, filters and the `id` filter, Range requests for media.
 - **Seam 2: worker, media file in → result document out (primary).**
   - Extends the existing Pipeline seam (the Pipeline smoke tests over the tracked test images and ground truth) from single images to whole observations.
-  - Video tests use short recordings generated during the test from the tracked test images (still moments separated by scrolling transitions), so no large video files are checked in.
+  - Video tests use short recordings generated during the test from the tracked test images (still moments separated by scrolling transitions), so no large video files are checked in. One exception: a real 6-minute recording (28 MB) with hand-labelled ground truth is part of the test data.
   - Covers frame selection, merging per (city, good), the city-from-own-frame rule, the engine fallback triggers and the partial-patch exemption, and the reject/warn table.
   - Tests are skipped with a reason when an engine or its model files aren't installed, as today.
 - **Seam 2b: text to fields (existing, pure).** The existing parsing and validation tests stay. They're extended for the `rounded_pct` check, null table entries and loading from the rules file.

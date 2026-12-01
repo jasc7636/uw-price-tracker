@@ -240,3 +240,5 @@ out/
 # Screen recordings: generated for tests and smoke tests, never checked in
 *.mp4
 *.mov
+# ...except the real recording among the worker's test data
+!worker/tests/imgs/*.mp4

@@ -16,7 +16,7 @@
   - rejected readings aren't merged, but exact repeats are dropped.
 - **City:** taken only from the frame itself, never from neighbouring frames.
 - **Leases:** the worker extends its job lease while processing long videos.
-- **Tests:** short videos generated during the test from the tracked screenshots (still moments joined by scrolling transitions). No large video files are checked in.
+- **Tests:** short videos generated during the test from the tracked screenshots (still moments joined by scrolling transitions). No large video files are checked in (since then: one real 28 MB recording is part of the test data).
 
 See the spec (stories 29–30, 33; Implementation Decisions → Worker processing (video decoding, frame selection, merging, city)).
 

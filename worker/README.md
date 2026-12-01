@@ -95,7 +95,7 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
 
 `tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
 
-A real recording is checked too: `worker/examples/screencapture_after_reset.mp4` (28 MB, not in git; six cities' markets, cut after a price reset), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right (43 s on the development machine); `tessdata_fast` alone finds 68 and no stock. The test is skipped when the file isn't there.
+A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 MB; six cities' markets, cut after a price reset, without audio), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right (43 s on the development machine); `tessdata_fast` alone finds 68 and no stock. It is the one large video in the repository, and it is in the Docker image's tests too.
 
 ## Job loop
 
