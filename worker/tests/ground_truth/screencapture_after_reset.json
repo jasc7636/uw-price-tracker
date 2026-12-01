@@ -1,0 +1,588 @@
+{
+ "file": "screencapture_after_reset.mp4",
+ "kind": "video",
+ "note": "One reading per (city, good): the latest price, percentage and stock shown; stock null when the good was only seen on the Sell tab, whose icon number is the cargo.",
+ "readings": [
+  {
+   "city": "Basrah",
+   "item": "Carpets",
+   "price": 354,
+   "price_pct": 89,
+   "stock": 582
+  },
+  {
+   "city": "Basrah",
+   "item": "Alcohol",
+   "price": 780,
+   "price_pct": 92,
+   "stock": 7115
+  },
+  {
+   "city": "Basrah",
+   "item": "Agate",
+   "price": 919,
+   "price_pct": 92,
+   "stock": 6532
+  },
+  {
+   "city": "Basrah",
+   "item": "Medicine",
+   "price": 139,
+   "price_pct": 93,
+   "stock": 24869
+  },
+  {
+   "city": "Basrah",
+   "item": "Tobacco",
+   "price": 465,
+   "price_pct": 93,
+   "stock": 10731
+  },
+  {
+   "city": "Basrah",
+   "item": "Firearms",
+   "price": 1032,
+   "price_pct": 94,
+   "stock": 6135
+  },
+  {
+   "city": "Basrah",
+   "item": "Bananas",
+   "price": 48,
+   "price_pct": 96,
+   "stock": 51326
+  },
+  {
+   "city": "Basrah",
+   "item": "Paper",
+   "price": 125,
+   "price_pct": 96,
+   "stock": 26899
+  },
+  {
+   "city": "Basrah",
+   "item": "Pearls",
+   "price": 722,
+   "price_pct": 96,
+   "stock": 7465
+  },
+  {
+   "city": "Basrah",
+   "item": "Gold",
+   "price": 868,
+   "price_pct": 96,
+   "stock": 6999
+  },
+  {
+   "city": "Basrah",
+   "item": "Peanuts",
+   "price": 108,
+   "price_pct": 98,
+   "stock": 29675
+  },
+  {
+   "city": "Basrah",
+   "item": "Dye",
+   "price": 300,
+   "price_pct": 100,
+   "stock": 14767
+  },
+  {
+   "city": "Basrah",
+   "item": "Tea Leaves",
+   "price": 482,
+   "price_pct": 107,
+   "stock": 11385
+  },
+  {
+   "city": "Basrah",
+   "item": "Meat",
+   "price": 97,
+   "price_pct": 108,
+   "stock": 33688
+  },
+  {
+   "city": "Basrah",
+   "item": "Porcelain",
+   "price": 874,
+   "price_pct": 109,
+   "stock": 7278
+  },
+  {
+   "city": "Basrah",
+   "item": "Diamonds",
+   "price": 1155,
+   "price_pct": 96,
+   "stock": null
+  },
+  {
+   "city": "Basrah",
+   "item": "Fish",
+   "price": 64,
+   "price_pct": 91,
+   "stock": null
+  },
+  {
+   "city": "Calicut",
+   "item": "Diamonds",
+   "price": 1078,
+   "price_pct": 90,
+   "stock": 1457
+  },
+  {
+   "city": "Calicut",
+   "item": "Tobacco",
+   "price": 457,
+   "price_pct": 91,
+   "stock": 10731
+  },
+  {
+   "city": "Calicut",
+   "item": "Fish",
+   "price": 64,
+   "price_pct": 91,
+   "stock": 39987
+  },
+  {
+   "city": "Calicut",
+   "item": "Peanuts",
+   "price": 102,
+   "price_pct": 93,
+   "stock": 29675
+  },
+  {
+   "city": "Calicut",
+   "item": "Tin",
+   "price": 337,
+   "price_pct": 96,
+   "stock": 13321
+  },
+  {
+   "city": "Calicut",
+   "item": "Agate",
+   "price": 985,
+   "price_pct": 99,
+   "stock": 6532
+  },
+  {
+   "city": "Calicut",
+   "item": "Alcohol",
+   "price": 839,
+   "price_pct": 99,
+   "stock": 7115
+  },
+  {
+   "city": "Calicut",
+   "item": "Firearms",
+   "price": 1094,
+   "price_pct": 99,
+   "stock": 6135
+  },
+  {
+   "city": "Calicut",
+   "item": "Leather",
+   "price": 200,
+   "price_pct": 100,
+   "stock": 19830
+  },
+  {
+   "city": "Calicut",
+   "item": "Bananas",
+   "price": 51,
+   "price_pct": 102,
+   "stock": 51326
+  },
+  {
+   "city": "Calicut",
+   "item": "Meat",
+   "price": 94,
+   "price_pct": 104,
+   "stock": 33688
+  },
+  {
+   "city": "Calicut",
+   "item": "Dye",
+   "price": 317,
+   "price_pct": 106,
+   "stock": 14767
+  },
+  {
+   "city": "Calicut",
+   "item": "Carpets",
+   "price": 432,
+   "price_pct": 108,
+   "stock": null
+  },
+  {
+   "city": "Kolkata",
+   "item": "Agate",
+   "price": 851,
+   "price_pct": 85,
+   "stock": 3032
+  },
+  {
+   "city": "Kolkata",
+   "item": "Firearms",
+   "price": 1013,
+   "price_pct": 92,
+   "stock": 6135
+  },
+  {
+   "city": "Kolkata",
+   "item": "Porcelain",
+   "price": 746,
+   "price_pct": 93,
+   "stock": 7278
+  },
+  {
+   "city": "Kolkata",
+   "item": "Diamonds",
+   "price": 1121,
+   "price_pct": 93,
+   "stock": 5832
+  },
+  {
+   "city": "Kolkata",
+   "item": "Fish",
+   "price": 66,
+   "price_pct": 94,
+   "stock": 39987
+  },
+  {
+   "city": "Kolkata",
+   "item": "Peanuts",
+   "price": 106,
+   "price_pct": 96,
+   "stock": 29675
+  },
+  {
+   "city": "Kolkata",
+   "item": "Pearls",
+   "price": 726,
+   "price_pct": 97,
+   "stock": 7465
+  },
+  {
+   "city": "Kolkata",
+   "item": "Tin",
+   "price": 342,
+   "price_pct": 98,
+   "stock": 13321
+  },
+  {
+   "city": "Kolkata",
+   "item": "Carpets",
+   "price": 400,
+   "price_pct": 100,
+   "stock": 12248
+  },
+  {
+   "city": "Kolkata",
+   "item": "Tea Leaves",
+   "price": 457,
+   "price_pct": 102,
+   "stock": 11385
+  },
+  {
+   "city": "Kolkata",
+   "item": "Leather",
+   "price": 210,
+   "price_pct": 105,
+   "stock": 19830
+  },
+  {
+   "city": "Kolkata",
+   "item": "Paper",
+   "price": 137,
+   "price_pct": 105,
+   "stock": 26899
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Medicine",
+   "price": 143,
+   "price_pct": 95,
+   "stock": 15879
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Leather",
+   "price": 192,
+   "price_pct": 96,
+   "stock": 19830
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Bananas",
+   "price": 49,
+   "price_pct": 98,
+   "stock": 51326
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Dye",
+   "price": 298,
+   "price_pct": 99,
+   "stock": 14767
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Pearls",
+   "price": 772,
+   "price_pct": 103,
+   "stock": 5886
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Porcelain",
+   "price": 838,
+   "price_pct": 105,
+   "stock": 7278
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Tobacco",
+   "price": 529,
+   "price_pct": 106,
+   "stock": 10731
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Cloth",
+   "price": 266,
+   "price_pct": 106,
+   "stock": 16797
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Gold",
+   "price": 959,
+   "price_pct": 107,
+   "stock": 6999
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Alcohol",
+   "price": 912,
+   "price_pct": 107,
+   "stock": 7115
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Tin",
+   "price": 378,
+   "price_pct": 108,
+   "stock": 13321
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Agate",
+   "price": 1084,
+   "price_pct": 108,
+   "stock": 6532
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Carpets",
+   "price": 434,
+   "price_pct": 109,
+   "stock": 12248
+  },
+  {
+   "city": "Santo Domingo",
+   "item": "Tea Leaves",
+   "price": 489,
+   "price_pct": 109,
+   "stock": 11385
+  },
+  {
+   "city": "Athens",
+   "item": "Paper",
+   "price": 115,
+   "price_pct": 88,
+   "stock": 11515
+  },
+  {
+   "city": "Athens",
+   "item": "Gold",
+   "price": 820,
+   "price_pct": 91,
+   "stock": 4329
+  },
+  {
+   "city": "Athens",
+   "item": "Peanuts",
+   "price": 102,
+   "price_pct": 93,
+   "stock": 29675
+  },
+  {
+   "city": "Athens",
+   "item": "Tea Leaves",
+   "price": 424,
+   "price_pct": 94,
+   "stock": 11385
+  },
+  {
+   "city": "Athens",
+   "item": "Meat",
+   "price": 85,
+   "price_pct": 94,
+   "stock": 33688
+  },
+  {
+   "city": "Athens",
+   "item": "Leather",
+   "price": 191,
+   "price_pct": 96,
+   "stock": 19830
+  },
+  {
+   "city": "Athens",
+   "item": "Fish",
+   "price": 68,
+   "price_pct": 97,
+   "stock": 39987
+  },
+  {
+   "city": "Athens",
+   "item": "Cloth",
+   "price": 246,
+   "price_pct": 98,
+   "stock": 16797
+  },
+  {
+   "city": "Athens",
+   "item": "Carpets",
+   "price": 395,
+   "price_pct": 99,
+   "stock": 12248
+  },
+  {
+   "city": "Athens",
+   "item": "Tobacco",
+   "price": 494,
+   "price_pct": 99,
+   "stock": 10731
+  },
+  {
+   "city": "Athens",
+   "item": "Agate",
+   "price": 1016,
+   "price_pct": 102,
+   "stock": 6532
+  },
+  {
+   "city": "Athens",
+   "item": "Pearls",
+   "price": 766,
+   "price_pct": 102,
+   "stock": 7465
+  },
+  {
+   "city": "Athens",
+   "item": "Bananas",
+   "price": 52,
+   "price_pct": 104,
+   "stock": 51326
+  },
+  {
+   "city": "Athens",
+   "item": "Dye",
+   "price": 326,
+   "price_pct": 109,
+   "stock": null
+  },
+  {
+   "city": "Istanbul",
+   "item": "Bananas",
+   "price": 46,
+   "price_pct": 92,
+   "stock": 51326
+  },
+  {
+   "city": "Istanbul",
+   "item": "Firearms",
+   "price": 1016,
+   "price_pct": 92,
+   "stock": 4689
+  },
+  {
+   "city": "Istanbul",
+   "item": "Gold",
+   "price": 841,
+   "price_pct": 93,
+   "stock": 6999
+  },
+  {
+   "city": "Istanbul",
+   "item": "Agate",
+   "price": 943,
+   "price_pct": 94,
+   "stock": 6532
+  },
+  {
+   "city": "Istanbul",
+   "item": "Tobacco",
+   "price": 472,
+   "price_pct": 94,
+   "stock": 10731
+  },
+  {
+   "city": "Istanbul",
+   "item": "Medicine",
+   "price": 142,
+   "price_pct": 95,
+   "stock": 24869
+  },
+  {
+   "city": "Istanbul",
+   "item": "Tea Leaves",
+   "price": 445,
+   "price_pct": 99,
+   "stock": 11385
+  },
+  {
+   "city": "Istanbul",
+   "item": "Fish",
+   "price": 72,
+   "price_pct": 103,
+   "stock": 39987
+  },
+  {
+   "city": "Istanbul",
+   "item": "Tin",
+   "price": 369,
+   "price_pct": 105,
+   "stock": 13321
+  },
+  {
+   "city": "Istanbul",
+   "item": "Pearls",
+   "price": 792,
+   "price_pct": 106,
+   "stock": 7465
+  },
+  {
+   "city": "Istanbul",
+   "item": "Paper",
+   "price": 140,
+   "price_pct": 108,
+   "stock": 26899
+  },
+  {
+   "city": "Istanbul",
+   "item": "Diamonds",
+   "price": 1296,
+   "price_pct": 108,
+   "stock": 5832
+  },
+  {
+   "city": "Istanbul",
+   "item": "Alcohol",
+   "price": 920,
+   "price_pct": 108,
+   "stock": 7115
+  }
+ ]
+}

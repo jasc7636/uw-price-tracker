@@ -8,6 +8,7 @@ for the screenshot it shows, so that votes and stocks can be chosen freely.
 Every document is checked against the shared result-document schema (Seam 3).
 """
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ import cv2
 import numpy as np
 import pytest
 
-from conftest import IMGS, assert_valid_result_document, requires_engine
+from conftest import GROUND_TRUTH, IMGS, assert_valid_result_document, requires_engine
 from videos import Pause, read_image, write_video
 
 from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
@@ -215,6 +216,37 @@ def test_a_card_takes_its_city_only_from_its_own_frame(
         assert reading["rejected"] and reading["reason"] == "city_unmatched", reading
     first = [r for r in doc["readings"] if _pause_of(r["location"]["frame_ms"], pauses) == 0]
     assert any(not r["rejected"] and _value(r["city"]) == "Cape Town" for r in first)
+
+
+RECORDING = Path(__file__).resolve().parents[1] / "examples" / "screencapture_after_reset.mp4"
+"""A real 6-minute screen recording (486 x 1080, 28 MB) of six cities' markets; not in git."""
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.skipif(not RECORDING.is_file(), reason=f"the real recording isn't there: {RECORDING}")
+def test_a_real_recording_against_its_ground_truth() -> None:
+    from uncharted_waters_ocr.ocr import build_engine
+
+    truth = json.loads((GROUND_TRUTH / f"{RECORDING.stem}.json").read_text(encoding="utf-8"))
+    expected = {(r["city"], r["item"]): r for r in truth["readings"]}
+    pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
+
+    doc = ObservationProcessor(pipeline).process(RECORDING).model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    found = {(_value(r["city"]), _value(r["item"])): r for r in doc["readings"] if not r["rejected"]}
+    assert set(found) <= set(expected), f"readings of goods the recording doesn't show: {set(found) - set(expected)}"
+    wrong_prices = [
+        (key, (_value(r["price"]), _value(r["price_pct"])), (expected[key]["price"], expected[key]["price_pct"]))
+        for key, r in found.items()
+        if (_value(r["price"]), _value(r["price_pct"])) != (expected[key]["price"], expected[key]["price_pct"])
+    ]
+    assert wrong_prices == []
+    right_stocks = [k for k, r in found.items() if expected[k]["stock"] is not None and _value(r["stock"]) == expected[k]["stock"]]
+    # Measured: raise these as the method improves (83 goods, 79 of them with a stock).
+    assert len(found) >= 57, f"{len(found)} of {len(expected)} goods found; missed {sorted(set(expected) - set(found))}"
+    assert len(right_stocks) >= 32, f"{len(right_stocks)} stocks right"
 
 
 # --- read with a scripted pipeline ----------------------------------------------------
