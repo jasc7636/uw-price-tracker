@@ -39,6 +39,10 @@ type Config struct {
 	// WorkerCount is the number of OCR worker processes (WORKER_COUNT,
 	// default 1). It feeds the Retry-After estimate of a full queue.
 	WorkerCount int
+	// AllianceCreateMaxPerHour is how many alliances one client (IP address,
+	// IPv6 /64 network) may create within an hour
+	// (ALLIANCE_CREATE_MAX_PER_HOUR, default 10).
+	AllianceCreateMaxPerHour int
 	// QueueMaxPerAlliance is how many files of one alliance may wait for or
 	// be in processing (QUEUE_MAX_PER_ALLIANCE, default 30).
 	QueueMaxPerAlliance int
@@ -112,6 +116,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 
 	var err error
 	if cfg.WorkerCount, err = intVar(getenv, "WORKER_COUNT", 1, 1, 1000); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.AllianceCreateMaxPerHour, err = intVar(getenv, "ALLIANCE_CREATE_MAX_PER_HOUR", 10, 1, 1_000_000); err != nil {
 		errs = append(errs, err)
 	}
 	if cfg.QueueMaxPerAlliance, err = intVar(getenv, "QUEUE_MAX_PER_ALLIANCE", 30, 1, 1_000_000); err != nil {

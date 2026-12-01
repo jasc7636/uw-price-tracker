@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -19,7 +20,6 @@ import (
 
 // Server implements the generated strict server interface.
 type Server struct {
-	unimplemented
 	store        *access.Store
 	observations *observations.Store
 	media        *media.Store
@@ -30,6 +30,7 @@ type Server struct {
 	cities       []string        // of the game, in the rules file's order
 	items        []string        // goods of the game, by name
 	weights      map[string]*int // per good, nil while unknown
+	creations    *creationLimiter
 	now          func() time.Time
 	logger       *slog.Logger
 }
@@ -53,6 +54,19 @@ func (s *Server) CreateAlliance(ctx context.Context, req api.CreateAllianceReque
 				newProblem(http.StatusUnprocessableEntity, problemValidation, "The alliance name is invalid.",
 					fieldError{Pointer: "/name", Detail: fmt.Sprintf("must be 1 to %d characters and not blank", maxAllianceName)})),
 		}, nil
+	}
+
+	if r, ok := requestFrom(ctx); ok {
+		if allowed, wait := s.creations.allow(clientOf(r)); !allowed {
+			retry := int(math.Ceil(wait.Seconds()))
+			return api.CreateAlliance429ApplicationProblemPlusJSONResponse{
+				TooManyRequestsApplicationProblemPlusJSONResponse: api.TooManyRequestsApplicationProblemPlusJSONResponse{
+					Body: newProblem(http.StatusTooManyRequests, problemTooManyRequests,
+						fmt.Sprintf("At most %d alliances can be created per hour from one address.", s.creations.max)),
+					Headers: api.TooManyRequestsResponseHeaders{RetryAfter: &retry},
+				},
+			}, nil
+		}
 	}
 
 	a, err := s.store.CreateAlliance(ctx, name)
@@ -89,6 +103,39 @@ func (s *Server) GetAlliance(ctx context.Context, _ api.GetAllianceRequestObject
 		MemberUrl: s.link(a.MemberToken),
 		Stats:     stats,
 	}, nil
+}
+
+func (s *Server) RotateAllianceLinks(ctx context.Context, _ api.RotateAllianceLinksRequestObject) (api.RotateAllianceLinksResponseObject, error) {
+	p, ok := principalFrom(ctx)
+	if !ok {
+		return nil, errors.New("RotateAllianceLinks without a principal")
+	}
+	l, err := s.store.RotateLinks(ctx, p.AllianceID)
+	if err != nil {
+		return nil, err
+	}
+	return api.RotateAllianceLinks200JSONResponse{
+		MemberUrl: s.link(l.MemberToken),
+		AdminUrl:  s.link(l.AdminToken),
+	}, nil
+}
+
+// DeleteAlliance deletes the alliance's rows, then its media folder, so that
+// the folder never misses a file of a stored observation. A folder that
+// can't be removed is left to the cleanup.
+func (s *Server) DeleteAlliance(ctx context.Context, _ api.DeleteAllianceRequestObject) (api.DeleteAllianceResponseObject, error) {
+	p, ok := principalFrom(ctx)
+	if !ok {
+		return nil, errors.New("DeleteAlliance without a principal")
+	}
+	if err := s.store.DeleteAlliance(ctx, p.AllianceID); err != nil {
+		return nil, err
+	}
+	if err := s.media.DeleteAlliance(p.AllianceID); err != nil {
+		s.logger.WarnContext(ctx, "removing the media folder of a deleted alliance failed; the cleanup removes its files later",
+			"alliance", p.AllianceID, "error", err)
+	}
+	return api.DeleteAlliance204Response{}, nil
 }
 
 // allianceStats are the alliance's prices and observations of the current

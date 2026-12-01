@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. Every other operation answers `501` as a problem.
+Built: alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
 
 ## Layout
 
@@ -38,6 +38,9 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 - The roles each operation allows are read from the contract: `security: []` means no token, otherwise `x-roles`.
 - Admin and edit tokens are stored as SHA-256 hashes only. Member tokens are stored as a SHA-256 hash (for lookup) and encrypted with AES-256-GCM under `MEMBER_TOKEN_KEY`, so the member link can be shown again.
 - An edit token (`uwe_…`) covers the observations its upload created and allows only `PATCH` and `DELETE` on them (`403` on other observations). It never expires and doesn't change when the links are rotated. Once all its observations are deleted it is unknown: `401`.
+- `POST /alliances/links:rotate` (admin) replaces the member and admin tokens and answers the new links. The old ones get `401` from then on, including the admin token that made the call. Edit tokens, observations and prices stay.
+- `DELETE /alliances` (admin) deletes the alliance's row, which takes its observations, readings, jobs, edit tokens and queue turn with it, commits, then removes its media folder `<MEDIA_DIR>/<alliance id>` (a folder that can't be removed is left to the cleanup). Its tokens get `401` from then on.
+- `POST /alliances` is rate-limited per client: at most `ALLIANCE_CREATE_MAX_PER_HOUR` created alliances within any hour, then `429` (problem type `too-many-requests`) with `Retry-After` in seconds until the oldest of them is an hour old. Only created alliances count, not refused requests. A client is an IP address; IPv6 addresses count by their /64 network. A request from a private or loopback address came through Caddy, and its client is the last address in `X-Forwarded-For` (the one Caddy set); a request from a public address came directly, and the header is ignored. The counts are kept in memory, so a restart resets them.
 - The `token` query parameter is never logged: the access log drops it, and requests are passed on without it. Headers aren't logged.
 
 ## Uploads
@@ -158,6 +161,7 @@ Environment variables:
 | `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
 | `MEDIA_DIR`        | required | Folder for uploaded files. |
 | `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue. |
+| `ALLIANCE_CREATE_MAX_PER_HOUR` | `10` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
 | `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |
 | `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |

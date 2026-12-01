@@ -101,15 +101,6 @@ func TestAValidTokenWithoutTheRoleIsForbidden(t *testing.T) {
 	}
 }
 
-func TestOperationsNotBuiltYetAnswerNotImplemented(t *testing.T) {
-	h := newHarness(t)
-	a := h.createAlliance("Northern Traders")
-
-	r := h.do(request{method: "DELETE", path: "/alliances", bearer: a.adminToken()})
-
-	wantProblem(t, r, http.StatusNotImplemented)
-}
-
 func TestUnknownRoutesAreProblems(t *testing.T) {
 	h := newHarness(t)
 

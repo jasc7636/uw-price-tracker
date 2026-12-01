@@ -102,6 +102,9 @@ type request struct {
 	bearer string // Authorization: Bearer <bearer> when set
 	header http.Header
 	reader io.Reader // the body as is, instead of body
+	// remoteAddr is the client's address (host:port); empty leaves
+	// httptest's 192.0.2.1:1234.
+	remoteAddr string
 	// contentLength is the body's declared length; 0 leaves it to
 	// httptest (-1, unknown, for a reader of another type than
 	// bytes.Reader, bytes.Buffer or strings.Reader).
@@ -143,6 +146,9 @@ func (h *harness) do(r request) response {
 	}
 	if r.bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+r.bearer)
+	}
+	if r.remoteAddr != "" {
+		req.RemoteAddr = r.remoteAddr
 	}
 	rec := httptest.NewRecorder()
 	h.handler.ServeHTTP(rec, req)

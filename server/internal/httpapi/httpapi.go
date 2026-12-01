@@ -31,14 +31,19 @@ type Options struct {
 	Queue        QueueLimits
 	Schedule     prices.Schedule
 	Rules        *rules.Rules
-	Now          func() time.Time
-	Logger       *slog.Logger
+	// CreationsPerHour is how many alliances one client may create per hour.
+	CreationsPerHour int
+	Now              func() time.Time
+	Logger           *slog.Logger
 }
 
 // NewHandler returns the API handler.
 func NewHandler(opts Options) (http.Handler, error) {
 	if opts.Rules == nil {
 		return nil, errors.New("httpapi: no rules")
+	}
+	if opts.CreationsPerHour < 1 {
+		return nil, errors.New("httpapi: alliance creations per hour must be at least 1")
 	}
 	srv := &Server{
 		store:        opts.Store,
@@ -51,6 +56,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		cities:       opts.Rules.Cities,
 		items:        opts.Rules.ItemNames(),
 		weights:      opts.Rules.Weights(),
+		creations:    newCreationLimiter(opts.CreationsPerHour, time.Hour, opts.Now),
 		now:          opts.Now,
 		logger:       opts.Logger,
 	}
@@ -58,11 +64,6 @@ func NewHandler(opts Options) (http.Handler, error) {
 	strict := api.NewStrictHandlerWithOptions(srv, []api.StrictMiddlewareFunc{withRequest}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: writeBadRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			if errors.Is(err, errNotImplemented) {
-				writeProblem(w, newProblem(http.StatusNotImplemented, problemNotImplemented,
-					"This operation is not available yet."))
-				return
-			}
 			opts.Logger.ErrorContext(r.Context(), "request failed",
 				"method", r.Method, "path", r.URL.Path, "error", err)
 			writeProblem(w, newProblem(http.StatusInternalServerError, problemInternal, ""))

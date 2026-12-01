@@ -165,6 +165,18 @@ func (s *Store) Delete(path string) error {
 	return err
 }
 
+// DeleteAlliance removes the alliance's folder with all its files. A
+// missing folder isn't an error.
+func (s *Store) DeleteAlliance(allianceID string) error {
+	if !idPattern.MatchString(allianceID) {
+		return errors.New("media: invalid alliance id")
+	}
+	if err := os.RemoveAll(filepath.Join(s.dir, allianceID)); err != nil {
+		return fmt.Errorf("removing the media folder of alliance %s: %w", allianceID, err)
+	}
+	return nil
+}
+
 // ObservationsFunc returns which of the observation ids exist.
 type ObservationsFunc func(ctx context.Context, ids []string) (map[string]bool, error)
 

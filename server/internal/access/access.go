@@ -121,6 +121,48 @@ func (s *Store) CreateAlliance(ctx context.Context, name string) (CreatedAllianc
 	return a, nil
 }
 
+// Links are an alliance's member and admin tokens.
+type Links struct {
+	MemberToken string
+	AdminToken  string
+}
+
+// RotateLinks replaces the member and admin tokens of the alliance with
+// fresh ones; the old ones are unknown from then on. Edit tokens stay.
+func (s *Store) RotateLinks(ctx context.Context, allianceID string) (Links, error) {
+	l := Links{MemberToken: newToken(memberPrefix), AdminToken: newToken(adminPrefix)}
+	memberHash := hash(l.MemberToken)
+	adminHash := hash(l.AdminToken)
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE alliances SET member_token_hash = $2, member_token_enc = $3, admin_token_hash = $4
+		WHERE id = $1`,
+		allianceID, memberHash[:], s.encrypt(allianceID, l.MemberToken), adminHash[:])
+	if err != nil {
+		return Links{}, fmt.Errorf("rotating the links of alliance %s: %w", allianceID, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return Links{}, fmt.Errorf("rotating the links of alliance %s: %w", allianceID, ErrUnknownAlliance)
+	}
+	return l, nil
+}
+
+// ErrUnknownAlliance means the alliance doesn't exist (any more).
+var ErrUnknownAlliance = errors.New("unknown alliance")
+
+// DeleteAlliance deletes the alliance with everything stored about it: its
+// observations with their readings and jobs, its edit tokens and its turn in
+// the queue. Its media files are the caller's to remove, after this returns.
+func (s *Store) DeleteAlliance(ctx context.Context, allianceID string) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM alliances WHERE id = $1", allianceID)
+	if err != nil {
+		return fmt.Errorf("deleting alliance %s: %w", allianceID, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("deleting alliance %s: %w", allianceID, ErrUnknownAlliance)
+	}
+	return nil
+}
+
 // Resolve returns the alliance and role of token, or ErrUnknownToken.
 func (s *Store) Resolve(ctx context.Context, token string) (Principal, error) {
 	var column string

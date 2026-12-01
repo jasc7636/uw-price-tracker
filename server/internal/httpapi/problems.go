@@ -22,7 +22,7 @@ const (
 	problemQueueFull           = "/problems/queue-full"
 	problemRangeNotSatisfiable = "/problems/range-not-satisfiable"
 	problemPreconditionFailed  = "/problems/precondition-failed"
-	problemNotImplemented      = "/problems/not-implemented"
+	problemTooManyRequests     = "/problems/too-many-requests"
 	problemInternal            = "/problems/internal"
 )
 
