@@ -14,6 +14,8 @@ import (
 	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/db"
 	"uncharted-waters/server/internal/httpapi"
+	"uncharted-waters/server/internal/media"
+	"uncharted-waters/server/internal/observations"
 )
 
 // App is a started server: migrated database, ready handler.
@@ -28,22 +30,51 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	if err := db.Migrate(ctx, pool); err != nil {
+	if err := db.Migrate(ctx, pool, cfg.WorkerDBPassword); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("migrating the database: %w", err)
 	}
 
-	store, err := access.NewStore(pool, cfg.MemberTokenKey, time.Now)
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	store, err := access.NewStore(pool, cfg.MemberTokenKey, now)
 	if err != nil {
 		pool.Close()
 		return nil, err
 	}
-	handler, err := httpapi.NewHandler(httpapi.Options{Store: store, Domain: cfg.Domain, Logger: logger})
+	mediaStore, err := media.New(cfg.MediaDir)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	handler, err := httpapi.NewHandler(httpapi.Options{
+		Store:        store,
+		Observations: observations.NewStore(pool),
+		Media:        mediaStore,
+		Domain:       cfg.Domain,
+		MaxFileBytes: cfg.UploadMaxFileBytes,
+		Schedule:     cfg.PriceResets,
+		Now:          now,
+		Logger:       logger,
+	})
 	if err != nil {
 		pool.Close()
 		return nil, err
 	}
 	return &App{pool: pool, handler: handler}, nil
+}
+
+// Migrate only migrates the database at databaseURL and sets up the worker
+// role with workerPassword.
+func Migrate(ctx context.Context, databaseURL, workerPassword string) error {
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer pool.Close()
+	return db.Migrate(ctx, pool, workerPassword)
 }
 
 // Handler serves the whole site.

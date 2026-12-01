@@ -3,15 +3,18 @@
 #
 #   docker build -f server/Dockerfile -t uw-server .   # from the repository root
 #
-# The build context is the repository root so that later the image can copy
-# the shared rules file (rules/); server/Dockerfile.dockerignore limits what is
-# sent.
+# The build context is the repository root so that the image can copy the
+# shared result-document schema (api/), and later the shared rules file
+# (rules/); server/Dockerfile.dockerignore limits what is sent.
 FROM golang:1.27.2-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d AS build
 
 WORKDIR /src
 COPY server/go.mod server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY server/ ./
+# The shared result-document schema, which complete_job validates against,
+# over the server's copy.
+COPY api/result-document.schema.json internal/db/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 

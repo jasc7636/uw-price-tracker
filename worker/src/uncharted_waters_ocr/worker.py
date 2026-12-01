@@ -1,0 +1,206 @@
+"""The job loop: takes jobs from the Postgres queue and turns each into a result document.
+
+The server owns the database. The worker connects as a role that may only execute three
+functions:
+
+- ``claim_job(worker_id, lease)`` takes the next waiting job (or one whose lease ran out);
+- ``complete_job(job_id, attempt, result)`` stores the result document, which the database
+  validates against the shared schema, and marks the observation done;
+- ``fail_job(job_id, attempt, error)`` marks the observation failed.
+
+No transaction stays open while a file is processed: each call commits on its own. The
+server notifies the ``uw_jobs`` channel when it commits new jobs; the loop also polls every
+10-30 s, because notifications aren't durable.
+
+Run it with ``python -m uncharted_waters_ocr.worker``. Configuration comes from the
+environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
+``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
+(default ``tessdata_fast``) and ``RULES_FILE``.
+"""
+
+import logging
+import os
+import random
+import signal
+import socket
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from uncharted_waters_ocr.observation import ProcessingError
+from uncharted_waters_ocr.result_document import ResultDocument
+
+log = logging.getLogger("uncharted_waters_ocr.worker")
+
+JOBS_CHANNEL = "uw_jobs"
+"""The channel the server notifies when it commits new jobs."""
+
+DEFAULT_LEASE = timedelta(minutes=10)
+"""How long a claimed job stays with this worker before another one may take it over."""
+
+POLL_SECONDS = (10.0, 30.0)
+"""The loop polls at a random interval in this range when no notification arrives."""
+
+
+class Processor(Protocol):
+    """Turns one media file into its result document; raises when the file can't be processed."""
+
+    def process(self, path: Path) -> ResultDocument: ...
+
+
+@dataclass(frozen=True)
+class Job:
+    """A claimed job, as ``claim_job`` returns it."""
+
+    job_id: int
+    attempt: int
+    observation_id: str
+    kind: str
+    content_type: str
+    media_path: str
+
+
+class JobLoop:
+    """Claims jobs on ``conn`` (an autocommit connection as the worker role) and processes them."""
+
+    def __init__(
+        self,
+        conn: psycopg.Connection[Any],
+        processor: Processor,
+        media_dir: Path,
+        worker_id: str,
+        lease: timedelta = DEFAULT_LEASE,
+    ) -> None:
+        if not conn.autocommit:
+            raise ValueError("the job loop needs an autocommit connection")
+        self._conn = conn
+        self._processor = processor
+        self._media_dir = media_dir.resolve()
+        self._worker_id = worker_id
+        self._lease = lease
+
+    def run_once(self) -> bool:
+        """Claim and finish one job. Returns False when no job was waiting."""
+        job = self._claim()
+        if job is None:
+            return False
+        log.info("job %d attempt %d: observation %s", job.job_id, job.attempt, job.observation_id)
+        # The error is shown to members, so it says what went wrong without the worker's
+        # paths or internals; the log has the details.
+        try:
+            path = self._media_file(job)
+            if not path.is_file():
+                log.warning("job %d: media file %s is missing", job.job_id, path)
+                self._fail(job, "The uploaded file is missing on the server.")
+                return True
+            document = self._processor.process(path)
+        except ProcessingError as exc:
+            log.warning("job %d: %s", job.job_id, exc)
+            self._fail(job, "The file can't be read as an image.")
+            return True
+        except Exception:  # any failure of one file ends its job, never the loop
+            log.exception("job %d: processing failed", job.job_id)
+            self._fail(job, "Processing failed because of an internal error.")
+            return True
+        try:
+            done = self._complete(job, document)
+        except psycopg.OperationalError:
+            raise  # the connection is gone: reconnect, the job's lease runs out
+        except psycopg.DatabaseError as exc:
+            # The database refused the result document: it doesn't match the schema
+            # (SQLSTATE 22023) or can't be stored.
+            log.error("job %d: result document refused: %s", job.job_id, exc)
+            self._fail(job, "Processing failed because of an internal error.")
+            return True
+        if not done:
+            log.warning("job %d attempt %d was taken over; result dropped", job.job_id, job.attempt)
+        return True
+
+    def run_forever(self, stop: threading.Event) -> None:
+        """Process jobs until ``stop`` is set, waiting for notifications or polling in between."""
+        self._conn.execute(f"LISTEN {JOBS_CHANNEL}")
+        while not stop.is_set():
+            while not stop.is_set() and self.run_once():
+                pass
+            self._wait(random.uniform(*POLL_SECONDS), stop)
+
+    def _wait(self, seconds: float, stop: threading.Event) -> None:
+        """Wait up to ``seconds`` for a notification, checking ``stop`` every second."""
+        deadline = time.monotonic() + seconds
+        while not stop.is_set() and (left := deadline - time.monotonic()) > 0:
+            for _ in self._conn.notifies(timeout=min(1.0, left), stop_after=1):
+                return
+
+    def _media_file(self, job: Job) -> Path:
+        path = (self._media_dir / job.media_path).resolve()
+        if not path.is_relative_to(self._media_dir):
+            raise ValueError(f"media path {job.media_path!r} leaves the media folder")
+        return path
+
+    def _claim(self) -> Job | None:
+        row = self._conn.execute(
+            "SELECT job_id, attempt, observation_id, kind, content_type, media_path FROM claim_job(%s, %s)",
+            (self._worker_id, self._lease),
+        ).fetchone()
+        return None if row is None else Job(*row)
+
+    def _complete(self, job: Job, document: ResultDocument) -> bool:
+        row = self._conn.execute(
+            "SELECT complete_job(%s, %s, %s)",
+            (job.job_id, job.attempt, Jsonb(document.model_dump(mode="json"))),
+        ).fetchone()
+        return bool(row and row[0])
+
+    def _fail(self, job: Job, error: str) -> None:
+        row = self._conn.execute("SELECT fail_job(%s, %s, %s)", (job.job_id, job.attempt, error)).fetchone()
+        if not (row and row[0]):
+            log.warning("job %d attempt %d was taken over; failure dropped", job.job_id, job.attempt)
+
+
+def main() -> int:
+    """Run the worker until SIGTERM or SIGINT. Returns 2 on setup errors."""
+    from uncharted_waters_ocr.ocr import EngineUnavailable, build_engine
+    from uncharted_waters_ocr.observation import ObservationProcessor
+    from uncharted_waters_ocr.pipeline import Pipeline
+    from uncharted_waters_ocr.rules import RulesError, load_rules
+
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    media_dir = os.environ.get("MEDIA_DIR", "")
+    if not media_dir:
+        print("error: MEDIA_DIR is required", file=sys.stderr)
+        return 2
+    try:
+        rules = load_rules()
+        engine = build_engine(os.environ.get("OCR_ENGINE", "tessdata_fast"))
+    except (RulesError, EngineUnavailable) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    processor = ObservationProcessor(Pipeline(engine, None, rules))
+    worker_id = f"{socket.gethostname()}:{os.getpid()}"
+
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+
+    log.info("worker %s ready, engine %s", worker_id, engine.name)
+    while not stop.is_set():
+        try:
+            # An empty conninfo means the libpq variables.
+            with psycopg.connect(os.environ.get("DATABASE_URL", ""), autocommit=True) as conn:
+                JobLoop(conn, processor, Path(media_dir), worker_id).run_forever(stop)
+        except psycopg.OperationalError as exc:
+            log.warning("database connection lost (%s); reconnecting in 5 s", exc)
+            stop.wait(5)
+    log.info("worker %s stopped", worker_id)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,17 +6,26 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/api"
+	"uncharted-waters/server/internal/media"
+	"uncharted-waters/server/internal/observations"
+	"uncharted-waters/server/internal/prices"
 )
 
 // Server implements the generated strict server interface.
 type Server struct {
 	unimplemented
-	store  *access.Store
-	domain string
+	store        *access.Store
+	observations *observations.Store
+	media        *media.Store
+	domain       string
+	maxFileBytes int64
+	schedule     prices.Schedule
+	now          func() time.Time
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)

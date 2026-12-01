@@ -1,0 +1,190 @@
+"""The job loop against a real Postgres with the server's schema.
+
+Needs ``TEST_DATABASE_URL`` (a Postgres server and a user allowed to create databases and
+roles, like the server's tests), Go (the server's ``migrate`` command creates the schema and
+the worker role) and the ``tessdata_fast`` engine. Skipped with a reason otherwise.
+"""
+
+import os
+import secrets
+import shutil
+import subprocess
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+import psycopg
+import pytest
+
+from conftest import IMGS, REPO_ROOT, requires_engine
+from uncharted_waters_ocr.observation import ObservationProcessor
+from uncharted_waters_ocr.result_document import ResultDocument
+from uncharted_waters_ocr.worker import JobLoop
+
+SCREENSHOT = IMGS / "Screenshot_20251103-174706.png"
+
+WORKER_PASSWORD = "test-worker-password"
+"""The worker role's password; the server's tests use the same one."""
+
+pytestmark = [
+    pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL is not set"),
+    pytest.mark.skipif(shutil.which("go") is None, reason="Go is needed to create the server's schema"),
+    pytest.mark.skipif(not (REPO_ROOT / "server" / "go.mod").is_file(), reason="needs the repository's server folder"),
+    requires_engine("tessdata_fast"),
+]
+
+
+def _with_database(url: str, name: str, user: tuple[str, str] | None = None) -> str:
+    parts = urlsplit(url)
+    netloc = parts.netloc
+    if user is not None:
+        netloc = f"{user[0]}:{user[1]}@{netloc.rsplit('@', 1)[-1]}"
+    return urlunsplit((parts.scheme, netloc, "/" + name, parts.query, parts.fragment))
+
+
+@dataclass
+class Database:
+    admin_url: str
+    """Connects as the server's (owning) user."""
+    worker_url: str
+    """Connects as the worker role, which may only call the queue functions."""
+
+
+@pytest.fixture
+def database() -> Iterator[Database]:
+    """A throwaway database migrated by the server, dropped afterwards."""
+    server_url = os.environ["TEST_DATABASE_URL"]
+    name = "uwtest_" + secrets.token_hex(8)
+    with psycopg.connect(server_url, autocommit=True) as conn:
+        conn.execute(f"CREATE DATABASE {name}")
+    try:
+        admin_url = _with_database(server_url, name)
+        subprocess.run(
+            ["go", "run", "./cmd/server", "migrate"],
+            cwd=REPO_ROOT / "server",
+            env=os.environ | {"DATABASE_URL": admin_url, "WORKER_DB_PASSWORD": WORKER_PASSWORD},
+            check=True,
+            capture_output=True,
+            timeout=600,
+        )
+        yield Database(admin_url, _with_database(server_url, name, ("uw_worker", WORKER_PASSWORD)))
+    finally:
+        with psycopg.connect(server_url, autocommit=True) as conn:
+            conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+
+
+def _queue_screenshot(admin_url: str, media_dir: Path, image: Path) -> str:
+    """Store ``image`` like an upload would and queue its job; returns the observation id."""
+    alliance_id = "01JE5NX4D7QH6B2C9F0G1J3K5M"
+    observation_id = "01JE5Q8M3XK2T4V7W9Y0Z1A2B3"
+    media_path = f"{alliance_id}/{observation_id}.png"
+    (media_dir / alliance_id).mkdir(parents=True)
+    shutil.copyfile(image, media_dir / media_path)
+    with psycopg.connect(admin_url) as conn:
+        conn.execute(
+            """INSERT INTO alliances (id, name, created_at, member_token_hash, member_token_enc, admin_token_hash)
+               VALUES (%s, 'Test', now(), %s, %s, %s)""",
+            (alliance_id, secrets.token_bytes(32), b"x", secrets.token_bytes(32)),
+        )
+        conn.execute(
+            """INSERT INTO observations (id, alliance_id, kind, content_type, file_name, file_hash,
+                                         uploaded_at, captured_at, media_path, media_size)
+               VALUES (%s, %s, 'image', 'image/png', %s, %s, now(), now(), %s, %s)""",
+            (observation_id, alliance_id, image.name, secrets.token_bytes(32), media_path, image.stat().st_size),
+        )
+        conn.execute("INSERT INTO jobs (observation_id, alliance_id) VALUES (%s, %s)", (observation_id, alliance_id))
+    return observation_id
+
+
+@pytest.fixture(scope="module")
+def processor() -> ObservationProcessor:
+    """The observation processor as the worker builds it, with the tessdata_fast engine."""
+    from uncharted_waters_ocr.ocr import build_engine
+    from uncharted_waters_ocr.pipeline import Pipeline
+
+    return ObservationProcessor(Pipeline(build_engine("tessdata_fast")))
+
+
+def _observation(admin_url: str, observation_id: str) -> tuple[str, str | None]:
+    with psycopg.connect(admin_url) as conn:
+        row = conn.execute("SELECT status, error FROM observations WHERE id = %s", (observation_id,)).fetchone()
+    assert row is not None
+    return row[0], row[1]
+
+
+def test_one_iteration_completes_a_queued_screenshot(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id = _queue_screenshot(database.admin_url, media_dir, SCREENSHOT)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        loop = JobLoop(conn, processor, media_dir, worker_id="test-worker")
+        assert loop.run_once() is True
+        assert loop.run_once() is False, "the queue should be empty after the only job"
+
+    with psycopg.connect(database.admin_url) as conn:
+        status, error, cities = conn.execute(
+            "SELECT status, error, cities FROM observations WHERE id = %s", (observation_id,)
+        ).fetchone() or (None, None, None)
+        readings = conn.execute(
+            "SELECT count(*) FILTER (WHERE NOT rejected) FROM readings WHERE observation_id = %s", (observation_id,)
+        ).fetchone()
+        jobs = conn.execute("SELECT count(*) FROM jobs").fetchone()
+    assert (status, error) == ("done", None)
+    assert cities, "the screenshot shows a city"
+    assert readings is not None and readings[0] > 0, "the screenshot has accepted readings"
+    assert jobs == (0,)
+
+
+def test_a_missing_media_file_fails_the_job_without_revealing_paths(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id = _queue_screenshot(database.admin_url, media_dir, SCREENSHOT)
+    shutil.rmtree(media_dir)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, processor, media_dir, worker_id="test-worker").run_once() is True
+
+    status, error = _observation(database.admin_url, observation_id)
+    assert status == "failed" and error, error
+    # Members read the error; the worker's folders are none of their business.
+    assert str(tmp_path) not in error and "media" not in error, error
+
+
+class _OversizedPrice:
+    """A processor whose document matches the schema but holds a price the database can't store."""
+
+    def process(self, path: Path) -> ResultDocument:
+        line = "3000000000 95%"
+        reading: dict[str, object] = {
+            "city": {"value": "Seville", "raw": "SEVILLE", "confidence": 0.9, "engine": "tessdata_fast"},
+            "item": {"value": "Pearls", "raw": "Pearls", "confidence": 0.9, "engine": "tessdata_fast"},
+            "price": {"value": 3_000_000_000, "raw": line, "confidence": 0.9, "engine": "tessdata_fast"},
+            "price_pct": {"value": 95, "raw": line, "confidence": 0.9, "engine": "tessdata_fast"},
+            "stock": None,
+            "screen": "sell",
+            "partial": False,
+            "location": {"frame_ms": None, "bbox": [0, 0, 10, 10]},
+            "warnings": [],
+            "rejected": False,
+            "reason": None,
+        }
+        return ResultDocument.model_validate(
+            {"processing_ms": 1, "screens": ["sell"], "cities": ["Seville"], "warnings": [], "readings": [reading]}
+        )
+
+
+def test_a_document_the_database_cannot_store_fails_the_job(database: Database, tmp_path: Path) -> None:
+    media_dir = tmp_path / "media"
+    observation_id = _queue_screenshot(database.admin_url, media_dir, SCREENSHOT)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        loop = JobLoop(conn, _OversizedPrice(), media_dir, worker_id="test-worker")
+        assert loop.run_once() is True
+        assert loop.run_once() is False, "the failed job should be gone"
+
+    status, error = _observation(database.admin_url, observation_id)
+    assert status == "failed" and error, error

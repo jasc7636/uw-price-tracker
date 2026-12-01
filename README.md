@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app, served by the Go server. Not started yet.                                             |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile`).                                     |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile`), and the end-to-end smoke test (`smoke_test.py`). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -26,6 +26,7 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 - One Docker Compose file runs `caddy` (TLS), `server`, `worker` and `postgres` on a single VPS.
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
+- The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the three queue functions `claim_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
 - Prices are computed when they are read, from the readings of the current price cycle.
 
 ## Running it
@@ -33,12 +34,20 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 On a host with Docker, with DNS for your domain pointing to it and ports 80 and 443 open:
 
 ```sh
-cp .env.example .env     # fill in DOMAIN, POSTGRES_PASSWORD, MEMBER_TOKEN_KEY
+cp .env.example .env     # fill in DOMAIN, POSTGRES_PASSWORD, MEMBER_TOKEN_KEY, WORKER_DB_PASSWORD
+mkdir -p media           # uploaded files; on Linux: sudo chown 65532:65532 media
 docker compose up -d --build
 curl -X POST https://<DOMAIN>/api/v1/alliances -H 'Content-Type: application/json' -d '{"name":"My Alliance"}'
 ```
 
-`compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server` and `postgres`. `.env` holds the settings and secrets and is git-ignored. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
+`compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files go to `./media` on the host, which the server mounts read-write and the workers read-only; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
+
+End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed and checks its prices):
+
+```sh
+python deploy/smoke_test.py https://<DOMAIN>
+python deploy/smoke_test.py https://localhost --insecure   # with DOMAIN=localhost
+```
 
 ## About Uncharted Waters
 

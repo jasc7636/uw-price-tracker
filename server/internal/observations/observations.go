@@ -1,0 +1,211 @@
+// Package observations stores observations, their readings and their jobs
+// in Postgres. The OCR workers fill in the readings through the database's
+// queue functions (claim_job, complete_job, fail_job); this package only
+// creates observations with their jobs and reads them back.
+package observations
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"uncharted-waters/server/internal/prices"
+)
+
+// JobsChannel is the notification channel that wakes waiting workers when
+// new jobs are committed.
+const JobsChannel = "uw_jobs"
+
+// ErrNotFound means the alliance has no such observation.
+var ErrNotFound = errors.New("observation not found")
+
+// Store keeps observations in Postgres.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// NewStore returns a store on pool.
+func NewStore(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool}
+}
+
+// New is an uploaded file whose media is already in place.
+type New struct {
+	ID          string
+	Kind        string // image or video
+	ContentType string
+	FileName    string
+	FileHash    []byte // SHA-256
+	MediaPath   string
+	MediaSize   int64
+	CapturedAt  time.Time
+}
+
+// Queue commits the new observations of one upload together with their
+// jobs, all or none, and wakes the waiting workers.
+func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for _, f := range files {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO observations (id, alliance_id, kind, content_type, file_name, file_hash,
+				                          uploaded_at, captured_at, media_path, media_size)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				f.ID, allianceID, f.Kind, f.ContentType, f.FileName, f.FileHash,
+				uploadedAt, f.CapturedAt, f.MediaPath, f.MediaSize,
+			); err != nil {
+				return fmt.Errorf("inserting observation: %w", err)
+			}
+			if _, err := tx.Exec(ctx,
+				"INSERT INTO jobs (observation_id, alliance_id) VALUES ($1, $2)", f.ID, allianceID,
+			); err != nil {
+				return fmt.Errorf("inserting job: %w", err)
+			}
+		}
+		// Delivered when the transaction commits.
+		_, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", JobsChannel)
+		return err
+	})
+}
+
+// Observation is a stored observation with its readings.
+type Observation struct {
+	ID           string
+	Kind         string
+	Status       string
+	FileName     string
+	UploadedAt   time.Time
+	CapturedAt   time.Time
+	Error        *string
+	ProcessingMs *int
+	Screens      []string
+	Cities       []string
+	Readings     []Reading
+}
+
+// Reading is a stored reading. Each extracted field is nil when nothing was
+// read for it.
+type Reading struct {
+	ID       string
+	City     *Extracted[string]
+	Item     *Extracted[string]
+	Price    *Extracted[int]
+	PricePct *Extracted[int]
+	Stock    *Extracted[int]
+	Screen   *string
+	Partial  bool
+	FrameMs  *int
+	Bbox     []int // nil: no location
+	Warnings []string
+	Rejected bool
+	Reason   *string
+	EditedBy *string
+	EditedAt *time.Time
+}
+
+// Extracted is a field's current value with what the OCR read.
+type Extracted[T any] struct {
+	Value      *T
+	Raw        *string
+	Confidence *float32
+	Engine     *string
+}
+
+// Get returns the observation id of the alliance, or ErrNotFound.
+func (s *Store) Get(ctx context.Context, allianceID, id string) (Observation, error) {
+	o := Observation{ID: id}
+	err := s.pool.QueryRow(ctx, `
+		SELECT kind, status, file_name, uploaded_at, captured_at, error, processing_ms, screens, cities
+		FROM observations WHERE id = $1 AND alliance_id = $2`, id, allianceID,
+	).Scan(&o.Kind, &o.Status, &o.FileName, &o.UploadedAt, &o.CapturedAt, &o.Error, &o.ProcessingMs,
+		&o.Screens, &o.Cities)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Observation{}, ErrNotFound
+	}
+	if err != nil {
+		return Observation{}, fmt.Errorf("loading observation %s: %w", id, err)
+	}
+	o.UploadedAt, o.CapturedAt = o.UploadedAt.UTC(), o.CapturedAt.UTC()
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, screen, partial, frame_ms, bbox, warnings, rejected, reason, edited_by, edited_at,
+		       city, city_raw, city_confidence, city_engine,
+		       item, item_raw, item_confidence, item_engine,
+		       price, price_raw, price_confidence, price_engine,
+		       price_pct, price_pct_raw, price_pct_confidence, price_pct_engine,
+		       stock, stock_raw, stock_confidence, stock_engine
+		FROM readings WHERE observation_id = $1 ORDER BY position`, id)
+	if err != nil {
+		return Observation{}, fmt.Errorf("loading readings of %s: %w", id, err)
+	}
+	o.Readings, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Reading, error) {
+		var r Reading
+		var city, item, price, pct, stock rawFields
+		var cityValue, itemValue *string
+		var priceValue, pctValue, stockValue *int
+		err := row.Scan(&r.ID, &r.Screen, &r.Partial, &r.FrameMs, &r.Bbox, &r.Warnings, &r.Rejected, &r.Reason,
+			&r.EditedBy, &r.EditedAt,
+			&cityValue, &city.raw, &city.confidence, &city.engine,
+			&itemValue, &item.raw, &item.confidence, &item.engine,
+			&priceValue, &price.raw, &price.confidence, &price.engine,
+			&pctValue, &pct.raw, &pct.confidence, &pct.engine,
+			&stockValue, &stock.raw, &stock.confidence, &stock.engine)
+		r.City = extracted(cityValue, city)
+		r.Item = extracted(itemValue, item)
+		r.Price = extracted(priceValue, price)
+		r.PricePct = extracted(pctValue, pct)
+		r.Stock = extracted(stockValue, stock)
+		if r.EditedAt != nil {
+			*r.EditedAt = r.EditedAt.UTC()
+		}
+		return r, err
+	})
+	if err != nil {
+		return Observation{}, fmt.Errorf("loading readings of %s: %w", id, err)
+	}
+	return o, nil
+}
+
+type rawFields struct {
+	raw        *string
+	confidence *float32
+	engine     *string
+}
+
+// extracted is nil when nothing was read and nothing set for the field.
+func extracted[T any](value *T, f rawFields) *Extracted[T] {
+	if value == nil && f.raw == nil && f.confidence == nil && f.engine == nil {
+		return nil
+	}
+	return &Extracted[T]{Value: value, Raw: f.raw, Confidence: f.confidence, Engine: f.engine}
+}
+
+// CycleReadings returns the alliance's readings that vote for prices: not
+// rejected, with a city, good, price and percentage, from observations
+// captured in [start, end).
+func (s *Store) CycleReadings(ctx context.Context, allianceID string, start, end time.Time) ([]prices.Reading, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT r.observation_id, r.id, r.city, r.item, r.price, r.price_pct,
+		       least(coalesce(r.price_confidence, 0), coalesce(r.price_pct_confidence, 0)),
+		       o.captured_at, r.stock
+		FROM readings r JOIN observations o ON o.id = r.observation_id
+		WHERE o.alliance_id = $1 AND o.captured_at >= $2 AND o.captured_at < $3
+		  AND NOT r.rejected
+		  AND r.city IS NOT NULL AND r.item IS NOT NULL AND r.price IS NOT NULL AND r.price_pct IS NOT NULL`,
+		allianceID, start, end)
+	if err != nil {
+		return nil, fmt.Errorf("loading cycle readings: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (prices.Reading, error) {
+		var r prices.Reading
+		var conf float32
+		err := row.Scan(&r.Ref.ObservationID, &r.Ref.ReadingID, &r.City, &r.Item, &r.Price, &r.PricePct,
+			&conf, &r.CapturedAt, &r.Stock)
+		r.Confidence = float64(conf)
+		r.CapturedAt = r.CapturedAt.UTC()
+		return r, err
+	})
+}

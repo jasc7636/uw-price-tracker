@@ -35,10 +35,6 @@ func (unimplemented) DeleteObservation(context.Context, api.DeleteObservationReq
 	return nil, errNotImplemented
 }
 
-func (unimplemented) GetObservation(context.Context, api.GetObservationRequestObject) (api.GetObservationResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) UpdateObservation(context.Context, api.UpdateObservationRequestObject) (api.UpdateObservationResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -47,14 +43,6 @@ func (unimplemented) GetObservationMedia(context.Context, api.GetObservationMedi
 	return nil, errNotImplemented
 }
 
-func (unimplemented) ListPrices(context.Context, api.ListPricesRequestObject) (api.ListPricesResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) ListRoutes(context.Context, api.ListRoutesRequestObject) (api.ListRoutesResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (unimplemented) CreateUpload(context.Context, api.CreateUploadRequestObject) (api.CreateUploadResponseObject, error) {
 	return nil, errNotImplemented
 }

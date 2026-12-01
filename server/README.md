@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`) and token authentication. Every other operation answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, image uploads (`POST /uploads`), the job queue the workers take them from, `GET /observations/{oid}` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
 
 ## Layout
 
@@ -21,7 +21,10 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`) and token authenti
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
-| `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), run at startup in one transaction. |
+| `internal/observations` | Stores observations with their jobs, reads them back with their readings. |
+| `internal/media`    | The media folder: temporary files, id-based paths. |
+| `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
+| `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
 
 ## Access
@@ -32,6 +35,38 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`) and token authenti
 - Admin tokens are stored as SHA-256 hashes only. Member tokens are stored as a SHA-256 hash (for lookup) and encrypted with AES-256-GCM under `MEMBER_TOKEN_KEY`, so the member link can be shown again.
 - The `token` query parameter is never logged: the access log drops it, and requests are passed on without it. Headers aren't logged.
 
+## Uploads
+
+- `POST /uploads` takes `multipart/form-data` parts named `files`. The body is read as a stream: each file goes to a temporary file in `<MEDIA_DIR>/.tmp` while its SHA-256 is computed, and is never held in memory whole.
+- The type comes from the file's first bytes (PNG, JPEG, WebP), never from its name or the part's content type. Other files are rejected as `unsupported_media_type`; files over `UPLOAD_MAX_FILE_BYTES` as `file_too_large`.
+- Accepted files are renamed to `<MEDIA_DIR>/<alliance id>/<observation id>.<ext>` before their observations and jobs are committed, all files of a request in one transaction, so there is never an observation without its file. The commit notifies `uw_jobs`, which wakes waiting workers. If the request fails or is interrupted, nothing is committed and its files are removed.
+- The answer is `202` when at least one file was accepted. Otherwise `415` when no file has a supported type, `413` when every file is too large, else `400`; the problem lists each file's reason under `errors`.
+- `captured_at` is the upload time for now.
+
+## Queue
+
+The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`):
+
+| Function | What it does |
+| --- | --- |
+| `claim_job(worker_id text, lease interval)` | Takes the oldest waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path` (relative to the media folder), or no row. |
+| `complete_job(job_id bigint, attempt int, result jsonb)` | Validates `result` against the result-document schema (`SQLSTATE 22023` with the problems if it doesn't match), inserts its readings, marks the observation `done` and deletes the job, in one transaction. `false` when the job is gone or was claimed again since. |
+| `fail_job(job_id bigint, attempt int, error text)` | Marks the observation `failed` with the error and deletes the job. `false` when the job is gone or was claimed again since. |
+
+- The result-document schema is the shared [`../api/result-document.schema.json`](../api/result-document.schema.json). The server embeds a copy (`internal/db/result-document.schema.json`; a test fails while the copies differ, and the image copies the shared file over it) and writes it to the `json_schemas` table at every start. `jsonschema_errors` in the migration validates against it in plain PL/pgSQL; it supports the keywords the schema uses and raises on any other, so a schema change that needs a new keyword fails loudly.
+- The workers connect as the role `uw_worker`. At every start the server creates it if needed, sets its password from `WORKER_DB_PASSWORD` (sent as a SCRAM verifier, never in plain text) and grants it `EXECUTE` on the three functions and nothing else. The functions run as their owner (`SECURITY DEFINER`, fixed `search_path`); the migrations' other functions aren't executable by `PUBLIC`.
+- `server migrate` runs only the migrations and the role setup, then exits; it needs `DATABASE_URL` (or the libpq variables) and `WORKER_DB_PASSWORD`. The worker's integration test uses it.
+
+## Prices
+
+`GET /prices` is calculated from the readings when it is read; prices are never stored.
+
+- The current price cycle runs from the latest reset in `PRICE_RESET_TIMES_UTC` to the next one (the 20:00 cycle until 08:00 the next day). `valid_until` is the next reset.
+- Readings that count: not rejected, from observations captured in the current cycle.
+- Per (city, good) the OCR readings vote on the (price, percentage) pair, each weighted by the lower of its price and percentage confidences; a tie goes to the pair captured most recently. `conflict` is set when a reading disagrees.
+- `current_stock` is the stock of the newest captured reading that has one, `max_stock` the highest; the `*_source` fields point to those readings and to the most confident agreeing reading.
+- `GET /observations/{oid}` computes each reading's status the same way: `current` or `conflict` against the current price, `expired` outside the current cycle, `rejected` as stored.
+
 ## Configuration
 
 Environment variables:
@@ -40,14 +75,19 @@ Environment variables:
 | ------------------ | ------- | ------- |
 | `DOMAIN`           | required | Public host name; links point to `https://<DOMAIN>/#<token>`. |
 | `MEMBER_TOKEN_KEY` | required | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts member tokens. |
-| `DATABASE_URL`     | empty   | Postgres connection string. When empty, the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`, …) are used; Compose sets those. |
+| `DATABASE_URL`     | empty   | Postgres connection string. When empty, the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`, …) are used; Compose sets those. The user must be allowed to create roles. |
+| `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
+| `MEDIA_DIR`        | required | Folder for uploaded files. |
+| `WORKER_COUNT`     | `1`     | Number of OCR worker processes. Read but not used yet; it will feed the waiting-time estimate (`Retry-After`) when the queue is full. |
+| `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
+| `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |
 | `LISTEN_ADDR`      | `:8080` | HTTP listen address. TLS is Caddy's job. |
 
 For Compose, the variables go into `../.env`; see [`../.env.example`](../.env.example).
 
 ## Tests
 
-The tests run the whole server in-process and send it HTTP requests (Seam 1). They need a real Postgres; each test creates its own database and drops it afterwards. Nothing is mocked.
+The tests run the whole server in-process and send it HTTP requests (Seam 1). They need a real Postgres; each test creates its own database and drops it afterwards. Nothing is mocked. The worker is replaced by calling `claim_job`, `complete_job` and `fail_job` directly, connected as the worker role, with prepared result documents; each prepared document is first checked against the shared schema with an independent JSON Schema implementation (Seam 3). The server's clock is a test clock that starts at 2026-11-30 12:34 UTC.
 
 ```sh
 docker run -d --rm --name uw-test-pg -p 55432:5432 -e POSTGRES_PASSWORD=test postgres:18.7-alpine

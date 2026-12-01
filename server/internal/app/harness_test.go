@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -21,33 +22,49 @@ import (
 // A fixed 32-byte key, base64: only for tests.
 const testMemberTokenKey = "dGVzdC1rZXktZm9yLW1lbWJlci10b2tlbnMtMzJieXQ="
 
+// Password of the worker's database role in tests.
+const testWorkerPassword = "test-worker-password"
+
+// startTime is the harness clock's initial time: 12:34 UTC lies in the
+// 11:00–14:00 price cycle of the default reset schedule.
+var startTime = time.Date(2026, 11, 30, 12, 34, 0, 0, time.UTC)
+
 // harness runs the whole server in-process against a throwaway database.
 type harness struct {
-	t       *testing.T
-	handler http.Handler
-	logs    *syncBuffer
-	dbURL   string
+	t        *testing.T
+	handler  http.Handler
+	logs     *syncBuffer
+	dbURL    string
+	mediaDir string
+	clock    *testClock
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, env ...string) *harness {
 	t.Helper()
-	return startServer(t, dbtest.New(t))
+	return startServer(t, dbtest.New(t), env...)
 }
 
 // startServer starts a server on the database at dbURL, which may already
-// hold data from an earlier server.
-func startServer(t *testing.T, dbURL string) *harness {
+// hold data from an earlier server. env holds extra environment variables as
+// key, value pairs.
+func startServer(t *testing.T, dbURL string, env ...string) *harness {
 	t.Helper()
-	cfg, err := app.LoadConfig(func(key string) string {
-		return map[string]string{
-			"DATABASE_URL":     dbURL,
-			"DOMAIN":           "uw.example",
-			"MEMBER_TOKEN_KEY": testMemberTokenKey,
-		}[key]
-	})
+	vars := map[string]string{
+		"DATABASE_URL":       dbURL,
+		"DOMAIN":             "uw.example",
+		"MEMBER_TOKEN_KEY":   testMemberTokenKey,
+		"MEDIA_DIR":          t.TempDir(),
+		"WORKER_DB_PASSWORD": testWorkerPassword,
+	}
+	for i := 0; i+1 < len(env); i += 2 {
+		vars[env[i]] = env[i+1]
+	}
+	cfg, err := app.LoadConfig(func(key string) string { return vars[key] })
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
+	clock := &testClock{now: startTime}
+	cfg.Now = clock.Now
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	a, err := app.New(context.Background(), cfg, logger)
@@ -55,7 +72,25 @@ func startServer(t *testing.T, dbURL string) *harness {
 		t.Fatalf("starting the server: %v", err)
 	}
 	t.Cleanup(a.Close)
-	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL}
+	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock}
+}
+
+// testClock is the server's clock in tests. It stands still until set.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) Set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = t
 }
 
 // request describes one HTTP request to the server.
@@ -65,6 +100,7 @@ type request struct {
 	body   any    // marshalled as JSON unless it is a string
 	bearer string // Authorization: Bearer <bearer> when set
 	header http.Header
+	reader io.Reader // the body as is, instead of body
 }
 
 type response struct {
@@ -86,6 +122,9 @@ func (h *harness) do(r request) response {
 			h.t.Fatalf("marshalling request body: %v", err)
 		}
 		body = bytes.NewReader(data)
+	}
+	if r.reader != nil {
+		body = r.reader
 	}
 	req := httptest.NewRequest(r.method, "/api/v1"+r.path, body)
 	if body != nil {

@@ -105,7 +105,7 @@ func TestOperationsNotBuiltYetAnswerNotImplemented(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
 
-	r := h.do(request{method: "GET", path: "/prices", bearer: a.memberToken()})
+	r := h.do(request{method: "GET", path: "/coverage", bearer: a.memberToken()})
 
 	wantProblem(t, r, http.StatusNotImplemented)
 }

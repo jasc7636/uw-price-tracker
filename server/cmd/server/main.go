@@ -1,6 +1,10 @@
 // Command server runs the price server: it migrates the database and serves
 // the API under /api/v1 until it receives SIGINT or SIGTERM.
 //
+// `server migrate` only migrates the database (including the worker role)
+// and exits; it needs just DATABASE_URL (or the libpq variables) and
+// WORKER_DB_PASSWORD.
+//
 // Configuration comes from environment variables; see .env.example in the
 // repository root.
 package main
@@ -20,6 +24,20 @@ import (
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(os.Args) == 2 && os.Args[1] == "migrate" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := app.Migrate(ctx, os.Getenv("DATABASE_URL"), os.Getenv("WORKER_DB_PASSWORD")); err != nil {
+			logger.Error("migrating failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("database migrated")
+		return
+	}
+	if len(os.Args) > 1 {
+		logger.Error("usage: server [migrate]")
+		os.Exit(2)
+	}
 	if err := run(logger); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)

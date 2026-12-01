@@ -28,6 +28,8 @@ pathspec==1.1.1
 pillow==13.0.0
 pluggy==1.7.0
 protobuf==7.36.2
+psycopg==3.3.9
+psycopg-binary==3.3.9
 pyclipper==1.4.0
 pydantic==2.14.4
 pydantic_core==2.50.5
@@ -47,4 +49,5 @@ types-jsonschema==4.26.0.20261006
 types-PyYAML==6.0.12.20261122
 typing-inspection==0.4.5
 typing_extensions==4.16.0
+tzdata==2026.6
 urllib3==2.8.0

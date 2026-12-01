@@ -8,9 +8,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/api"
+	"uncharted-waters/server/internal/media"
+	"uncharted-waters/server/internal/observations"
+	"uncharted-waters/server/internal/prices"
 )
 
 // BasePath is where the API is served.
@@ -18,14 +22,27 @@ const BasePath = "/api/v1"
 
 // Options are what the API needs from the rest of the server.
 type Options struct {
-	Store  *access.Store
-	Domain string // links point to https://<Domain>/
-	Logger *slog.Logger
+	Store        *access.Store
+	Observations *observations.Store
+	Media        *media.Store
+	Domain       string // links point to https://<Domain>/
+	MaxFileBytes int64  // largest uploaded file accepted
+	Schedule     prices.Schedule
+	Now          func() time.Time
+	Logger       *slog.Logger
 }
 
 // NewHandler returns the API handler.
 func NewHandler(opts Options) (http.Handler, error) {
-	srv := &Server{store: opts.Store, domain: opts.Domain}
+	srv := &Server{
+		store:        opts.Store,
+		observations: opts.Observations,
+		media:        opts.Media,
+		domain:       opts.Domain,
+		maxFileBytes: opts.MaxFileBytes,
+		schedule:     opts.Schedule,
+		now:          opts.Now,
+	}
 
 	strict := api.NewStrictHandlerWithOptions(srv, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: writeBadRequest,

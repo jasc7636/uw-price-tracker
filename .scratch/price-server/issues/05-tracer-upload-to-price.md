@@ -24,14 +24,14 @@ See the spec (stories 13, 26, 51, 55, 61, 69, 72, 78–81; Implementation Decisi
 
 **Blocked by:** 02 — Worker turns one image into a result document; 04 — Server skeleton, deployment, alliances and access
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Uploading a tracked screenshot with a member token returns 202 with a queued observation. The file lies in the media folder under an id-based path.
-- [ ] The observation and its job are created in one transaction. An interrupted upload never leaves a row without its file.
-- [ ] A worker picks the job up within seconds and the observation becomes `done` with readings.
-- [ ] The worker's database role can execute only the three queue functions.
-- [ ] `complete_job` rejects a result document that doesn't match the schema.
-- [ ] `GET /prices` shows the screenshot's prices with `valid_until` set to the next reset.
-- [ ] Seam 1 tests drive uploads over HTTP and complete jobs by calling the queue functions with prepared result documents. The prepared documents validate against the shared schema.
-- [ ] One worker-loop integration test against real Postgres: insert a job, run one iteration, see `done` with readings.
-- [ ] One end-to-end smoke test on the Compose stack: upload, poll until `done`, prices present.
+- [x] Uploading a tracked screenshot with a member token returns 202 with a queued observation. The file lies in the media folder under an id-based path.
+- [x] The observation and its job are created in one transaction. An interrupted upload never leaves a row without its file.
+- [x] A worker picks the job up within seconds and the observation becomes `done` with readings.
+- [x] The worker's database role can execute only the three queue functions.
+- [x] `complete_job` rejects a result document that doesn't match the schema.
+- [x] `GET /prices` shows the screenshot's prices with `valid_until` set to the next reset.
+- [x] Seam 1 tests drive uploads over HTTP and complete jobs by calling the queue functions with prepared result documents. The prepared documents validate against the shared schema.
+- [x] One worker-loop integration test against real Postgres: insert a job, run one iteration, see `done` with readings.
+- [x] One end-to-end smoke test on the Compose stack: upload, poll until `done`, prices present.

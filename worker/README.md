@@ -1,6 +1,6 @@
 # OCR worker
 
-Reads market screenshots with OCR and turns them into structured price data (city, goods, price, price %, weight, stock). Today it is a CLI; it will become the background worker that takes uploads from the Postgres queue (see the root README).
+Reads market screenshots with OCR and turns them into structured price data (city, goods, price, price %, weight, stock). It is a CLI and the background worker that takes uploads from the Postgres queue (see "Job loop" below and the root README).
 
 All commands below run from this `worker/` folder, except building the Docker image.
 
@@ -49,6 +49,22 @@ The worker turns one uploaded file into one result document, the JSON it will ha
   | Price or percentage missing | rejected, `no_price` |
   | Percentage outside the plausible range, price inconsistent with base price and percentage, weight not the good's weight, or a price or weight that isn't positive | rejected, `implausible` |
   | Stock implausible | stock `value` set to null (its raw text stays), warning; the reading is kept |
+
+## Job loop
+
+`python -m uncharted_waters_ocr.worker` is the background worker that Compose runs (`WORKER_COUNT` replicas). It takes jobs from the Postgres queue the server owns, runs the observation processor on each job's media file, and hands the result document to the database.
+
+- It connects as the role `uw_worker`, which the server creates and which may only execute `claim_job`, `complete_job` and `fail_job` (see [`../server/README.md`](../server/README.md), "Queue"). It never keeps a transaction open while it processes a file.
+- `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
+- It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `RULES_FILE`.
+
+`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
+
+```sh
+export TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'
+python -m pytest tests/test_worker_loop.py
+```
 
 ## Model files
 

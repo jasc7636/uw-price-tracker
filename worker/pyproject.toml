@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2.7",
     "rapidfuzz>=3.9",
     "jsonschema>=4.23",
+    "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]

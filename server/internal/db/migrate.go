@@ -22,8 +22,10 @@ var migrations embed.FS
 const migrationLock int64 = 0x55570001
 
 // Migrate applies every migration that hasn't run yet, in file name order,
-// in one transaction. A failing migration leaves the schema unchanged.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+// stores the shared result-document schema and sets up the worker role with
+// workerPassword, all in one transaction. A failing migration leaves the
+// schema unchanged.
+func Migrate(ctx context.Context, pool *pgxpool.Pool, workerPassword string) error {
 	names, err := fs.Glob(migrations, "migrations/*.sql")
 	if err != nil {
 		return err
@@ -62,6 +64,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 				return err
 			}
 		}
-		return nil
+		if err := storeResultDocumentSchema(ctx, tx); err != nil {
+			return err
+		}
+		return setUpWorkerRole(ctx, tx, workerPassword)
 	})
 }

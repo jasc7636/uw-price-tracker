@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 var (
@@ -32,8 +31,8 @@ func TestCreatingAnAllianceReturnsMemberAndAdminLinks(t *testing.T) {
 	if a.Name != "Northern Traders" {
 		t.Errorf("name = %q, want Northern Traders", a.Name)
 	}
-	if created, err := time.Parse(time.RFC3339, a.CreatedAt); err != nil || time.Since(created) > time.Minute {
-		t.Errorf("created_at = %q, want the current time", a.CreatedAt)
+	if a.CreatedAt != "2026-11-30T12:34:00Z" {
+		t.Errorf("created_at = %q, want the server's current time 2026-11-30T12:34:00Z", a.CreatedAt)
 	}
 	if !memberLinkPattern.MatchString(a.MemberURL) {
 		t.Errorf("member_url = %q, want https://uw.example/#uwm_<43 chars>", a.MemberURL)

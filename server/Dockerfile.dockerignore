@@ -6,4 +6,5 @@
 !server/go.sum
 !server/cmd/
 !server/internal/
+!api/result-document.schema.json
 **/*_test.go

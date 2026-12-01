@@ -4,9 +4,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"uncharted-waters/server/internal/access"
+	"uncharted-waters/server/internal/db"
+	"uncharted-waters/server/internal/prices"
 )
 
 // Config is the server's configuration, read from environment variables.
@@ -25,6 +29,25 @@ type Config struct {
 	// MemberTokenKey encrypts member tokens at rest (MEMBER_TOKEN_KEY,
 	// required: 32 bytes, base64).
 	MemberTokenKey []byte
+	// WorkerDBPassword is the password of the database role the OCR workers
+	// connect as (WORKER_DB_PASSWORD, required). The server creates the role
+	// and sets its password at startup.
+	WorkerDBPassword string
+	// MediaDir is the folder uploaded files are kept in (MEDIA_DIR,
+	// required). The workers read it at the same paths.
+	MediaDir string
+	// WorkerCount is the number of OCR worker processes (WORKER_COUNT,
+	// default 1). It will feed the Retry-After estimate of a full queue.
+	WorkerCount int
+	// UploadMaxFileBytes is the largest file accepted (UPLOAD_MAX_FILE_BYTES,
+	// default 200 MB).
+	UploadMaxFileBytes int64
+	// PriceResets is the price reset schedule (PRICE_RESET_TIMES_UTC, default
+	// 08:00,11:00,14:00,17:00,20:00).
+	PriceResets prices.Schedule
+
+	// Now is the clock; nil means time.Now. Not read from the environment.
+	Now func() time.Time
 }
 
 // LoadConfig reads the configuration through getenv, usually os.Getenv.
@@ -54,5 +77,48 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		cfg.MemberTokenKey = k
 	}
 
+	cfg.WorkerDBPassword = getenv("WORKER_DB_PASSWORD")
+	if cfg.WorkerDBPassword == "" {
+		errs = append(errs, errors.New("WORKER_DB_PASSWORD is required (e.g. `openssl rand -hex 32`)"))
+	} else if err := db.ValidateWorkerPassword(cfg.WorkerDBPassword); err != nil {
+		errs = append(errs, fmt.Errorf("WORKER_DB_PASSWORD %w", err))
+	}
+
+	cfg.MediaDir = strings.TrimSpace(getenv("MEDIA_DIR"))
+	if cfg.MediaDir == "" {
+		errs = append(errs, errors.New("MEDIA_DIR is required"))
+	}
+
+	var err error
+	if cfg.WorkerCount, err = intVar(getenv, "WORKER_COUNT", 1, 1, 1000); err != nil {
+		errs = append(errs, err)
+	}
+	maxFile, err := intVar(getenv, "UPLOAD_MAX_FILE_BYTES", 200_000_000, 1, 1<<40)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.UploadMaxFileBytes = int64(maxFile)
+
+	resets := strings.TrimSpace(getenv("PRICE_RESET_TIMES_UTC"))
+	if resets == "" {
+		resets = "08:00,11:00,14:00,17:00,20:00"
+	}
+	if cfg.PriceResets, err = prices.ParseSchedule(resets); err != nil {
+		errs = append(errs, fmt.Errorf("PRICE_RESET_TIMES_UTC: %w", err))
+	}
+
 	return cfg, errors.Join(errs...)
+}
+
+// intVar reads an integer variable between lo and hi, with a default.
+func intVar(getenv func(string) string, name string, def, lo, hi int) (int, error) {
+	raw := strings.TrimSpace(getenv(name))
+	if raw == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Errorf("%s must be a whole number from %d to %d, got %q", name, lo, hi, raw)
+	}
+	return n, nil
 }
