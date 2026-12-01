@@ -102,7 +102,7 @@ The jobs table and the functions the workers call are created by the migrations 
 
 `GET /coverage` is calculated from the current cycle's prices (the ones `GET /prices` shows) when it is read, so after a reset every city is without prices again, without any write.
 
-- One entry per city of the rules file: its number of prices, the goods without a price (`items_missing`, by name), the prices in conflict, and `last_captured_at`, the newest `captured_at` of its prices (null without prices).
+- One entry per city of the rules file: its number of prices, the goods without a price (`items_missing`, by name), the prices in conflict, and `last_captured_at`, the capture time of the city's newest reading with a stock, where its current stocks come from, whether or not that reading agrees with the price (null when no reading of the city has a stock).
 - Cities without prices come first, then by fewest prices; equal ones by name. `summary` counts all cities, those with at least one price and those without. `valid_until` is the next reset.
 - CSV (`?format=csv`, or `Accept: text/csv`) has the columns `city,prices,items_missing,conflicts,last_captured_at`, the missing goods joined with `;`, `last_captured_at` empty when null.
 

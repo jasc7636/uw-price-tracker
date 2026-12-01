@@ -2,7 +2,7 @@
 
 **What to build:** Members see which cities and goods still have no price in the current cycle, so they know where to take screenshots next.
 - `GET /coverage` returns a summary (cities total, with prices, without prices) and one entry per city:
-  - number of prices, missing goods, conflicts, last capture time;
+  - number of prices, missing goods, conflicts, last capture time (of the newest reading with a stock, where the current stocks come from; the vote doesn't matter);
   - cities without prices first, then by fewest prices.
 - CSV output as in the contract.
 - `valid_until` is the next reset.

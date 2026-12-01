@@ -16,8 +16,9 @@ type City struct {
 	Prices       int      // goods with a price
 	ItemsMissing []string // goods without a price, in the order of the items given to Of
 	Conflicts    int      // prices that some reading disagrees with
-	// LastCapturedAt is the newest capture time of the city's prices, nil
-	// without prices.
+	// LastCapturedAt is the capture time of the city's newest reading with
+	// a stock, where its current stocks come from; nil without a stock. The
+	// vote on the price doesn't matter.
 	LastCapturedAt *time.Time
 }
 
@@ -48,8 +49,8 @@ func Of(cities, items []string, ps []prices.Price) Coverage {
 			if p.Conflict {
 				c.Conflicts++
 			}
-			if c.LastCapturedAt == nil || p.CapturedAt.After(*c.LastCapturedAt) {
-				c.LastCapturedAt = &p.CapturedAt
+			if t := p.CurrentStockCapturedAt; t != nil && (c.LastCapturedAt == nil || t.After(*c.LastCapturedAt)) {
+				c.LastCapturedAt = t
 			}
 		}
 		out = append(out, c)

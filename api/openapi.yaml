@@ -1632,10 +1632,15 @@ components:
             $ref: '#/components/schemas/Item'
         conflicts:
           type: integer
+          description: Items whose price some reading disagrees with.
         last_captured_at:
           type: string
           format: date-time
           nullable: true
+          description: |
+            Capture time of the city's newest reading with a stock, where its
+            current stocks come from, whether or not that reading agrees with
+            the price. Null when no reading of the city has a stock.
 
     # ---------- Errors ----------
 

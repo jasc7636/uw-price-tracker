@@ -95,19 +95,22 @@ type Ref struct {
 
 // Price is the consensus of the readings of one (city, good).
 type Price struct {
-	City               string
-	Item               string
-	Price              int
-	PricePct           int
-	CurrentStock       *int
-	MaxStock           *int
-	CapturedAt         time.Time // newest capture of the readings that agree with the price
-	Readings           int       // all readings of the (city, good)
-	Conflict           bool      // some reading disagrees with the price
-	EditedBy           *string   // set when the price comes from an edited reading
-	PriceSource        Ref
-	CurrentStockSource *Ref
-	MaxStockSource     *Ref
+	City         string
+	Item         string
+	Price        int
+	PricePct     int
+	CurrentStock *int
+	// CurrentStockCapturedAt is the capture time of the reading that sets
+	// CurrentStock, nil without a stock.
+	CurrentStockCapturedAt *time.Time
+	MaxStock               *int
+	CapturedAt             time.Time // newest capture of the readings that agree with the price
+	Readings               int       // all readings of the (city, good)
+	Conflict               bool      // some reading disagrees with the price
+	EditedBy               *string   // set when the price comes from an edited reading
+	PriceSource            Ref
+	CurrentStockSource     *Ref
+	MaxStockSource         *Ref
 }
 
 // Agrees reports whether r has the price's price and percentage.
@@ -185,6 +188,7 @@ func consensus(group []Reading) Price {
 	price.PriceSource = source.Ref
 	if current != nil {
 		price.CurrentStock, price.CurrentStockSource = current.Stock, &current.Ref
+		price.CurrentStockCapturedAt = &current.CapturedAt
 	}
 	if highest != nil {
 		price.MaxStock, price.MaxStockSource = highest.Stock, &highest.Ref

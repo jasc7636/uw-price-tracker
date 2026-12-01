@@ -91,7 +91,12 @@ func TestCoverageListsEveryCityWithoutPricesFirst(t *testing.T) {
 		rejectedReading(ocrReading("Darwin", "Tobacco", 412, 88, 100, 0.9), "implausible"),
 	))
 	h.clock.Set(at(2 * time.Minute))
-	h.process(token, resultDoc(ocrReading("Lisbon", "Tobacco", 400, 86, 100, 0.9)))
+	h.process(token, resultDoc(
+		ocrReading("Lisbon", "Tobacco", 400, 86, 100, 0.9),
+		withStock(ocrReading("Hamburg", "Fish", 70, 100, 0, 0.9), nil),
+	))
+	h.clock.Set(at(3 * time.Minute))
+	h.process(token, resultDoc(withStock(ocrReading("Lisbon", "Tobacco", 400, 86, 0, 0.9), nil)))
 	h.clock.Set(at(5 * time.Minute))
 	h.process(token, resultDoc(ocrReading("Seville", "Tobacco", 415, 88, 100, 0.5)))
 	other := h.createAlliance("Someone Else")
@@ -99,27 +104,35 @@ func TestCoverageListsEveryCityWithoutPricesFirst(t *testing.T) {
 
 	c := h.coverage(token)
 
-	if s := c.Summary; s.CitiesTotal != 40 || s.WithPrices != 2 || s.WithoutPrices != 38 {
-		t.Errorf("summary = %+v, want 40 cities, 2 with prices, 38 without", s)
+	if s := c.Summary; s.CitiesTotal != 40 || s.WithPrices != 3 || s.WithoutPrices != 37 {
+		t.Errorf("summary = %+v, want 40 cities, 3 with prices, 37 without", s)
 	}
 	got = nil
 	for _, city := range c.Cities {
 		got = append(got, city.City)
 	}
-	want := append(without(alphabetical, "Lisbon", "Seville"), "Lisbon", "Seville")
+	want := append(without(alphabetical, "Hamburg", "Lisbon", "Seville"), "Hamburg", "Lisbon", "Seville")
 	if !slices.Equal(got, want) {
-		t.Errorf("cities = %v, want those without prices by name, then Lisbon (1 price), then Seville (2)", got)
+		t.Errorf("cities = %v, want those without prices by name, then Hamburg and Lisbon (1 price), then Seville (2)", got)
 	}
-	lisbon, seville := c.Cities[38], c.Cities[39]
+	hamburg, lisbon, seville := c.Cities[37], c.Cities[38], c.Cities[39]
+	// last_captured_at is the capture of the newest reading with a stock,
+	// where the current stocks come from; Hamburg's only reading has none.
+	wantHamburg := cityCoverage{City: "Hamburg", Prices: 1, ItemsMissing: without(items, "Fish"),
+		Conflicts: 0, LastCapturedAt: nil}
+	if !reflect.DeepEqual(hamburg, wantHamburg) {
+		t.Errorf("Hamburg = %+v, want %+v", hamburg, wantHamburg)
+	}
+	// Lisbon's 12:37 reading has no stock: the 12:36 one sets it.
 	wantLisbon := cityCoverage{City: "Lisbon", Prices: 1, ItemsMissing: without(items, "Tobacco"),
 		Conflicts: 0, LastCapturedAt: ptr("2026-11-30T12:36:00Z")}
 	if !reflect.DeepEqual(lisbon, wantLisbon) {
 		t.Errorf("Lisbon = %+v, want %+v", lisbon, wantLisbon)
 	}
-	// Seville's newest capture is the 12:39 Tobacco reading that lost the
-	// vote: the time of the newest price, 12:34, is what the prices show.
+	// Seville's 12:39 Tobacco reading lost the vote, but its stock is the
+	// current one: the vote doesn't matter.
 	wantSeville := cityCoverage{City: "Seville", Prices: 2, ItemsMissing: without(items, "Pearls", "Tobacco"),
-		Conflicts: 1, LastCapturedAt: ptr("2026-11-30T12:34:00Z")}
+		Conflicts: 1, LastCapturedAt: ptr("2026-11-30T12:39:00Z")}
 	if !reflect.DeepEqual(seville, wantSeville) {
 		t.Errorf("Seville = %+v, want %+v", seville, wantSeville)
 	}
@@ -156,7 +169,9 @@ func TestCoverageAgreesWithPrices(t *testing.T) {
 		if p.Conflict {
 			conflicts[p.City]++
 		}
-		newest[p.City] = max(newest[p.City], p.CapturedAt)
+		if src := p.CurrentStockSource; src != nil {
+			newest[p.City] = max(newest[p.City], h.getObservation(token, src.ObservationID).CapturedAt)
+		}
 	}
 	if c.ValidUntil != l.ValidUntil {
 		t.Errorf("valid_until = %s, prices say %s", c.ValidUntil, l.ValidUntil)
@@ -165,7 +180,7 @@ func TestCoverageAgreesWithPrices(t *testing.T) {
 		missing := without(items, priced[city.City]...)
 		if city.Prices != len(priced[city.City]) || !slices.Equal(city.ItemsMissing, missing) ||
 			city.Conflicts != conflicts[city.City] || optional(city.LastCapturedAt) != newest[city.City] {
-			t.Errorf("%s = %d prices, %d missing, %d conflicts, last captured %v; GET /prices has %d prices, %d missing, %d conflicts, newest %q",
+			t.Errorf("%s = %d prices, %d missing, %d conflicts, last captured %v; GET /prices has %d prices, %d missing, %d conflicts, newest current stock captured %q",
 				city.City, city.Prices, len(city.ItemsMissing), city.Conflicts, optional(city.LastCapturedAt),
 				len(priced[city.City]), len(missing), conflicts[city.City], newest[city.City])
 		}
@@ -225,7 +240,7 @@ func TestCoverageAsCSV(t *testing.T) {
 		want = append(want, []string{city, "0", strings.Join(items, ";"), "0", ""})
 	}
 	want = append(want, []string{"Seville", "2", strings.Join(without(items, "Pearls", "Tobacco"), ";"), "1",
-		"2026-11-30T12:34:00Z"})
+		"2026-11-30T12:35:00Z"})
 	for _, req := range []request{
 		{method: "GET", path: "/coverage?format=csv", bearer: token},
 		{method: "GET", path: "/coverage", bearer: a.adminToken(), header: http.Header{"Accept": {"text/csv"}}},
