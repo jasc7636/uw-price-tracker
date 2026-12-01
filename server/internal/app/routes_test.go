@@ -269,14 +269,14 @@ func TestGoodsOnBoardCanBeSoldAtAnyStop(t *testing.T) {
 }
 
 func TestRoutesWarnAboutUnknownStocksConflictsAndUnknownWeights(t *testing.T) {
-	h := newHarness(t)
+	h := newHarness(t, "RULES_FILE", unknownPorcelainRules(t))
 	a := h.createAlliance("Northern Traders")
 	token := a.memberToken()
 	h.process(token, resultDoc(
 		withStock(ocrReading("Seville", "Tobacco", 400, 88, 0, 0.95), nil),
 		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
 		ocrReading("Lisbon", "Tobacco", 505, 101, 1000, 0.5), // loses the vote
-		// Porcelain's weight is unknown: it would gain from Seville to
+		// Porcelain's weight is unknown in this rules file: it would gain from Seville to
 		// Lisbon, but never from Hamburg to Seville.
 		ocrReading("Seville", "Porcelain", 300, 100, 1000, 0.95),
 		ocrReading("Lisbon", "Porcelain", 400, 100, 1000, 0.95),

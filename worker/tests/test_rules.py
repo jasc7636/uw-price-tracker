@@ -13,9 +13,10 @@ SPEC_ITEMS = {
     "Cloth": (22, 250), "Diamonds": (80, 1200), "Dye": (20, 300), "Firearms": (100, 1100),
     "Fish": (5, 70), "Gold": (75, 900), "Leather": (16, 200), "Meat": (6, 90),
     "Medicine": (11, 150), "Paper": (13, 130), "Peanuts": (10, 110), "Pearls": (68, 750),
-    "Porcelain": (None, None), "Tea Leaves": (37, 450), "Tin": (25, 350), "Tobacco": (50, 500),
+    "Porcelain": (57, 800), "Tea Leaves": (37, 450), "Tin": (25, 350), "Tobacco": (50, 500),
 }  # fmt: skip
-"""The spec's initial item table: (weight, base price) per good."""
+"""The spec's initial item table, (weight, base price) per good, with Porcelain read off the
+screenshots later: weight 57 on a card, and every price seen rounds to its percentage of 800."""
 
 
 @pytest.fixture(autouse=True)
@@ -31,11 +32,10 @@ def test_bundled_rules_hold_the_40_cities() -> None:
     assert {"Nassau", "St. George’s", "Santo Domingo", "Rio de Janeiro"} <= set(rules.cities)
 
 
-def test_bundled_rules_hold_the_spec_item_table_with_porcelain_unknown() -> None:
+def test_bundled_rules_hold_the_spec_item_table() -> None:
     rules = load_rules()
 
     assert {name: (info.weight, info.base_price) for name, info in rules.items.items()} == SPEC_ITEMS
-    assert rules.items["Porcelain"] == ItemInfo(weight=None, base_price=None)
 
 
 def test_bundled_rules_hold_the_limits() -> None:

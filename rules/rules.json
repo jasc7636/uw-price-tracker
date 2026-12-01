@@ -59,7 +59,7 @@
     { "name": "Paper", "weight": 13, "base_price": 130 },
     { "name": "Peanuts", "weight": 10, "base_price": 110 },
     { "name": "Pearls", "weight": 68, "base_price": 750 },
-    { "name": "Porcelain", "weight": null, "base_price": null },
+    { "name": "Porcelain", "weight": 57, "base_price": 800 },
     { "name": "Tea Leaves", "weight": 37, "base_price": 450 },
     { "name": "Tin", "weight": 25, "base_price": 350 },
     { "name": "Tobacco", "weight": 50, "base_price": 500 }

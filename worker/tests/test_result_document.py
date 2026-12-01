@@ -3,15 +3,17 @@
 Every document built here is checked against the shared result-document schema.
 """
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from conftest import REPO_ROOT, assert_valid_result_document
+from conftest import REPO_ROOT, assert_valid_result_document, bundled_rules_data, write_rules
 
 from uncharted_waters_ocr.models import ImageResult, MarketCard, PopupCityRow, PricedGood
 from uncharted_waters_ocr.result_document import RESULT_DOCUMENT_SCHEMA, ResultDocument, result_document
+from uncharted_waters_ocr.rules import load_rules
 from uncharted_waters_ocr.validation import validate
 
 ENGINE = "fake-engine"
@@ -172,12 +174,15 @@ def test_implausible_card_is_rejected_as_implausible_with_a_warning(changes: dic
     assert reading["warnings"], "the warning says which check failed"
 
 
-def test_good_without_a_known_base_price_skips_the_price_check() -> None:
+def test_good_without_a_known_base_price_skips_the_price_check(tmp_path: Path) -> None:
+    items = [item | {"weight": None, "base_price": None} if item["name"] == "Porcelain" else item
+             for item in bundled_rules_data()["items"]]  # fmt: skip
+    rules = load_rules(write_rules(tmp_path, items=items))
     card = boston_card(item_raw="Porcelain", item_matched="Porcelain", price=123, price_pct=100, weight=33)
 
-    reading = only_reading(purchase(card))
+    (reading,) = result_document(purchase(card), 250, rules).readings
 
-    assert (reading["rejected"], reading["reason"]) == (False, None)
+    assert (reading.rejected, reading.reason) == (False, None)
 
 
 @pytest.mark.parametrize(

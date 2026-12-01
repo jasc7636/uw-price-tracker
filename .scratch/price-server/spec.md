@@ -305,7 +305,7 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
 | Paper | 13 | 130 |
 | Peanuts | 10 | 110 |
 | Pearls | 68 | 750 |
-| Porcelain | null | null |
+| Porcelain | 57 | 800 |
 | Tea Leaves | 37 | 450 |
 | Tin | 25 | 350 |
 | Tobacco | 50 | 500 |
@@ -424,7 +424,7 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
 - Object storage, multiple servers, horizontal scaling beyond worker replicas.
 - Backups, disk-space monitoring and free-space checks on upload.
 - Weighting videos by length in the queue caps.
-- Entering Porcelain's weight and base price (the user will add them by hand).
+- Entering Porcelain's weight and base price (the user will add them by hand). Since done: weight 57, base price 800, read off the screen recording and `snapshot_201`.
 - Using `tessdata_best` in production.
 
 ## Further Notes

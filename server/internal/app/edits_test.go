@@ -279,11 +279,11 @@ func TestValuesThatFailTheRulesAreRefusedWithAPointer(t *testing.T) {
 }
 
 func TestAGoodWithoutABasePriceSkipsThePriceCheck(t *testing.T) {
-	h := newHarness(t)
+	h := newHarness(t, "RULES_FILE", unknownPorcelainRules(t))
 	a := h.createAlliance("Northern Traders")
 	id, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95)))
 
-	// Porcelain's base price isn't known yet (null in the rules file).
+	// Porcelain's base price is unknown (null) in this rules file.
 	o := h.mustPatch(editToken, id, map[string]any{"readings": []any{
 		map[string]any{"city": "Seville", "item": "Porcelain", "price": 1234, "price_pct": 99},
 	}})

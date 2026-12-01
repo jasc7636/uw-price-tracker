@@ -60,6 +60,32 @@ func sharedRules(t *testing.T, changes map[string]any) string {
 	return string(out)
 }
 
+// unknownPorcelainRules writes the shared rules file with Porcelain's weight
+// and base price unknown (null) and returns its path.
+func unknownPorcelainRules(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../../rules/rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range doc.Items {
+		if item["name"] == "Porcelain" {
+			item["weight"], item["base_price"] = nil, nil
+		}
+	}
+	path := filepath.Join(t.TempDir(), "rules.json")
+	if err := os.WriteFile(path, []byte(sharedRules(t, map[string]any{"items": doc.Items})), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestTheServerRefusesARulesFileThatViolatesItsSchema(t *testing.T) {
 	dye := map[string]any{"name": "Dye", "weight": 20, "base_price": 300}
 	for name, content := range map[string]string{

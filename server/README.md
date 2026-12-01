@@ -117,7 +117,7 @@ The jobs table and the functions the workers call are created by the migrations 
 - Each sailing's hold is filled greedily by gain per unit of weight, with integer quantities. With `use_stock` (the default), a purchase is limited by the city's `current_stock` (sold out buys nothing; an unknown stock limits by capacity only). Each visit to a city may buy up to its current stock again: the game's refill tokens restock a city, so a plan that comes back is still possible.
 - Goods on board (`items=<item>:<quantity>`, repeatable, quantities of one good add up) can be sold at any stop with a price for them, counting their full sale price; whatever is still on board at the end counts as 0. Their weight above `capacity` is `422`, and so are more than 8 different goods on board that sell somewhere (the search doubles with each). Unknown goods, malformed entries and parameters outside the contract's limits are `400`.
 - The search is exact over the sequence of cities and where to sell the goods on board; each sequence of cities appears once, with its best plan. Equal gains have no particular order.
-- Goods with an unknown weight (`null` in the rules file, such as Porcelain) are never bought or sold. A route warns about them when they are on board or would gain on one of its sailings. It also warns about each purchase with an unknown stock, and each trade whose price has conflicting readings.
+- Goods with an unknown weight (`null` in the rules file) are never bought or sold. A route warns about them when they are on board or would gain on one of its sailings. It also warns about each purchase with an unknown stock, and each trade whose price has conflicting readings.
 
 ## Observations
 

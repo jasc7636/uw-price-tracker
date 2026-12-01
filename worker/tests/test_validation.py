@@ -185,12 +185,15 @@ def test_unknown_weight_skips_only_the_weight_check(rules: Rules) -> None:
     ]
 
 
-def test_porcelain_is_unknown_in_the_bundled_rules() -> None:
-    card = MarketCard(item_raw="Porcelain", item_matched="Porcelain", price=300, price_pct=100, weight=30)
+def test_porcelain_is_checked_against_the_bundled_rules() -> None:
+    seen = MarketCard(item_raw="Porcelain", item_matched="Porcelain", price=829, price_pct=104, weight=57)
+    misread = MarketCard(item_raw="Porcelain", item_matched="Porcelain", price=300, price_pct=100, weight=30)
 
-    validate(card)
+    validate(seen)
+    validate(misread)
 
-    assert card.warnings == []
+    assert seen.warnings == []
+    assert [w.split(" ")[0] for w in misread.warnings] == ["price", "weight"], misread.warnings
 
 
 def test_unmatched_item_skips_the_item_checks(rules: Rules) -> None:
@@ -259,7 +262,7 @@ def test_percentage_at_the_ends_of_the_plausible_range_is_accepted(rules: Rules,
 
 def test_plausible_range_comes_from_the_rules(tmp_path: Path) -> None:
     wide = load_rules(write_rules(tmp_path, price_pct={"min": 50, "max": 150}))
-    good = PricedGood(item_raw="Porcelain", item_matched="Porcelain", price=120, price_pct=140)
+    good = PricedGood(item_raw="Porcelain", item_matched="Porcelain", price=1120, price_pct=140)
 
     validate(good, wide)
 
@@ -315,7 +318,7 @@ def labelled_readings() -> list[MarketCard | PricedGood]:
 
 def test_every_labelled_reading_passes_the_bundled_rules() -> None:
     readings = labelled_readings()
-    checked = [r for r in readings if r.item_matched not in (None, "Porcelain") and r.price and r.price_pct]
+    checked = [r for r in readings if r.item_matched is not None and r.price and r.price_pct]
     assert len(checked) >= 80, "the ground truth should hold the example readings"
 
     for reading in readings:

@@ -29,7 +29,7 @@ The cities, the goods with their weights and base prices, the plausible percenta
 - The package ships a copy of both files in `src/uncharted_waters_ocr/data/` as its default, so the CLI and the tests work without configuration. After editing the shared file, copy it there too: a test fails while the copies differ. The Docker image copies the shared files over the bundled ones.
 - `RULES_FILE=/path/to/rules.json` makes the CLI use another rules file. The schema always comes from the package.
 - A rules file that doesn't match the schema (or lists a good twice, or has a range whose min is above its max) stops the CLI at startup with exit code 2 and every problem found.
-- A `null` weight or base price (Porcelain, for now) skips the check that needs it.
+- A `null` weight or base price skips the check that needs it. Every good is known at the moment; Porcelain (weight 57, base price 800) was read off the screenshots later than the others.
 - Stock: the game shows 1 to 99999 as a number and "Sold out" for 0, so a stock outside 1-99999 gets a warning, except 0 on a sold-out card.
 - Price check `rounded_pct`: a price is consistent when `round(price × 100 ÷ base price)`, with halves rounded up, equals the percentage read. The game shows the percentage rounded, and every labelled example reading passes.
 - `python scripts/check_rules_contract.py` checks that the `City` and `Item` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities and goods (names and order). CI runs it.
