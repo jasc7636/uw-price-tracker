@@ -21,9 +21,9 @@ See the spec (Implementation Decisions → API contract changes, Price calculati
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every change listed above is in the contract, and the contract validates as OpenAPI 3.0.3.
-- [ ] Examples (JSON and CSV) match the new shapes.
-- [ ] The Go server bindings are regenerated, and the server module builds.
-- [ ] The CI check comparing city and good lists with the rules file still passes (if ticket 01 has landed).
+- [x] Every change listed above is in the contract, and the contract validates as OpenAPI 3.0.3.
+- [x] Examples (JSON and CSV) match the new shapes.
+- [x] The Go server bindings are regenerated, and the server module builds.
+- [x] The CI check comparing city and good lists with the rules file still passes (if ticket 01 has landed).
