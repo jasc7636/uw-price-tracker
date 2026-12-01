@@ -17,12 +17,23 @@ See the spec (stories 31–32; Implementation Decisions → Worker processing (e
 
 **Blocked by:** 02 — Worker turns one image into a result document
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each of the four triggers causes a RapidOCR read of exactly that patch. Tests can force each trigger with a fake engine.
-- [ ] Partial patches are never read again.
-- [ ] The kept result follows the selection rule, and disagreements show up as warnings.
-- [ ] `engine` is set per extracted value.
-- [ ] The threshold comes from `OCR_FALLBACK_MIN_CONFIDENCE`.
-- [ ] On the tracked test images, results are at least as accurate as `tessdata_fast` alone (scoring script).
-- [ ] Peak memory per worker with both engines stays in the measured range (about 200 MB).
+- [x] Each of the four triggers causes a RapidOCR read of exactly that patch. Tests can force each trigger with a fake engine.
+- [x] Partial patches are never read again.
+- [x] The kept result follows the selection rule, and disagreements show up as warnings.
+- [x] `engine` is set per extracted value.
+- [x] The threshold comes from `OCR_FALLBACK_MIN_CONFIDENCE`.
+- [x] On the tracked test images, results are at least as accurate as `tessdata_fast` alone (scoring script).
+- [x] Peak memory per worker with both engines stays in the measured range (about 200 MB).
+
+## Comments
+
+- Accuracy (scoring script, tracked images): stock 59/60 instead of 55/60 with `tessdata_fast` alone, every other field unchanged. The two values still wrong are on cut-off cards, which never fall back.
+- Memory in the Docker image: the container's peak (cgroup `memory.peak`) is 165 MB with both engines (83 MB `tessdata_fast`, 157 MB RapidOCR alone). Peak RSS is 245 MB, because it also counts shared library and model pages; the run completes under `--memory 160m`. Windows peak working set: 184 MB.
+- Cost: time per image rises from 258 to 819 ms (Docker). At 0.80, 47 of 96 cards are kept from RapidOCR, mostly because `tessdata_fast` reads item names with 0.4–0.7 confidence. Open: whether the threshold should be lower for `tessdata_fast`'s confidence scale; only stock accuracy improved on the tracked images.
+- "Disagree" means the two reads say different things (city, good, price, percentage, weight or stock), not merely different text. Two reads that both fail to parse don't warn.
+- The market title plate's disagreement goes on every reading of the screen (or the observation's warnings when there is none), since its city belongs to all of them.
+- Goods cells are partial when their popup row is, like the reading's `partial` flag.
+- Tests force each trigger at Seam 2 with `tessdata_fast` wrapped to spoil one kind of patch and a second, renamed `tessdata_fast` as the fallback, so no test needs RapidOCR except one CLI check.
+- With `OCR_ENGINE=rapidocr` the worker runs without a fallback.
