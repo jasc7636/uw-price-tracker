@@ -58,7 +58,7 @@ class Pipeline:
 
         ``engine`` reads everything. ``fallback``, when given, reads a patch again when
         ``engine``'s read of it can't be trusted, including a confidence below
-        ``min_confidence`` (by default ``OCR_FALLBACK_MIN_CONFIDENCE`` or 0.80; an invalid
+        ``min_confidence`` (by default ``OCR_FALLBACK_MIN_CONFIDENCE`` or 0.50; an invalid
         value raises ``ValueError`` here). See ``uncharted_waters_ocr.fallback``.
         """
         self._engine = engine

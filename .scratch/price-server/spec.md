@@ -207,7 +207,7 @@ All limits are environment variables, with these defaults:
 | `WORKER_COUNT` | 1 | Worker replicas; also used by the server |
 | `VIDEO_SAMPLE_FPS` | 4 | Rate at which video frames are decoded and compared |
 | `VIDEO_MAX_OCR_FRAMES` | 150 | Maximum number of frames per video that get OCR |
-| `OCR_FALLBACK_MIN_CONFIDENCE` | 0.80 | Below this, a patch is read again with RapidOCR |
+| `OCR_FALLBACK_MIN_CONFIDENCE` | 0.50 | Below this, a patch is read again with RapidOCR |
 | `RULES_FILE` | bundled copy | Path to the shared rules file |
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Price reset schedule |
 

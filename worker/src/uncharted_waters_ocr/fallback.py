@@ -8,7 +8,7 @@ it again when the first read
 - (a) holds no text,
 - (b) doesn't parse (no known name, no number),
 - (c) parses but fails validation (an implausible price, percentage, weight or stock), or
-- (d) has a confidence below the minimum (``OCR_FALLBACK_MIN_CONFIDENCE``, default 0.80).
+- (d) has a confidence below the minimum (``OCR_FALLBACK_MIN_CONFIDENCE``, default 0.50).
 
 The read that validates is kept; when both or neither validate, the one with the higher
 confidence (the first on a tie). When the two reads disagree on what the patch says, the
@@ -31,7 +31,7 @@ from uncharted_waters_ocr.validation import check, match_city
 log = logging.getLogger(__name__)
 
 MIN_CONFIDENCE_VARIABLE = "OCR_FALLBACK_MIN_CONFIDENCE"
-DEFAULT_MIN_CONFIDENCE = 0.80
+DEFAULT_MIN_CONFIDENCE = 0.50
 
 Verdict = Literal["no_text", "unparsed", "invalid", "valid"]
 """How one engine's read of a patch went: nothing read; read, but no known name or no number
@@ -201,7 +201,7 @@ def stock_strip(line: TextLine | None, rules: Rules) -> Interpreted[TextLine | N
 
 
 def min_confidence_from_environment() -> float:
-    """``OCR_FALLBACK_MIN_CONFIDENCE`` as a number from 0 to 1, by default 0.80.
+    """``OCR_FALLBACK_MIN_CONFIDENCE`` as a number from 0 to 1, by default 0.50.
 
     Raises ``ValueError`` for anything else.
     """

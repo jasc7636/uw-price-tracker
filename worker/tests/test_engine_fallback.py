@@ -186,7 +186,7 @@ def with_confidence(confidence: float) -> BlockChange:
 
 
 def test_goods_cells_read_with_low_confidence_are_read_again_unless_cut_off(tessdata_fast: OcrEngine) -> None:
-    first = Tampered(tessdata_fast, FIRST, "text", block=with_confidence(0.5))
+    first = Tampered(tessdata_fast, FIRST, "text", block=with_confidence(0.3))
     fallback = Tampered(tessdata_fast, FALLBACK)
 
     doc = process(first, fallback, POPUP)
@@ -215,7 +215,7 @@ def card_patches(first: Tampered) -> list[list[tuple[Patch, Image]]]:
 
 
 def test_patches_of_cut_off_cards_are_never_read_again(tessdata_fast: OcrEngine) -> None:
-    first = Tampered(tessdata_fast, FIRST, "text", block=with_confidence(0.5))
+    first = Tampered(tessdata_fast, FIRST, "text", block=with_confidence(0.3))
     first_stock = Tampered(first, FIRST, "stock", line=lambda _: None)
     fallback = Tampered(tessdata_fast, FALLBACK)
 
@@ -241,8 +241,8 @@ def read_stocks(doc: dict[str, Any]) -> list[dict[str, Any]]:
 def test_when_both_reads_validate_the_more_confident_is_kept_and_the_other_is_a_warning(
     tessdata_fast: OcrEngine,
 ) -> None:
-    first = Tampered(tessdata_fast, FIRST, "stock", line=misread("598", 0.6))
-    fallback = Tampered(tessdata_fast, FALLBACK, "stock", line=misread("1234", 0.5))
+    first = Tampered(tessdata_fast, FIRST, "stock", line=misread("598", 0.4))
+    fallback = Tampered(tessdata_fast, FALLBACK, "stock", line=misread("1234", 0.3))
 
     doc = process(first, fallback, PURCHASE)
 
@@ -273,15 +273,24 @@ def test_a_read_that_validates_beats_a_more_confident_one_that_does_not(tessdata
     assert stocks and all((s["value"], s["engine"]) == (598, FALLBACK) for s in stocks)
 
 
-@pytest.mark.parametrize(("setting", "read_again"), [(None, True), ("0.80", True), ("0.6", False), ("0.5", False)])
+@pytest.mark.parametrize(
+    ("setting", "confidence", "read_again"),
+    [
+        pytest.param(None, 0.49, True, id="default 0.5, below"),
+        pytest.param(None, 0.5, False, id="default 0.5, at it"),
+        pytest.param("0.80", 0.6, True, id="0.80, below"),
+        pytest.param("0.6", 0.6, False, id="0.6, at it"),
+        pytest.param("0.3", 0.4, False, id="0.3, above"),
+    ],
+)
 def test_the_minimum_confidence_comes_from_the_environment(
-    tessdata_fast: OcrEngine, monkeypatch: pytest.MonkeyPatch, setting: str | None, read_again: bool
+    tessdata_fast: OcrEngine, monkeypatch: pytest.MonkeyPatch, setting: str | None, confidence: float, read_again: bool
 ) -> None:
     if setting is None:
         monkeypatch.delenv("OCR_FALLBACK_MIN_CONFIDENCE", raising=False)
     else:
         monkeypatch.setenv("OCR_FALLBACK_MIN_CONFIDENCE", setting)
-    first = Tampered(tessdata_fast, FIRST, "stock", line=misread("598", 0.6))
+    first = Tampered(tessdata_fast, FIRST, "stock", line=misread("598", confidence))
     fallback = Tampered(tessdata_fast, FALLBACK)
 
     process(first, fallback, PURCHASE)

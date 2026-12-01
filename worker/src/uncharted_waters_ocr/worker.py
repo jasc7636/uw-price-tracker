@@ -20,7 +20,7 @@ because notifications aren't durable.
 Run it with ``python -m uncharted_waters_ocr.worker``. Configuration comes from the
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
 ``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
-(default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.80) and ``RULES_FILE``.
+(default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50) and ``RULES_FILE``.
 
 Both engines are loaded once at start-up: ``OCR_ENGINE`` reads every patch, and RapidOCR
 reads again the patches it can't be trusted on (see ``uncharted_waters_ocr.fallback``).
