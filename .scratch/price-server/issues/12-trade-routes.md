@@ -17,12 +17,21 @@ See the spec (stories 65–68; Implementation Decisions → Price calculation (r
 
 **Blocked by:** 10 — Full price consensus
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Routes are ranked by net gain, and each stop lists its sells and buys with quantity, unit price and amount.
-- [ ] Capacity and stock limits are respected, and `use_stock=false` ignores stock.
-- [ ] Goods already on board can be sold at any stop and count as described.
-- [ ] Porcelain (null weight) never appears in a route and causes a warning when it would have been relevant.
-- [ ] Too much cargo on board gives 422.
-- [ ] Results return quickly for 5 legs over 40 cities and 20 goods on the target VPS.
-- [ ] Seam 1 tests cover a known best route on prepared prices, the stock limits, cargo on board, warnings and the 422.
+- [x] Routes are ranked by net gain, and each stop lists its sells and buys with quantity, unit price and amount.
+- [x] Capacity and stock limits are respected, and `use_stock=false` ignores stock.
+- [x] Goods already on board can be sold at any stop and count as described.
+- [x] Porcelain (null weight) never appears in a route and causes a warning when it would have been relevant.
+- [x] Too much cargo on board gives 422.
+- [x] Results return quickly for 5 legs over 40 cities and 20 goods on the target VPS.
+- [x] Seam 1 tests cover a known best route on prepared prices, the stock limits, cargo on board, warnings and the 422.
+
+## Comments
+
+- Speed was measured locally, not on the VPS: 15–20 ms for 5 legs over 40 cities and 20 goods with 50 routes, about 90 ms with 8 goods on board. The Seam 1 test fails above 2 s.
+- Goods bought at a stop are sold at the next stop; each sailing's hold is filled greedily by gain per weight, in whole units. The search is exact over the order of cities and the stop where each good on board is sold, and lists each sequence of cities once, at its best.
+- Every stop buys or sells something, except a start city given as `from`, which may also trade nothing. Without `from`, the first stop must trade.
+- A second visit to a city may buy its full stock again: the game's refill tokens restock a city.
+- Open: more than 8 different goods on board that sell somewhere give `422`, a performance limit the contract doesn't list. Either add it to the contract or approximate beyond 8.
+- Open: the contract says the ship buys "for the next stop" in `listRoutes` but "for later stops" in `RouteStop.buy`. The server follows "next stop", so cargo is never carried past a stop.
