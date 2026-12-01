@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ type Server struct {
 	queue        QueueLimits
 	schedule     prices.Schedule
 	now          func() time.Time
+	logger       *slog.Logger
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)

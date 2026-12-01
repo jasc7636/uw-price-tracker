@@ -4,8 +4,8 @@
 #   docker build -f server/Dockerfile -t uw-server .   # from the repository root
 #
 # The build context is the repository root so that the image can copy the
-# shared result-document schema (api/), and later the shared rules file
-# (rules/); server/Dockerfile.dockerignore limits what is sent.
+# shared result-document schema (api/) and the shared rules file (rules/);
+# server/Dockerfile.dockerignore limits what is sent.
 FROM golang:1.27.2-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d AS build
 
 WORKDIR /src
@@ -15,6 +15,9 @@ COPY server/ ./
 # The shared result-document schema, which complete_job validates against,
 # over the server's copy.
 COPY api/result-document.schema.json internal/db/
+# The shared rules file and its schema, as the server's built-in game data,
+# over the server's copies.
+COPY rules/rules.json rules/rules.schema.json internal/rules/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 

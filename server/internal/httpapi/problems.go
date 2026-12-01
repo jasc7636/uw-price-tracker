@@ -16,6 +16,7 @@ const (
 	problemNotFound            = "/problems/not-found"
 	problemMethodNotAllowed    = "/problems/method-not-allowed"
 	problemValidation          = "/problems/validation"
+	problemConflict            = "/problems/conflict"
 	problemUnsupportedMedia    = "/problems/unsupported-media-type"
 	problemTooLarge            = "/problems/payload-too-large"
 	problemQueueFull           = "/problems/queue-full"

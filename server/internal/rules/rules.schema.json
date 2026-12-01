@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Uncharted Waters game rules",
+  "description": "Game data that the server and the OCR worker validate readings against. Item names must be unique; the loaders check that too, since JSON Schema can't.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cities", "items", "price_pct", "price_check", "stock", "name_match_threshold"],
+  "properties": {
+    "$schema": {
+      "description": "Path or URL of this schema, for editors.",
+      "type": "string"
+    },
+    "cities": {
+      "description": "Every city in the game, spelled as the game shows it.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "items": {
+      "description": "Every good in the game, spelled as the game shows it.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/item" }
+    },
+    "price_pct": {
+      "description": "The plausible price percentages (of the base price), inclusive.",
+      "$ref": "#/$defs/range"
+    },
+    "price_check": {
+      "description": "How a price is checked against its good's base price and its percentage. rounded_pct: consistent when round(price × 100 ÷ base price) equals the percentage, rounding halves up.",
+      "enum": ["rounded_pct"]
+    },
+    "stock": {
+      "description": "The plausible stock of a good in a market, inclusive, as the game shows it as a number. A sold-out good shows \"Sold out\" instead and has stock 0, which is plausible regardless.",
+      "$ref": "#/$defs/range"
+    },
+    "name_match_threshold": {
+      "description": "A city or good name read by OCR is matched only when its best similarity score (0-100) reaches this.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "weight", "base_price"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "weight": {
+          "description": "Weight per unit; null while unknown, which skips the weight check.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "base_price": {
+          "description": "The price at 100 %; null while unknown, which skips the price check.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        }
+      }
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "integer", "minimum": 0 },
+        "max": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

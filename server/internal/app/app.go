@@ -16,6 +16,7 @@ import (
 	"uncharted-waters/server/internal/httpapi"
 	"uncharted-waters/server/internal/media"
 	"uncharted-waters/server/internal/observations"
+	"uncharted-waters/server/internal/rules"
 )
 
 // App is a started server: migrated database, ready handler.
@@ -36,8 +37,14 @@ const (
 	cleanupInterval = 15 * time.Minute
 )
 
-// New connects to the database, runs the migrations and builds the handler.
+// New loads the rules file, connects to the database, runs the migrations
+// and builds the handler. A rules file that doesn't match its schema stops
+// it.
 func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
+	gameRules, err := rules.Load(cfg.RulesFile)
+	if err != nil {
+		return nil, err
+	}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
@@ -61,7 +68,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		pool.Close()
 		return nil, err
 	}
-	obsStore := observations.NewStore(pool)
+	obsStore := observations.NewStore(pool, gameRules)
 	handler, err := httpapi.NewHandler(httpapi.Options{
 		Store:        store,
 		Observations: obsStore,

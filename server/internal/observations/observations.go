@@ -1,7 +1,8 @@
 // Package observations stores observations, their readings and their jobs
 // in Postgres. The OCR workers fill in the readings through the database's
-// queue functions (claim_job, complete_job, fail_job); this package only
-// creates observations with their jobs and reads them back.
+// queue functions (claim_job, complete_job, fail_job); this package creates
+// observations with their jobs, reads them back, and applies the edits and
+// deletions of uploaders and admins.
 package observations
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"uncharted-waters/server/internal/prices"
+	"uncharted-waters/server/internal/rules"
 )
 
 // JobsChannel is the notification channel that wakes waiting workers when
@@ -94,12 +96,13 @@ type querier interface {
 
 // Store keeps observations in Postgres.
 type Store struct {
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	rules *rules.Rules
 }
 
-// NewStore returns a store on pool.
-func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+// NewStore returns a store on pool that checks edited readings against r.
+func NewStore(pool *pgxpool.Pool, r *rules.Rules) *Store {
+	return &Store{pool: pool, rules: r}
 }
 
 // CheckRoom returns a *QueueFullError when the alliance or the server
@@ -132,6 +135,9 @@ type Queued struct {
 	// Duplicate is set when the alliance already had an observation of the
 	// same file; it is that observation, and nothing new was stored.
 	Duplicate bool
+	// Editable is set when the upload's edit token covers the observation:
+	// it is new.
+	Editable bool
 }
 
 // Queue commits the new observations of one upload together with their
@@ -141,13 +147,17 @@ type Queued struct {
 // deletes its media file. The results are in the order of files, and the
 // jobs are queued in that order.
 //
+// The new observations are covered by the edit token with the SHA-256
+// editTokenHash, which is stored only when there is at least one; Editable
+// tells which results it covers.
+//
 // When the new files would take the alliance or the server over its cap,
 // nothing is committed and the error is a *QueueFullError. Duplicates don't
 // count. Commits are serialised (the alliance's row, then a server-wide
 // lock), so that concurrent uploads can't together exceed a cap, and so that
 // of concurrent uploads of the same file the later one sees the earlier one's
 // observation.
-func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New, caps Caps) ([]Queued, error) {
+func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New, caps Caps, editTokenHash []byte) ([]Queued, error) {
 	queued := make([]Queued, len(files))
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT FROM alliances WHERE id = $1 FOR UPDATE", allianceID); err != nil {
@@ -160,7 +170,7 @@ func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Ti
 		if err != nil {
 			return err
 		}
-		newJobs := 0
+		var newIDs []string
 		for i, f := range files {
 			// Of two copies in one request, the first is the new one.
 			tag, err := tx.Exec(ctx, `
@@ -190,14 +200,26 @@ func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Ti
 			); err != nil {
 				return fmt.Errorf("inserting job: %w", err)
 			}
-			queued[i] = Queued{ID: f.ID, Kind: f.Kind, Status: "queued"}
-			newJobs++
+			queued[i] = Queued{ID: f.ID, Kind: f.Kind, Status: "queued", Editable: true}
+			newIDs = append(newIDs, f.ID)
 		}
-		if newJobs == 0 {
+		if len(newIDs) == 0 {
 			return nil
 		}
-		if err := before.admit(caps, newJobs); err != nil {
+		if err := before.admit(caps, len(newIDs)); err != nil {
 			return err
+		}
+		var tokenID int64
+		if err := tx.QueryRow(ctx,
+			"INSERT INTO edit_tokens (alliance_id, token_hash, created_at) VALUES ($1, $2, $3) RETURNING id",
+			allianceID, editTokenHash, uploadedAt,
+		).Scan(&tokenID); err != nil {
+			return fmt.Errorf("storing the edit token: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			"UPDATE observations SET edit_token_id = $1 WHERE id = ANY($2)", tokenID, newIDs,
+		); err != nil {
+			return fmt.Errorf("linking the edit token: %w", err)
 		}
 		// Delivered when the transaction commits.
 		_, err = tx.Exec(ctx, "SELECT pg_notify($1, '')", JobsChannel)

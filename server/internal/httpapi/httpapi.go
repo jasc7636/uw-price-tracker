@@ -44,6 +44,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		queue:        opts.Queue,
 		schedule:     opts.Schedule,
 		now:          opts.Now,
+		logger:       opts.Logger,
 	}
 
 	strict := api.NewStrictHandlerWithOptions(srv, []api.StrictMiddlewareFunc{withRequest}, api.StrictHTTPServerOptions{

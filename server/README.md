@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
 
 ## Layout
 
@@ -25,6 +25,7 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 | `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
 | `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
+| `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
 
@@ -33,7 +34,8 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 - The token comes from `Authorization: Bearer <token>` or `?token=<token>`. Both present and different: `400`.
 - Missing, unknown or rotated tokens all get the same `401`. A valid token whose role the operation doesn't allow gets `403`.
 - The roles each operation allows are read from the contract: `security: []` means no token, otherwise `x-roles`.
-- Admin tokens are stored as SHA-256 hashes only. Member tokens are stored as a SHA-256 hash (for lookup) and encrypted with AES-256-GCM under `MEMBER_TOKEN_KEY`, so the member link can be shown again.
+- Admin and edit tokens are stored as SHA-256 hashes only. Member tokens are stored as a SHA-256 hash (for lookup) and encrypted with AES-256-GCM under `MEMBER_TOKEN_KEY`, so the member link can be shown again.
+- An edit token (`uwe_…`) covers the observations its upload created and allows only `PATCH` and `DELETE` on them (`403` on other observations). It never expires and doesn't change when the links are rotated. Once all its observations are deleted it is unknown: `401`.
 - The `token` query parameter is never logged: the access log drops it, and requests are passed on without it. Headers aren't logged.
 
 ## Uploads
@@ -49,6 +51,7 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 - `captured_at` comes from, in this order: the EXIF `DateTimeOriginal`, `DateTimeDigitized` or `DateTime` (JPEG APP1, PNG `eXIf`, WebP `EXIF`), with its `OffsetTime*` tag if there is one; the creation time in the movie header (UTC); the upload time. Dates in file names (`Screenshot_20251103-174706`) aren't used: they are the phone's local time, of an unknown zone. EXIF times without an offset are taken as UTC. Times before 2000 are ignored; a time after the upload is replaced by the upload time.
 - **Duplicates:** observations are unique per (alliance, SHA-256 of the file). A file the alliance already has, also earlier in the same request, returns the existing observation with `duplicate: true` and `editable: false`; nothing is stored and no job is created. The check runs when committing, so concurrent uploads of the same file also end with one observation.
 - Accepted files are renamed to `<MEDIA_DIR>/<alliance id>/<observation id>.<ext>` before their observations and jobs are committed, all files of a request in one transaction, so there is never an observation without its file. The commit notifies `uw_jobs`, which wakes waiting workers. If the request fails or is interrupted, nothing is committed and its files are removed. The files of a duplicate are removed after the commit.
+- **Edit token:** the answer carries one `edit_token` covering every observation the request created (those with `editable: true`), shown only this once. It is left out when no file was new (only duplicates).
 - The answer is `202` when at least one file was accepted, new or duplicate. Otherwise `415` when no file has a supported type, `413` when every file is too large, else `400`; the problem lists each file's reason under `errors`.
 - **Queue caps:** an alliance may have at most `QUEUE_MAX_PER_ALLIANCE` files waiting for or in processing (observations `queued` or `processing`), all alliances together `QUEUE_MAX_TOTAL`. A video counts as one file; duplicates and rejected files don't count. The caps are checked twice, both times answering `429` with the problem type `queue-full`:
   1. before the body is read: when the alliance or the server is already at its cap;
@@ -100,6 +103,20 @@ The jobs table and the functions the workers call are created by the migrations 
 
 `GET /observations/{oid}/media` serves the file with the content type detected at upload, through `http.ServeContent`: `Range` (206, multipart ranges, 416 as a problem with `Content-Range: bytes */<size>`), `If-None-Match` / `If-Range` against a strong `ETag` (the file's SHA-256), `If-Modified-Since` against the upload time (`Last-Modified`). It sends `Cache-Control: private, no-cache` and `X-Content-Type-Options: nosniff`. A file missing from the folder is `404`, like an observation of another alliance.
 
+## Edits
+
+`PATCH /observations/{oid}` and `DELETE /observations/{oid}` take the admin token, or the edit token of the upload that created the observation.
+
+- `PATCH` changes `captured_at` and the readings, all or nothing. Each entry of `readings` is told apart by its fields: `id` with `delete: true` deletes the reading, `id` with fields updates it, no `id` adds one. The answer is the observation as it is now, with statuses and counts calculated again.
+- **Checks:** an updated reading is checked again as a whole (its current values with the change applied), an added one as given, against the rules file: a city and a good of the game, a price and a percentage, the percentage in the plausible range, `round(price × 100 ÷ base price) = percentage` (skipped while the good's base price is unknown), and a stock in the plausible range, `0` (sold out) or `null`. Readings carry no weight, so there is no weight check. `captured_at` must lie between 2000 and the upload time. Any failure answers `422`, with one entry per problem in `errors` pointing at the field in the request body (`/readings/1/price`, `/captured_at`; for a price that doesn't fit its percentage, at whichever of the two the change set), and nothing is stored. A body of the wrong shape (unknown fields, wrong types, `delete: false`, an added reading without its city, good, price or percentage) is `400`.
+- Updated and added readings get `edited_by` (`uploader` with the edit token, `admin` with the admin token) and `edited_at`, and are no longer rejected. An update changes only the values: the OCR's raw text, confidence and engine stay. Added readings have none, and get the ids `a_01`, `a_02`, …, which aren't given out again after a deletion.
+- An observation `queued` or `processing` can't be changed: `409`, so the worker can't overwrite an edit.
+- `DELETE` removes the observation with its readings and job, commits, then removes the media file (a file that can't be removed is left to the cleanup). An edit token none of whose observations is left is removed with the last one.
+
+## Rules file
+
+The game data comes from the shared rules file [`../rules/rules.json`](../rules/rules.json). The server builds in a copy of it and of its schema (`internal/rules/`; a test fails while the copies differ, and the image copies the shared files over them). `RULES_FILE` names another rules file. At startup the file is checked against the built-in schema, and for what the schema can't express (each good listed once, ranges in order); a file that fails stops the server with the problems.
+
 ## Configuration
 
 Environment variables:
@@ -119,6 +136,7 @@ Environment variables:
 | `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_VIDEO_SECONDS` | `180` | Longest video accepted; longer ones are rejected as `video_too_long`. |
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |
+| `RULES_FILE`       | built-in copy | Path of the shared rules file; see "Rules file". |
 | `LISTEN_ADDR`      | `:8080` | HTTP listen address. TLS is Caddy's job. |
 
 For Compose, the variables go into `../.env`; see [`../.env.example`](../.env.example).

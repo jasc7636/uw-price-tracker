@@ -4,9 +4,9 @@
 //
 //	uwm_… member: read everything, upload
 //	uwa_… admin:  everything
-//	uwe_… edit:   change the observations of one upload (not issued yet)
+//	uwe_… edit:   change or delete the observations of one upload
 //
-// Admin tokens are stored only as SHA-256 hashes. Member tokens are stored as
+// Admin and edit tokens are stored only as SHA-256 hashes. Member tokens are stored as
 // a SHA-256 hash, to look them up, and encrypted with a key from the
 // environment, so that the member link can be shown again.
 package access
@@ -40,6 +40,7 @@ const (
 const (
 	memberPrefix = "uwm_"
 	adminPrefix  = "uwa_"
+	editPrefix   = "uwe_"
 )
 
 // KeySize is the length of the member-token encryption key (AES-256).
@@ -53,6 +54,9 @@ var ErrUnknownToken = errors.New("unknown token")
 type Principal struct {
 	AllianceID string
 	Role       Role
+	// EditToken is the id of an edit token (RoleEdit), which covers the
+	// observations of one upload; 0 for the other roles.
+	EditToken int64
 }
 
 // Alliance is an alliance with its member token.
@@ -126,6 +130,8 @@ func (s *Store) Resolve(ctx context.Context, token string) (Principal, error) {
 		column, role = "member_token_hash", RoleMember
 	case strings.HasPrefix(token, adminPrefix):
 		column, role = "admin_token_hash", RoleAdmin
+	case strings.HasPrefix(token, editPrefix):
+		return s.resolveEditToken(ctx, token)
 	default:
 		return Principal{}, ErrUnknownToken
 	}
@@ -139,6 +145,32 @@ func (s *Store) Resolve(ctx context.Context, token string) (Principal, error) {
 		return Principal{}, fmt.Errorf("resolving token: %w", err)
 	}
 	return Principal{AllianceID: id, Role: role}, nil
+}
+
+// resolveEditToken returns the alliance of an edit token, or
+// ErrUnknownToken. A token whose observations are all deleted is unknown.
+func (s *Store) resolveEditToken(ctx context.Context, token string) (Principal, error) {
+	h := hash(token)
+	p := Principal{Role: RoleEdit}
+	err := s.pool.QueryRow(ctx, `
+		SELECT t.id, t.alliance_id FROM edit_tokens t
+		WHERE t.token_hash = $1 AND EXISTS (SELECT FROM observations o WHERE o.edit_token_id = t.id)`,
+		h[:]).Scan(&p.EditToken, &p.AllianceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Principal{}, ErrUnknownToken
+	}
+	if err != nil {
+		return Principal{}, fmt.Errorf("resolving edit token: %w", err)
+	}
+	return p, nil
+}
+
+// NewEditToken returns a fresh edit token and its SHA-256 hash, which is
+// what gets stored.
+func NewEditToken() (token string, tokenHash []byte) {
+	token = newToken(editPrefix)
+	h := hash(token)
+	return token, h[:]
 }
 
 // Alliance returns the alliance with the given id, including its member token.

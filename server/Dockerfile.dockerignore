@@ -7,4 +7,6 @@
 !server/cmd/
 !server/internal/
 !api/result-document.schema.json
+!rules/rules.json
+!rules/rules.schema.json
 **/*_test.go

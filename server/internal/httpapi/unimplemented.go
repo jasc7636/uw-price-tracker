@@ -27,14 +27,6 @@ func (unimplemented) GetCoverage(context.Context, api.GetCoverageRequestObject) 
 	return nil, errNotImplemented
 }
 
-func (unimplemented) DeleteObservation(context.Context, api.DeleteObservationRequestObject) (api.DeleteObservationResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (unimplemented) UpdateObservation(context.Context, api.UpdateObservationRequestObject) (api.UpdateObservationResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) ListRoutes(context.Context, api.ListRoutesRequestObject) (api.ListRoutesResponseObject, error) {
 	return nil, errNotImplemented
 }

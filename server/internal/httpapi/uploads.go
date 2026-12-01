@@ -13,6 +13,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/api"
 	"uncharted-waters/server/internal/media"
 	"uncharted-waters/server/internal/mediainfo"
@@ -154,12 +155,17 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 	if len(accepted) == 0 { // only duplicates
 		return api.CreateUpload202JSONResponse{Observations: results}, nil
 	}
-	queued, err := s.observations.Queue(ctx, p.AllianceID, uploadedAt, accepted, s.queue.Caps)
+	editToken, editTokenHash := access.NewEditToken()
+	queued, err := s.observations.Queue(ctx, p.AllianceID, uploadedAt, accepted, s.queue.Caps, editTokenHash)
 	if err != nil {
 		return s.queueFullResponse(err) // the deferred cleanup removes the files
 	}
 	committed = true
+	out := api.CreateUpload202JSONResponse{Observations: results}
 	for i, q := range queued {
+		if q.Editable {
+			out.EditToken = &editToken
+		}
 		setObservation(&results[resultIndex[i]], q)
 		if q.Duplicate {
 			// A copy earlier in this request, or uploaded at the same time:
@@ -168,7 +174,7 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 			_ = s.media.Delete(accepted[i].MediaPath)
 		}
 	}
-	return api.CreateUpload202JSONResponse{Observations: results}, nil
+	return out, nil
 }
 
 // queueFullResponse turns a *observations.QueueFullError into its 429
@@ -202,7 +208,7 @@ func (s *Server) queueFullResponse(err error) (api.CreateUploadResponseObject, e
 // setObservation fills in the observation an uploaded file ended up with.
 func setObservation(r *api.UploadedFile, q observations.Queued) {
 	id, kind, status := q.ID, api.UploadedFileKind(q.Kind), api.ObservationStatus(q.Status)
-	duplicate, editable := q.Duplicate, false // edit tokens come with a later ticket
+	duplicate, editable := q.Duplicate, q.Editable
 	r.Id, r.Kind, r.Status, r.Duplicate, r.Editable = &id, &kind, &status, &duplicate, &editable
 }
 

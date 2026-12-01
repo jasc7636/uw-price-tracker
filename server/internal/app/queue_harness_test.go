@@ -189,6 +189,7 @@ type reading struct {
 	} `json:"location"`
 	Warnings []string `json:"warnings"`
 	EditedBy *string  `json:"edited_by"`
+	EditedAt *string  `json:"edited_at"`
 }
 
 type extractedValue struct {

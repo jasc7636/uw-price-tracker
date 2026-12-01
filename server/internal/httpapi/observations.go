@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"net/http"
 
 	"uncharted-waters/server/internal/api"
 	"uncharted-waters/server/internal/observations"
@@ -17,23 +16,33 @@ func (s *Server) GetObservation(ctx context.Context, req api.GetObservationReque
 	if !ok {
 		return nil, errors.New("GetObservation without a principal")
 	}
-	cycle, err := s.currentCycle(ctx, p.AllianceID)
-	if err != nil {
-		return nil, err
-	}
-	o, err := s.observations.Get(ctx, p.AllianceID, req.Oid, cycle)
+	o, err := s.observation(ctx, p.AllianceID, req.Oid)
 	if errors.Is(err, observations.ErrNotFound) {
 		return api.GetObservation404ApplicationProblemPlusJSONResponse{
-			NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(
-				newProblem(http.StatusNotFound, problemNotFound, "The alliance has no such observation.")),
+			NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(observationNotFound()),
 		}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return api.GetObservation200JSONResponse(o), nil
+}
+
+// observation returns the alliance's observation id with its readings, or
+// observations.ErrNotFound. Reading statuses are calculated now, against
+// the current prices.
+func (s *Server) observation(ctx context.Context, allianceID, id string) (api.Observation, error) {
+	cycle, err := s.currentCycle(ctx, allianceID)
+	if err != nil {
+		return api.Observation{}, err
+	}
+	o, err := s.observations.Get(ctx, allianceID, id, cycle)
+	if err != nil {
+		return api.Observation{}, err
+	}
 
 	summary := apiSummary(o.Summary)
-	out := api.GetObservation200JSONResponse{
+	out := api.Observation{
 		Id:           summary.Id,
 		Kind:         api.ObservationKind(summary.Kind),
 		Status:       summary.Status,

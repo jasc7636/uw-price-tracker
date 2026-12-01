@@ -62,6 +62,9 @@ type Config struct {
 	// PriceResets is the price reset schedule (PRICE_RESET_TIMES_UTC, default
 	// 08:00,11:00,14:00,17:00,20:00).
 	PriceResets prices.Schedule
+	// RulesFile is the shared rules file (RULES_FILE); empty means the copy
+	// built into the server. It is checked against its schema at startup.
+	RulesFile string
 
 	// Now is the clock; nil means time.Now. Not read from the environment.
 	Now func() time.Time
@@ -73,6 +76,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		ListenAddr:  getenv("LISTEN_ADDR"),
 		DatabaseURL: getenv("DATABASE_URL"),
 		Domain:      strings.TrimSpace(getenv("DOMAIN")),
+		RulesFile:   strings.TrimSpace(getenv("RULES_FILE")),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = ":8080"

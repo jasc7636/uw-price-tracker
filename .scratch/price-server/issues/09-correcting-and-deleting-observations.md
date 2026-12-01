@@ -19,14 +19,23 @@ See the spec (stories 20–21, 44–50; Implementation Decisions → Rules loade
 
 **Blocked by:** 05 — Tracer bullet: screenshot upload to price
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The upload response carries an edit token exactly when at least one new file was accepted, and it covers exactly those observations.
-- [ ] `PATCH` with the edit token works on its own observations and gives 403 on others. The admin token works on all.
-- [ ] Update, delete and add all work in one request. The response is the updated observation.
-- [ ] Inconsistent values (e.g. a price that doesn't round to the given percentage) give 422 with a field pointer, and nothing changes.
-- [ ] Changing `captured_at` moves readings between cycles, and prices reflect it.
-- [ ] `PATCH` on a queued or processing observation gives 409.
-- [ ] `DELETE` removes row, readings and file. An edit token whose observations are all gone gets 401.
-- [ ] The server refuses to start with a rules file that violates the schema.
-- [ ] Seam 1 tests cover all of the above.
+- [x] The upload response carries an edit token exactly when at least one new file was accepted, and it covers exactly those observations.
+- [x] `PATCH` with the edit token works on its own observations and gives 403 on others. The admin token works on all.
+- [x] Update, delete and add all work in one request. The response is the updated observation.
+- [x] Inconsistent values (e.g. a price that doesn't round to the given percentage) give 422 with a field pointer, and nothing changes.
+- [x] Changing `captured_at` moves readings between cycles, and prices reflect it.
+- [x] `PATCH` on a queued or processing observation gives 409.
+- [x] `DELETE` removes row, readings and file. An edit token whose observations are all gone gets 401.
+- [x] The server refuses to start with a rules file that violates the schema.
+- [x] Seam 1 tests cover all of the above.
+
+## Comments
+
+- The rules file has no weight field to check in `PATCH`: readings don't store a weight, and the contract's `ReadingUpdate`/`ReadingAdd` have none. The server loads the weights (for routes later) but runs no weight check.
+- An updated reading is checked again as a whole, so editing one field of a reading that is still invalid elsewhere (no city, a price that doesn't fit its percentage) gets `422` pointing at that other field. A successful edit clears `rejected`.
+- Link rotation is still `501` (issue 15). Edit tokens are stored apart from the alliance's tokens, so rotating won't touch them; the "survive rotation" test belongs with 15.
+- `DELETE` has no `409` in the contract and is allowed while queued or processing: the job goes with the observation and `complete_job` returns false (tested).
+- Prices don't apply the edit precedence yet (issue 10). Added readings have no confidence, so until then they weigh 0 in the vote.
+- The observation's `cities` list stays as the worker reported it; edits that change a reading's city don't update it.

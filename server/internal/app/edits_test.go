@@ -1,0 +1,366 @@
+package app_test
+
+import (
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAnUploadGetsOneEditTokenForItsNewFiles(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	known := pngFile("known.png")
+	h.uploadOne(a.memberToken(), known)
+
+	fresh := pngFile("fresh.png")
+	r := h.upload(a.memberToken(), fresh, known, pngFile("second.png"), fresh, uploadFile{name: "notes.txt", data: []byte("hello")})
+
+	if r.status != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body %s", r.status, r.body)
+	}
+	var res uploadResult
+	r.json(t, &res)
+	if res.EditToken == nil || !strings.HasPrefix(*res.EditToken, "uwe_") {
+		t.Fatalf("edit_token = %v, want an edit token; body %s", res.EditToken, r.body)
+	}
+	wantEditable := []bool{true, false, true, false} // new, already known, new, copy within the request
+	for i, want := range wantEditable {
+		got := res.Observations[i]
+		if got.Editable == nil || *got.Editable != want {
+			t.Errorf("%s (#%d): editable = %v, want %v", got.File, i, got.Editable, want)
+		}
+	}
+	if e := res.Observations[4].Editable; e != nil && *e {
+		t.Errorf("the rejected file is editable")
+	}
+}
+
+func TestAnUploadWithoutNewFilesHasNoEditToken(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	known := pngFile("known.png")
+	h.uploadOne(a.memberToken(), known)
+
+	r := h.upload(a.memberToken(), known)
+
+	if r.status != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body %s", r.status, r.body)
+	}
+	var res uploadResult
+	r.json(t, &res)
+	if res.EditToken != nil {
+		t.Errorf("edit_token = %q, want none: nothing new was accepted", *res.EditToken)
+	}
+	if strings.Contains(string(r.body), "edit_token") {
+		t.Errorf("body %s mentions edit_token, want it left out", r.body)
+	}
+}
+
+// processEditable uploads a file, lets a worker complete its job with doc
+// and returns the observation id with the upload's edit token.
+func (h *harness) processEditable(token string, doc map[string]any) (id, editToken string) {
+	h.t.Helper()
+	r := h.upload(token, pngFile("shot.png"))
+	var res uploadResult
+	r.json(h.t, &res)
+	if r.status != http.StatusAccepted || res.EditToken == nil {
+		h.t.Fatalf("upload: status %d, body %s; want 202 with an edit token", r.status, r.body)
+	}
+	id = res.Observations[0].ID
+	w := h.worker()
+	job := w.mustClaim()
+	if job.ObservationID != id || !w.complete(job, doc) {
+		h.t.Fatalf("completing the job of %s failed", id)
+	}
+	return id, *res.EditToken
+}
+
+// patch sends PATCH /observations/{id} with body and token.
+func (h *harness) patch(token, id string, body any) response {
+	h.t.Helper()
+	return h.do(request{method: "PATCH", path: "/observations/" + id, bearer: token, body: body})
+}
+
+// mustPatch patches and fails the test unless the answer is 200 with the
+// observation.
+func (h *harness) mustPatch(token, id string, body any) observation {
+	h.t.Helper()
+	r := h.patch(token, id, body)
+	if r.status != http.StatusOK {
+		h.t.Fatalf("PATCH /observations/%s: status %d, body %s", id, r.status, r.body)
+	}
+	var o observation
+	r.json(h.t, &o)
+	return o
+}
+
+// readingByID returns the observation's reading with the id, or nil.
+func (o observation) readingByID(id string) *reading {
+	for i := range o.Readings {
+		if o.Readings[i].ID == id {
+			return &o.Readings[i]
+		}
+	}
+	return nil
+}
+
+func TestTheUploaderCorrectsAReadingWithTheEditToken(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(
+		ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95),
+		ocrReading("Seville", "Pearls", 712, 95, 30, 0.9),
+	))
+	h.clock.Set(startTime.Add(5 * time.Minute))
+
+	o := h.mustPatch(editToken, id, map[string]any{
+		"readings": []any{map[string]any{"id": "r_01", "price": 440, "price_pct": 88, "stock": 0}},
+	})
+
+	r := o.readingByID("r_01")
+	if r == nil {
+		t.Fatalf("readings = %+v, want r_01", o.Readings)
+	}
+	if r.Price.Value != 440.0 || r.PricePct.Value != 88.0 || r.Stock.Value != 0.0 {
+		t.Errorf("r_01 = price %v, percentage %v, stock %v; want 440, 88, 0", r.Price.Value, r.PricePct.Value, r.Stock.Value)
+	}
+	// Only the value changes: what the OCR read stays.
+	if r.Price.Raw == nil || *r.Price.Raw != "412 88%" || r.Price.Confidence == nil || *r.Price.Confidence != 0.95 ||
+		r.Price.Engine == nil || *r.Price.Engine != "tessdata_fast" {
+		t.Errorf("r_01 price = %+v, want the OCR's raw text, confidence and engine kept", r.Price)
+	}
+	if r.EditedBy == nil || *r.EditedBy != "uploader" || r.EditedAt == nil || *r.EditedAt != "2026-11-30T12:39:00Z" {
+		t.Errorf("r_01 edited by %v at %v, want uploader at 2026-11-30T12:39:00Z", r.EditedBy, r.EditedAt)
+	}
+	if other := o.readingByID("r_02"); other == nil || other.EditedBy != nil || other.Price.Value != 712.0 {
+		t.Errorf("r_02 = %+v, want it unchanged", other)
+	}
+	if o.EditedBy == nil || *o.EditedBy != "uploader" {
+		t.Errorf("observation edited_by = %v, want uploader", o.EditedBy)
+	}
+	if got := h.getObservation(a.memberToken(), id).readingByID("r_01"); got == nil || got.Price.Value != 440.0 {
+		t.Errorf("GET after the edit: r_01 = %+v, want price 440", got)
+	}
+}
+
+func TestAnEditTokenOnlyCoversItsOwnUpload(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	_, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95)))
+	other, _ := h.processEditable(a.memberToken(), resultDoc(ocrReading("Lisbon", "Tobacco", 450, 90, 80, 0.95)))
+	change := map[string]any{"readings": []any{map[string]any{"id": "r_01", "stock": 10}}}
+
+	wantProblem(t, h.patch(editToken, other, change), http.StatusForbidden)
+	wantProblem(t, h.do(request{method: "DELETE", path: "/observations/" + other, bearer: editToken}), http.StatusForbidden)
+	if r := h.getObservation(a.memberToken(), other).readingByID("r_01"); r.Stock.Value != 80.0 {
+		t.Errorf("stock = %v, want the other upload unchanged at 80", r.Stock.Value)
+	}
+
+	// The admin token works on every observation; the member token on none.
+	o := h.mustPatch(a.adminToken(), other, change)
+	if r := o.readingByID("r_01"); r.Stock.Value != 10.0 || r.EditedBy == nil || *r.EditedBy != "admin" {
+		t.Errorf("after the admin's edit r_01 = %+v, want stock 10 edited by admin", r)
+	}
+	wantProblem(t, h.patch(a.memberToken(), other, change), http.StatusForbidden)
+
+	// Another alliance's observation isn't found, also with its admin token.
+	b := h.createAlliance("Southern Traders")
+	wantProblem(t, h.patch(b.adminToken(), other, change), http.StatusNotFound)
+}
+
+func TestOneRequestUpdatesDeletesAndAddsReadings(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(
+		ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95),
+		ocrReading("Seville", "Pearls", 712, 95, 30, 0.9),
+		rejectedReading(ocrReading("Seville", "Dye", 99, 95, 10, 0.6), "implausible"),
+	))
+
+	o := h.mustPatch(editToken, id, map[string]any{
+		"readings": []any{
+			map[string]any{"id": "r_02", "delete": true},
+			map[string]any{"id": "r_03", "price": 285}, // 285 is 95 % of Dye's 300
+			map[string]any{"city": "Seville", "item": "Cloth", "price": 240, "price_pct": 96, "stock": nil},
+		},
+	})
+
+	var ids []string
+	for _, r := range o.Readings {
+		ids = append(ids, r.ID)
+	}
+	if !slices.Equal(ids, []string{"r_01", "r_03", "a_01"}) {
+		t.Fatalf("readings = %v, want r_01, r_03 and the added a_01", ids)
+	}
+	fixed := o.readingByID("r_03")
+	if fixed.Status != "current" || fixed.Reason != nil || fixed.Price.Value != 285.0 {
+		t.Errorf("r_03 = %+v (reason %v), want the corrected reading current, no longer rejected", fixed, fixed.Reason)
+	}
+	added := o.readingByID("a_01")
+	if added.City.Value != "Seville" || added.Item.Value != "Cloth" || added.Price.Value != 240.0 ||
+		added.PricePct.Value != 96.0 || added.Stock != nil {
+		t.Errorf("a_01 = %+v, want Seville Cloth 240 at 96 %% without stock", added)
+	}
+	if added.Price.Raw != nil || added.Price.Confidence != nil || added.Price.Engine != nil {
+		t.Errorf("a_01 price = %+v, want raw, confidence and engine null", added.Price)
+	}
+	if added.EditedBy == nil || *added.EditedBy != "uploader" || added.EditedAt == nil {
+		t.Errorf("a_01 edited by %v at %v, want the uploader now", added.EditedBy, added.EditedAt)
+	}
+	if want := (counts{Readings: 3, Current: 3}); o.Summary != want {
+		t.Errorf("summary = %+v, want %+v", o.Summary, want)
+	}
+
+	// Ids of added readings aren't given out again.
+	o = h.mustPatch(editToken, id, map[string]any{"readings": []any{
+		map[string]any{"id": "a_01", "delete": true},
+		map[string]any{"city": "Seville", "item": "Fish", "price": 70, "price_pct": 100},
+	}})
+	if r := o.readingByID("a_02"); r == nil || o.readingByID("a_01") != nil {
+		t.Errorf("readings = %+v, want a_01 deleted and the new reading a_02", o.Readings)
+	}
+}
+
+func TestValuesThatFailTheRulesAreRefusedWithAPointer(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	noCity := ocrReading("Seville", "Tea Leaves", 450, 100, 5, 0.9)
+	noCity["city"] = map[string]any{"value": nil, "raw": "S3V", "confidence": 0.3, "engine": "tessdata_fast"}
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(
+		ocrReading("Seville", "Tobacco", 440, 88, 120, 0.95), // 88 % of the base price 500
+		rejectedReading(noCity, "city_unmatched"),
+	))
+	before := h.getObservation(a.memberToken(), id)
+
+	cases := []struct {
+		name    string
+		change  map[string]any
+		pointer string
+	}{
+		{"price that doesn't round to the percentage", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "price": 450}}}, "/readings/0/price"},
+		{"percentage that doesn't fit the price", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "price_pct": 90}}}, "/readings/0/price_pct"},
+		{"percentage outside the plausible range", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "price": 600, "price_pct": 120}}}, "/readings/0/price_pct"},
+		{"price below 1", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "price": 0}}}, "/readings/0/price"},
+		{"implausible stock", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "stock": 100000}}}, "/readings/0/stock"},
+		{"unknown city", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "city": "Atlantis"}}}, "/readings/0/city"},
+		{"unknown good in an added reading", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "stock": 7},
+			map[string]any{"city": "Seville", "item": "Spice", "price": 100, "price_pct": 100}}}, "/readings/1/item"},
+		{"a reading that still has no city", map[string]any{"readings": []any{
+			map[string]any{"id": "r_02", "stock": 4}}}, "/readings/0/city"},
+		{"unknown reading", map[string]any{"readings": []any{
+			map[string]any{"id": "r_09", "delete": true}}}, "/readings/0/id"},
+		{"the same reading twice", map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "stock": 7},
+			map[string]any{"id": "r_01", "delete": true}}}, "/readings/1/id"},
+		{"capture time after the upload", map[string]any{"captured_at": "2026-11-30T12:35:00Z",
+			"readings": []any{map[string]any{"id": "r_01", "stock": 7}}}, "/captured_at"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := wantProblem(t, h.patch(editToken, id, c.change), http.StatusUnprocessableEntity)
+			if len(p.Errors) == 0 || p.Errors[0].Pointer != c.pointer || p.Errors[0].Detail == "" {
+				t.Errorf("errors = %+v, want one pointing at %s", p.Errors, c.pointer)
+			}
+			if after := h.getObservation(a.memberToken(), id); !reflect.DeepEqual(after, before) {
+				t.Errorf("the observation changed:\n%+v\nwant it unchanged:\n%+v", after, before)
+			}
+		})
+	}
+}
+
+func TestAGoodWithoutABasePriceSkipsThePriceCheck(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95)))
+
+	// Porcelain's base price isn't known yet (null in the rules file).
+	o := h.mustPatch(editToken, id, map[string]any{"readings": []any{
+		map[string]any{"city": "Seville", "item": "Porcelain", "price": 1234, "price_pct": 99},
+	}})
+
+	if r := o.readingByID("a_01"); r == nil || r.Price.Value != 1234.0 {
+		t.Errorf("readings = %+v, want Porcelain at 1234 added", o.Readings)
+	}
+}
+
+func TestMalformedChangesAreBadRequests(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95)))
+
+	for name, body := range map[string]any{
+		"empty":               map[string]any{},
+		"no readings":         map[string]any{"readings": []any{}},
+		"only an id":          map[string]any{"readings": []any{map[string]any{"id": "r_01"}}},
+		"delete false":        map[string]any{"readings": []any{map[string]any{"id": "r_01", "delete": false}}},
+		"delete with a field": map[string]any{"readings": []any{map[string]any{"id": "r_01", "delete": true, "price": 1}}},
+		"unknown field":       map[string]any{"readings": []any{map[string]any{"id": "r_01", "weight": 50}}},
+		"add without a price": map[string]any{"readings": []any{map[string]any{"city": "Seville", "item": "Dye", "price_pct": 95}}},
+		"price as text":       map[string]any{"readings": []any{map[string]any{"id": "r_01", "price": "412"}}},
+		"null price":          map[string]any{"readings": []any{map[string]any{"id": "r_01", "price": nil}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantProblem(t, h.patch(editToken, id, body), http.StatusBadRequest)
+		})
+	}
+}
+
+func TestChangingTheCaptureTimeMovesReadingsBetweenCycles(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 120, 0.95)))
+	if l := h.prices(a.memberToken(), ""); len(l.Prices) != 1 {
+		t.Fatalf("prices = %+v, want Seville Tobacco", l.Prices)
+	}
+
+	// Into the 08:00–11:00 cycle, before the current one.
+	o := h.mustPatch(editToken, id, map[string]any{"captured_at": "2026-11-30T10:59:00+00:00"})
+
+	if o.CapturedAt != "2026-11-30T10:59:00Z" || o.CurrentCycle || o.Readings[0].Status != "expired" {
+		t.Errorf("observation captured %s, current cycle %v, reading %s; want 10:59, an earlier cycle, expired",
+			o.CapturedAt, o.CurrentCycle, o.Readings[0].Status)
+	}
+	if l := h.prices(a.memberToken(), ""); len(l.Prices) != 0 {
+		t.Errorf("prices = %+v, want none: the only reading is from an earlier cycle", l.Prices)
+	}
+
+	// And back into the current one.
+	o = h.mustPatch(editToken, id, map[string]any{"captured_at": "2026-11-30T11:00:00Z"})
+
+	if !o.CurrentCycle || o.Readings[0].Status != "current" {
+		t.Errorf("current cycle %v, reading %s; want the current cycle, current", o.CurrentCycle, o.Readings[0].Status)
+	}
+	if l := h.prices(a.memberToken(), ""); len(l.Prices) != 1 || l.Prices[0].Price != 440 {
+		t.Errorf("prices = %+v, want Seville Tobacco at 440 again", l.Prices)
+	}
+}
+
+func TestAnObservationBeingProcessedCantBeEdited(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	r := h.upload(a.memberToken(), pngFile("queued.png"))
+	var res uploadResult
+	r.json(t, &res)
+	id := res.Observations[0].ID
+	change := map[string]any{"captured_at": "2026-11-30T12:00:00Z"}
+
+	wantProblem(t, h.patch(*res.EditToken, id, change), http.StatusConflict)
+	w := h.worker()
+	job := w.mustClaim()
+	wantProblem(t, h.patch(a.adminToken(), id, change), http.StatusConflict)
+
+	w.complete(job, resultDoc())
+	if o := h.mustPatch(*res.EditToken, id, change); o.CapturedAt != "2026-11-30T12:00:00Z" {
+		t.Errorf("captured_at = %s, want the change applied once done", o.CapturedAt)
+	}
+}
