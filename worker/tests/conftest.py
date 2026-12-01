@@ -48,6 +48,25 @@ def requires_engine(name: str) -> pytest.MarkDecorator:
 
 requires_rapidocr = requires_engine("rapidocr")
 
+RECORDING_FRAME_PREFIX = "recording_"
+"""Test images that are frames of a 486 px wide screen recording."""
+
+
+@pytest.fixture(autouse=True)
+def _tesseract_alone_skips_recording_frames(request: pytest.FixtureRequest) -> None:
+    """Per-engine tests skip the recording frames for Tesseract without the fallback.
+
+    At 486 px Tesseract alone misreads the market's button labels and misses faint names;
+    the worker reads these frames with the RapidOCR fallback, which test_observation checks.
+    """
+    callspec = getattr(request.node, "callspec", None)
+    if callspec is None:
+        return
+    engine = callspec.params.get("engine", callspec.params.get("engine_name"))
+    image = callspec.params.get("image")
+    if engine in TESSERACT_ENGINES and image is not None and Path(str(image)).name.startswith(RECORDING_FRAME_PREFIX):
+        pytest.skip(f"{engine} alone, without the worker's RapidOCR fallback, on a 486 px recording frame")
+
 ENGINE_PARAMS = [pytest.param(name, marks=requires_engine(name), id=name) for name in ENGINE_NAMES]
 """Every engine, each skipped with a reason when it isn't installed."""
 

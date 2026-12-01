@@ -28,7 +28,9 @@ from uncharted_waters_ocr.screens.classifier import Classification, classify
 from uncharted_waters_ocr.screens.market import (
     CardRegion,
     card_text_crop,
+    covered,
     find_cards,
+    find_notices,
     find_title_plate,
     is_sold_out,
     read_stock_strip,
@@ -97,7 +99,7 @@ class Pipeline:
             image, dx, dy = trim_bars(image)
 
             stage = time.perf_counter()
-            classification = classify(image, self._engine)
+            classification = classify(image, self._engine, self._fallback)
             result.timings.classify = _ms_since(stage)
             result.screen = classification.screen
             result.warnings.extend(classification.warnings)
@@ -147,6 +149,7 @@ class Pipeline:
         stage = time.perf_counter()
         regions = find_cards(image, _footer_top(classification))
         crops = [card_text_crop(image, region) for region in regions]
+        notices = find_notices(image, regions) if result.screen == "purchase" else []
         result.timings.segment += _ms_since(stage)
         if not regions:
             result.warnings.append("no item cards found")
@@ -168,16 +171,25 @@ class Pipeline:
             card.bbox = _bbox(region.box)
             _record_read(card, chosen)
             if result.screen == "purchase":
-                overlays.extend(self._read_stock(image, region, card, result))
+                overlays.extend(self._read_stock(image, region, card, result, notices))
             validate(card, self._rules)
             result.cards.append(card)
         return overlays
 
-    def _read_stock(self, image: Image, region: CardRegion, card: MarketCard, result: ImageResult) -> list[Overlay]:
-        """Fill in the Purchase card's stock and sold-out status; returns the debug overlay for them."""
+    def _read_stock(
+        self, image: Image, region: CardRegion, card: MarketCard, result: ImageResult, notices: list[Box]
+    ) -> list[Overlay]:
+        """Fill in the Purchase card's stock and sold-out status; returns the debug overlay for them.
+
+        A stock strip under a purchase notice (see ``find_notices``) is cut off, like one
+        cut off by the screen's edge: its stock is unknown.
+        """
         strip = region.stock_strip
         if strip is None:
             card.warnings.append("stock strip cut off or icon not found; stock unknown")
+            return []
+        if covered(strip, notices):
+            card.warnings.append("stock strip covered by a purchase notice; stock unknown")
             return []
 
         stage = time.perf_counter()

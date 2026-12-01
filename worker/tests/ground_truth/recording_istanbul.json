@@ -1,0 +1,115 @@
+{
+  "file": "recording_istanbul.png",
+  "screen": "purchase",
+  "city_matched": "Istanbul",
+  "cards": [
+    {
+      "item_matched": "Bananas",
+      "price": 46,
+      "price_pct": 92,
+      "weight": 4,
+      "partial": false,
+      "stock": 51326,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Firearms",
+      "price": 1016,
+      "price_pct": 92,
+      "weight": 100,
+      "partial": false,
+      "stock": 6135,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Gold",
+      "price": 841,
+      "price_pct": 93,
+      "weight": 75,
+      "partial": false,
+      "stock": 6999,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Agate",
+      "price": 943,
+      "price_pct": 94,
+      "weight": 100,
+      "partial": false,
+      "stock": 6532,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Tobacco",
+      "price": 472,
+      "price_pct": 94,
+      "weight": 50,
+      "partial": false,
+      "stock": 10731,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 142,
+      "price_pct": 95,
+      "weight": 11,
+      "partial": false,
+      "stock": 24869,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Tea Leaves",
+      "price": 445,
+      "price_pct": 99,
+      "weight": 37,
+      "partial": false,
+      "stock": 11385,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Fish",
+      "price": 72,
+      "price_pct": 103,
+      "weight": 5,
+      "partial": false,
+      "stock": 39987,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Tin",
+      "price": 369,
+      "price_pct": 105,
+      "weight": 25,
+      "partial": false,
+      "stock": 13321,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Pearls",
+      "price": 792,
+      "price_pct": 106,
+      "weight": 68,
+      "partial": false,
+      "stock": 7465,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Paper",
+      "price": 140,
+      "price_pct": 108,
+      "weight": 13,
+      "partial": false,
+      "stock": 26899,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Diamonds",
+      "price": 1296,
+      "price_pct": 108,
+      "weight": 80,
+      "partial": false,
+      "stock": 5832,
+      "sold_out": false
+    }
+  ]
+}

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, assert_valid_result_document
+from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, RECORDING_FRAME_PREFIX, assert_valid_result_document, requires_engine
 
 from uncharted_waters_ocr.models import MARKET_SCREENS
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
@@ -123,3 +123,26 @@ def test_undecodable_file_raises(processor: ObservationProcessor, tmp_path: Path
 
     with pytest.raises(ProcessingError, match="broken.png"):
         processor.process(broken)
+
+
+RECORDING_FRAMES = sorted(IMGS.glob(f"{RECORDING_FRAME_PREFIX}*"))
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.parametrize("image", RECORDING_FRAMES, ids=lambda p: p.name)
+def test_the_workers_engines_read_recording_frames_like_their_ground_truth(image: Path) -> None:
+    # 486 px wide frames of a real screen recording, read as the worker reads them:
+    # tessdata_fast, and RapidOCR for what it can't be trusted on.
+    pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
+    truth = ground_truth(image)
+
+    doc = ObservationProcessor(pipeline).process(image).model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    assert (doc["screens"], doc["cities"]) == ([truth["screen"]], [truth["city_matched"]])
+    seen = [
+        (_value(r["item"]), _value(r["price"]), _value(r["price_pct"]), _value(r["stock"]), r["rejected"])
+        for r in doc["readings"]
+    ]
+    assert seen == [(c["item_matched"], c["price"], c["price_pct"], c["stock"], False) for c in truth["cards"]]

@@ -74,15 +74,20 @@ class Classification:
     warnings: list[str] = field(default_factory=list)
 
 
-def classify(image: Image, engine: OcrEngine) -> Classification:
-    """Classify one BGR screenshot, using ``engine`` to confirm candidate labels."""
+def classify(image: Image, engine: OcrEngine, fallback: OcrEngine | None = None) -> Classification:
+    """Classify one BGR screenshot, using ``engine`` to confirm candidate labels.
+
+    When a gold button pair's labels don't name the market's tabs as ``engine`` reads
+    them, ``fallback`` (if given) reads them again: in small recordings Tesseract often
+    can't read them. Screens without such a pair are rejected without it.
+    """
     hsv = cast(Image, cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
 
     title_regions = _find_title_bar(image, hsv, engine)
     if any(r.confirmed for r in title_regions):
         return Classification("products_info", title_regions)
 
-    button_regions, button_problem = _find_market_buttons(image, hsv, engine)
+    button_regions, button_problem = _find_market_buttons(image, hsv, engine, fallback)
     regions = title_regions + button_regions
     active = [r for r in button_regions if r.active]
     if active:
@@ -142,7 +147,9 @@ def _describe_title_failure(regions: list[Region]) -> str:
 # --- Market screen -------------------------------------------------------------------
 
 
-def _find_market_buttons(image: Image, hsv: Image, engine: OcrEngine) -> tuple[list[Region], str]:
+def _find_market_buttons(
+    image: Image, hsv: Image, engine: OcrEngine, fallback: OcrEngine | None = None
+) -> tuple[list[Region], str]:
     """Find and confirm the Purchase/Sell buttons; also returns a problem description, or ""."""
     height, width = image.shape[:2]
     top = int(height * _BOTTOM_BAND)
@@ -165,9 +172,14 @@ def _find_market_buttons(image: Image, hsv: Image, engine: OcrEngine) -> tuple[l
 
     texts = [_read_button(image, box, engine) for box in pair]
     labels = _market_labels([_button_label(text) for text in texts])
+    reads = f"OCR read {_quote_reads(texts)}"
+    if labels is None and fallback is not None:
+        texts = [_read_button(image, box, fallback) for box in pair]
+        labels = _market_labels([_button_label(text) for text in texts])
+        reads += f"; {fallback.name} read {_quote_reads(texts)}"
     if labels is None:
         regions = [Region("button", box, text) for box, text in zip(pair, texts, strict=True)]
-        return regions, f"gold button pair found but labels aren't Purchase + Sell (OCR read {_quote_reads(texts)})"
+        return regions, f"gold button pair found but labels aren't Purchase + Sell ({reads})"
 
     vividness = [_vividness(hsv, box) for box in pair]
     active_index = int(np.argmax(vividness))

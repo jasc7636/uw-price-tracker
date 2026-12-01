@@ -61,6 +61,26 @@ def test_digit_lookalikes_are_fixed_inside_numbers_only() -> None:
 
 
 @pytest.mark.parametrize(
+    ("price_line", "pct"),
+    [("Price 472 (9496)", 94), ("Price 472 (10896)", 108), ("Price 472(9496)", 94), ("Price 472 (9496", 94)],
+)
+def test_percent_sign_read_as_96(price_line: str, pct: int) -> None:
+    # RapidOCR reads a small "%" as "96": no percentage has four or five digits.
+    card = market_card_from_lines(rows("Tobacco", price_line, "Weight 50"))
+
+    assert card is not None
+    assert (card.price, card.price_pct) == (472, pct)
+
+
+@pytest.mark.parametrize("price_line", ["Price 472 (96)", "Price 472 (996)", "Price 472 (9496%)"])
+def test_a_percentage_ending_in_96_is_left_alone_when_it_could_be_one(price_line: str) -> None:
+    card = market_card_from_lines(rows("Tobacco", price_line, "Weight 50"))
+
+    assert card is not None
+    assert card.price_pct == int(price_line.split("(")[1].rstrip("%)"))
+
+
+@pytest.mark.parametrize(
     ("price_line", "price"),
     [
         ("Price 1.084K (99%)", 1084),
@@ -260,7 +280,10 @@ def test_digit_misread_inside_a_name_invents_no_numbers_without_labels() -> None
     ("text", "stock"),
     [
         ("598", 598),
-        ("7465", 7465),
+        ("7465", 7465),  # older screenshots: under 10K as is
+        ("7.465K", 7465),  # newer recordings: from 1K on with the suffix
+        ("1.457K", 1457),
+        ("3.5K", 3500),
         ("45.812K", 45812),
         ("12.248K", 12248),
         ("19.83K", 19830),  # the game drops trailing zeros
@@ -319,8 +342,6 @@ def test_unreadable_stock_is_none(text: str) -> None:
         ".12K",  # 45.812K with "45.8" hidden by the picture: the dot was its decimal point
         "..987K",  # 39.987K with "39" lost
         ",26K",
-        "1.326K",  # 51.326K with the "5" lost: under 10K the game shows the plain number
-        "9.5K",
         "45812",  # 45.812K with dot and K lost: from 10K on the game uses the suffix
     ],
 )

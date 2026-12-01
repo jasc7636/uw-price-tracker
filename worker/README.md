@@ -42,6 +42,11 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
 - Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
+- Small screens (the 486 px wide screen recording) needed four rules, each tested on two of its frames (`tests/imgs/recording_*.png`):
+  - the city name is read from the plate's left edge, since its first letters may be too dim to be found as letters;
+  - one button label in its place (Purchase left, Sell right) is enough when the other reads as no label at all, and RapidOCR reads the labels again when `tessdata_fast` can't;
+  - prices and stocks from 1000 on may be shown in thousands (`1.084K`, `7.115K`; older versions showed stock under 10K as is), and a `%` read as `96` (`(9496)`) is a percentage;
+  - a purchase notice (`Agate+3500`, white on a dark band, floating over the cards for a moment) makes the stock strips under it cut off: their stock is unknown, and a video takes it from a frame where it's whole.
 - Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its `location` (`bbox` of the card or goods cell; `frame_ms`, the frame's time in a video, null for images), its `warnings`, and `rejected` with a `reason`.
 - Reject or warn, the first failed check in this order deciding the reason:
 
@@ -57,7 +62,7 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 
 `Pipeline(engine, fallback=other)` reads every patch with `engine` and reads it again with `other` when `engine`'s read can't be trusted. The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
 
-- **Patches:** the market screen's city title plate, each card's text area and stock strip, each Products Info city name and goods cell. The classifier's reads of the title bar and buttons have no fallback.
+- **Patches:** the market screen's city title plate, each card's text area and stock strip, each Products Info city name and goods cell, and the market's two button labels. The button labels fall back only when the first engine's reads don't name the market's tabs, so screens without a gold button pair (map, chat, Buy Goods and Sell Goods dialogs) are still rejected after two quick reads (about 15 ms). The Products Info title bar has no fallback.
 - **Triggers:** a patch is read again when the first read (a) holds no text, (b) doesn't parse (no known city or good, no price and percentage, no stock), (c) parses but fails validation (the checks of the reject/warn table, among them a weight that isn't the named good's, and a stock outside the rules' range), or (d) has a confidence below `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50; a value outside 0-1 stops the CLI and the worker at start-up with exit code 2). One minimum applies to every patch. A card's confidence is `min(max(name, weight line), price line)`: the weight is checked against the named good's, so the name and the weight vouch for each other and one sure read of them is enough. A goods cell's is the lower of its name and price line. A goods cell that reads "Specialties" or "Shareable goods" is a valid read.
 - **Why 0.50:** on the tracked images, every wrong read `tessdata_fast` made had confidence 0.000, and from 0.35 to 0.65 the same reads fall back; 0.50 sits in the middle of that band. Higher minimums only add correct reads to RapidOCR's work (13 fallbacks at 0.80, 28 at 0.90, against 9 at 0.50).
 - **Choosing:** the read that validates is kept; if both or neither do, the more confident one (the first on a tie). When the two reads say different things (city, good, price, percentage, weight or stock), the other engine's text is added to the warnings: the card's or good's, the popup row's, or, for the market's title plate, every reading of the screen.
@@ -76,7 +81,7 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   2. A stable sample gets OCR only if more than 1.5 % changed since the last frame that got OCR. Coming back to an earlier view reads it again; merging takes care of the repeats.
   3. Above `VIDEO_MAX_OCR_FRAMES` (default 150) such frames, the ones that differ most from each other are kept (the first, then again and again the one farthest from those kept), and the observation gets a warning.
 
-  The thresholds come from the tracked screenshots: a ticking timer changes 0.4 % of the pixels, a list scrolled by one row of cards 3.6 % (by two rows 2.6 %), a list still creeping by 5 pixels 7.9 %; compression noise changes none. They are worth checking against real recordings once there are some, especially of screens with animations.
+  The thresholds come from the tracked screenshots: a ticking timer changes 0.4 % of the pixels, a list scrolled by one row of cards 3.6 % (by two rows 2.6 %), a list still creeping by 5 pixels 7.9 %; compression noise changes none. On a real 6-minute recording (486 × 1080, 30 fps, animated game screens) they chose 125 frames out of 1449 samples, none blurred by motion, and missed no market view.
 - **Merging,** one reading per (city, good) per observation:
   - price and percentage from the latest frame, since a recording can span a price reset and then only the new prices count (a misread in the latest frame wins too; that's accepted); their confidences are the highest among the frames that agree with it;
   - the stock from the latest frame with a readable stock (sold out counts);
@@ -89,6 +94,8 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
 - **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
 
 `tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
+
+A real recording is checked too: `worker/examples/screencapture_after_reset.mp4` (28 MB, not in git; six cities' markets, cut after a price reset), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right (43 s on the development machine); `tessdata_fast` alone finds 68 and no stock. The test is skipped when the file isn't there.
 
 ## Job loop
 

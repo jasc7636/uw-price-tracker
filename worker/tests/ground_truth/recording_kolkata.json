@@ -1,0 +1,115 @@
+{
+  "file": "recording_kolkata.png",
+  "screen": "purchase",
+  "city_matched": "Kolkata",
+  "cards": [
+    {
+      "item_matched": "Agate",
+      "price": 851,
+      "price_pct": 85,
+      "weight": 100,
+      "partial": false,
+      "stock": 3032,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Firearms",
+      "price": 1013,
+      "price_pct": 92,
+      "weight": 100,
+      "partial": false,
+      "stock": 6135,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Porcelain",
+      "price": 746,
+      "price_pct": 93,
+      "weight": 57,
+      "partial": false,
+      "stock": 7278,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Diamonds",
+      "price": 1121,
+      "price_pct": 93,
+      "weight": 80,
+      "partial": false,
+      "stock": null,
+      "sold_out": null
+    },
+    {
+      "item_matched": "Fish",
+      "price": 66,
+      "price_pct": 94,
+      "weight": 5,
+      "partial": false,
+      "stock": 39987,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Peanuts",
+      "price": 106,
+      "price_pct": 96,
+      "weight": 10,
+      "partial": false,
+      "stock": 29675,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Pearls",
+      "price": 726,
+      "price_pct": 97,
+      "weight": 68,
+      "partial": false,
+      "stock": 7465,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Tin",
+      "price": 342,
+      "price_pct": 98,
+      "weight": 25,
+      "partial": false,
+      "stock": 13321,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Carpets",
+      "price": 400,
+      "price_pct": 100,
+      "weight": 30,
+      "partial": false,
+      "stock": 12248,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Tea Leaves",
+      "price": 457,
+      "price_pct": 102,
+      "weight": 37,
+      "partial": false,
+      "stock": 11385,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Leather",
+      "price": 210,
+      "price_pct": 105,
+      "weight": 16,
+      "partial": false,
+      "stock": 19830,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Paper",
+      "price": 137,
+      "price_pct": 105,
+      "weight": 13,
+      "partial": false,
+      "stock": 26899,
+      "sold_out": false
+    }
+  ]
+}

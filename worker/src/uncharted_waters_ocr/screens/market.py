@@ -75,11 +75,16 @@ def find_title_plate(image: Image) -> Box | None:
 
 
 def read_title_plate(image: Image, plate: Box, engine: OcrEngine) -> TextLine | None:
-    """Read the city name inside ``plate`` (as found by ``find_title_plate``)."""
+    """Read the city name inside ``plate`` (as found by ``find_title_plate``).
+
+    The name starts at the screen's left edge, so it's read from there: in small or
+    compressed images the first letters may not be bright enough to be found as glyphs,
+    and ``plate`` then starts at a later letter.
+    """
     pad = max(2, plate.height // 3)
     height, width = image.shape[:2]
     top, bottom = max(plate.y - pad, 0), min(plate.y + plate.height + pad, height)
-    left, right = max(plate.x - pad, 0), min(plate.x + plate.width + pad, width)
+    left, right = 0, min(plate.x + plate.width + pad, width)
     return engine.read_line(image[top:bottom, left:right], CITY_ALLOWLIST)
 
 
@@ -259,6 +264,76 @@ def find_cards(image: Image, footer_top: int | None = None) -> list[CardRegion]:
 def card_text_crop(image: Image, card: CardRegion) -> Image:
     """The card's text area, rescaled and padded for OCR."""
     return rescale_and_pad(_crop(image, card.text_area), _TEXT_HEIGHT * card.full_height)
+
+
+_MIN_NOTICE_GLYPHS = 4
+"""A notice says "<good>+<amount>": at least "Tin+1" plus the sign; stock numbers are shorter
+than a notice but can be as long, so it's where the line is that tells them apart."""
+# The band behind a notice's line, in heights of its line: the good's picture is left of it.
+_NOTICE_PAD_LEFT, _NOTICE_PAD_RIGHT, _NOTICE_PAD_Y = 2.5, 0.5, 0.6
+
+
+def find_notices(image: Image, cards: list[CardRegion]) -> list[Box]:
+    """The notices floating over the card grid, as the boxes of their bands.
+
+    After a purchase the game shows "<good>+<amount>" in white on a dark translucent band
+    for a moment, wherever it has floated up to. The grid's only other white lines are the
+    stock numbers inside the icon squares, and the white of a good's picture; a notice's
+    line reaches beyond the icons, into a card's text area or the gaps between cards.
+    """
+    if not cards:
+        return []
+    height, width = image.shape[:2]
+    top = min(card.box.y for card in cards)
+    bottom = max(card.box.y + card.box.height for card in cards)
+    hsv = cv2.cvtColor(image[top:bottom], cv2.COLOR_BGR2HSV)
+    white = cv2.inRange(hsv, _WHITE_LOW, _WHITE_HIGH)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=8)
+    glyphs = [
+        Box(int(x), int(y) + top, int(w), int(h))
+        for x, y, w, h, _ in stats[1:count]
+        if _MIN_GLYPH_HEIGHT * width <= h <= _MAX_GLYPH_HEIGHT * width and w <= _MAX_GLYPH_WIDTH * width
+    ]
+    icons = [_icon_column(card) for card in cards]
+    notices: list[Box] = []
+    for start in sorted(glyphs, key=lambda g: g.x):
+        if any(_overlaps(start, notice) for notice in notices):
+            continue
+        chain = _chain_from(start, glyphs)
+        if len(chain) < _MIN_NOTICE_GLYPHS:
+            continue
+        line = _union(chain)
+        if any(_inside(line, icon) for icon in icons):
+            continue
+        h = line.height
+        left = max(line.x - round(_NOTICE_PAD_LEFT * h), 0)
+        right = min(line.x + line.width + round(_NOTICE_PAD_RIGHT * h), width)
+        y0, y1 = max(line.y - round(_NOTICE_PAD_Y * h), 0), min(line.y + h + round(_NOTICE_PAD_Y * h), height)
+        notices.append(Box(left, y0, right - left, y1 - y0))
+    return notices
+
+
+def covered(box: Box, notices: list[Box]) -> bool:
+    """``box`` overlaps one of ``notices``."""
+    return any(_overlaps(box, notice) for notice in notices)
+
+
+def _icon_column(card: CardRegion) -> Box:
+    """The card's part left of its text area: the icon square and the frame around it."""
+    return Box(card.box.x, card.box.y, max(card.text_area.x - card.box.x, 0), card.box.height)
+
+
+def _overlaps(a: Box, b: Box) -> bool:
+    return a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height
+
+
+def _inside(inner: Box, outer: Box) -> bool:
+    return (
+        outer.x <= inner.x
+        and inner.x + inner.width <= outer.x + outer.width
+        and outer.y <= inner.y
+        and inner.y + inner.height <= outer.y + outer.height
+    )
 
 
 def is_sold_out(image: Image, strip: Box) -> bool:

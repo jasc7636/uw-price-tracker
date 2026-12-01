@@ -243,10 +243,13 @@ def test_a_real_recording_against_its_ground_truth() -> None:
         if (_value(r["price"]), _value(r["price_pct"])) != (expected[key]["price"], expected[key]["price_pct"])
     ]
     assert wrong_prices == []
-    right_stocks = [k for k, r in found.items() if expected[k]["stock"] is not None and _value(r["stock"]) == expected[k]["stock"]]
-    # Measured: raise these as the method improves (83 goods, 79 of them with a stock).
-    assert len(found) >= 57, f"{len(found)} of {len(expected)} goods found; missed {sorted(set(expected) - set(found))}"
-    assert len(right_stocks) >= 32, f"{len(right_stocks)} stocks right"
+    assert sorted(set(expected) - set(found)) == [], "goods the recording shows but weren't read"
+    wrong_stocks = [
+        (key, _value(r["stock"]), expected[key]["stock"])
+        for key, r in found.items()
+        if expected[key]["stock"] is not None and _value(r["stock"]) != expected[key]["stock"]
+    ]
+    assert wrong_stocks == []
 
 
 # --- read with a scripted pipeline ----------------------------------------------------

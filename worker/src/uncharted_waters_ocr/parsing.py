@@ -262,24 +262,26 @@ _STOCK = re.compile(r"(\d+)(?:[.,](\d+))?\s*([KkMm])?")
 """A stock number: digits, maybe decimals (the dot may be misread as a comma), maybe a suffix."""
 _STOCK_SCALE = {"": 0, "K": 3, "M": 6}
 """Per suffix, the power of ten it stands for: also the most decimals a value with it has."""
-_STOCK_WHOLE_DIGITS = {"": (0, 4), "K": (2, 3), "M": (1, 3)}
+_STOCK_WHOLE_DIGITS = {"": (0, 4), "K": (1, 3), "M": (1, 3)}
 """Per suffix, how many digits the whole part has (leading zeros aside): the game shows
-stock under 10K as is, then switches to K, and at 1000K to M."""
+stock under 1K as is, then K (older versions: under 10K as is), and at 1000K M."""
 
 
 def parse_stock(text: str) -> int | None:
     """The stock shown on a Purchase card's icon as an integer; None when unreadable.
 
-    The game shows stock under 10K as is ("598") and larger stock with a suffix and up
-    to as many decimals as the suffix has digits, trailing zeros dropped ("45.812K" is
-    45812, "19.83K" is 19830, "1.65M" is 1650000). The first number in ``text`` is
+    The game shows stock under 1K as is ("598") and larger stock with a suffix and up
+    to as many decimals as the suffix has digits, trailing zeros dropped ("7.115K" is
+    7115, "45.812K" is 45812, "19.83K" is 19830, "1.65M" is 1650000). Older versions
+    showed stock under 10K as is ("7465"). The first number in ``text`` is
     taken, so that specks around it (the item's picture read as a dot) don't matter.
 
     A read the game would never show means characters were lost or misread, so it is
     unreadable rather than a wrong number:
     - decimals without a suffix: the suffix was lost ("45.812");
-    - a whole part too long or too short for its suffix: the dot was read as a digit
-      ("122248K"), or leading digits or the dot and suffix were lost ("1.326K", "45812");
+    - a whole part too long for its suffix: the dot was read as a digit ("122248K"), or
+      the dot and suffix were lost ("45812"). Lost leading digits ("1.326K" from
+      "51.326K") can't be told from a stock under 10K;
     - a dot right before a suffixed number without decimals: it was the number's
       decimal point, and the digits before it were lost (".12K" from "45.812K"). Before
       a plain number, which has no decimals, a dot is a speck (".6135").
@@ -392,8 +394,13 @@ def _expand_thousands(text: str) -> str:
     return _THOUSANDS.sub(lambda m: str(int(m[1]) * 1000 + int(m[2].ljust(3, "0"))), text, count=1)
 
 
+_PERCENT_READ_AS_96 = re.compile(r"\((\d{2,3})96(?!\d)(?!\s*%)")
+"""A percentage whose small "%" was read as "96" ("(9496)" for "(94%)"): a percentage has
+two or three digits, never four or five."""
+
+
 def _price_and_pct(text: str) -> tuple[int | None, int | None]:
-    text = _expand_thousands(text)
+    text = _PERCENT_READ_AS_96.sub(r"(\1%", _expand_thousands(text))
     numbers = _numbers(text)
     if not numbers:
         return None, None
