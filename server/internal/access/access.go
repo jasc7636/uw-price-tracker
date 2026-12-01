@@ -50,6 +50,9 @@ const KeySize = 32
 // malformed, made up, or was replaced by a rotation.
 var ErrUnknownToken = errors.New("unknown token")
 
+// ErrUnknownAlliance means the alliance doesn't exist (any more).
+var ErrUnknownAlliance = errors.New("unknown alliance")
+
 // Principal is who a request acts as: an alliance and a role in it.
 type Principal struct {
 	AllianceID string
@@ -100,21 +103,21 @@ func NewStore(pool *pgxpool.Pool, key []byte, now func() time.Time) (*Store, err
 
 // CreateAlliance creates an alliance with fresh member and admin tokens.
 func (s *Store) CreateAlliance(ctx context.Context, name string) (CreatedAlliance, error) {
+	id := ulid.Make().String()
+	links, stored := s.newLinks(id)
 	a := CreatedAlliance{
 		Alliance: Alliance{
-			ID:          ulid.Make().String(),
+			ID:          id,
 			Name:        name,
 			CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
-			MemberToken: newToken(memberPrefix),
+			MemberToken: links.MemberToken,
 		},
-		AdminToken: newToken(adminPrefix),
+		AdminToken: links.AdminToken,
 	}
-	memberHash := hash(a.MemberToken)
-	adminHash := hash(a.AdminToken)
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO alliances (id, name, created_at, member_token_hash, member_token_enc, admin_token_hash)
 		VALUES ($1, $2, $3, $4, $5, $6)`,
-		a.ID, a.Name, a.CreatedAt, memberHash[:], s.encrypt(a.ID, a.MemberToken), adminHash[:])
+		a.ID, a.Name, a.CreatedAt, stored.memberHash, stored.memberEnc, stored.adminHash)
 	if err != nil {
 		return CreatedAlliance{}, fmt.Errorf("creating alliance: %w", err)
 	}
@@ -127,16 +130,32 @@ type Links struct {
 	AdminToken  string
 }
 
-// RotateLinks replaces the member and admin tokens of the alliance with
-// fresh ones; the old ones are unknown from then on. Edit tokens stay.
-func (s *Store) RotateLinks(ctx context.Context, allianceID string) (Links, error) {
+// storedLinks are Links as the alliances table keeps them.
+type storedLinks struct {
+	memberHash, memberEnc, adminHash []byte
+}
+
+// newLinks returns fresh member and admin tokens for the alliance, and how
+// they are stored.
+func (s *Store) newLinks(allianceID string) (Links, storedLinks) {
 	l := Links{MemberToken: newToken(memberPrefix), AdminToken: newToken(adminPrefix)}
 	memberHash := hash(l.MemberToken)
 	adminHash := hash(l.AdminToken)
+	return l, storedLinks{
+		memberHash: memberHash[:],
+		memberEnc:  s.encrypt(allianceID, l.MemberToken),
+		adminHash:  adminHash[:],
+	}
+}
+
+// RotateLinks replaces the member and admin tokens of the alliance with
+// fresh ones; the old ones are unknown from then on. Edit tokens stay.
+func (s *Store) RotateLinks(ctx context.Context, allianceID string) (Links, error) {
+	l, stored := s.newLinks(allianceID)
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE alliances SET member_token_hash = $2, member_token_enc = $3, admin_token_hash = $4
 		WHERE id = $1`,
-		allianceID, memberHash[:], s.encrypt(allianceID, l.MemberToken), adminHash[:])
+		allianceID, stored.memberHash, stored.memberEnc, stored.adminHash)
 	if err != nil {
 		return Links{}, fmt.Errorf("rotating the links of alliance %s: %w", allianceID, err)
 	}
@@ -145,9 +164,6 @@ func (s *Store) RotateLinks(ctx context.Context, allianceID string) (Links, erro
 	}
 	return l, nil
 }
-
-// ErrUnknownAlliance means the alliance doesn't exist (any more).
-var ErrUnknownAlliance = errors.New("unknown alliance")
 
 // DeleteAlliance deletes the alliance with everything stored about it: its
 // observations with their readings and jobs, its edit tokens and its turn in

@@ -20,19 +20,19 @@ import (
 
 // Server implements the generated strict server interface.
 type Server struct {
-	store        *access.Store
-	observations *observations.Store
-	media        *media.Store
-	domain       string
-	limits       UploadLimits
-	queue        QueueLimits
-	schedule     prices.Schedule
-	cities       []string        // of the game, in the rules file's order
-	items        []string        // goods of the game, by name
-	weights      map[string]*int // per good, nil while unknown
-	creations    *creationLimiter
-	now          func() time.Time
-	logger       *slog.Logger
+	store             *access.Store
+	observations      *observations.Store
+	media             *media.Store
+	domain            string
+	limits            UploadLimits
+	queue             QueueLimits
+	schedule          prices.Schedule
+	cities            []string        // of the game, in the rules file's order
+	items             []string        // goods of the game, by name
+	weights           map[string]*int // per good, nil while unknown
+	allianceCreations *creationLimiter
+	now               func() time.Time
+	logger            *slog.Logger
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
@@ -56,21 +56,25 @@ func (s *Server) CreateAlliance(ctx context.Context, req api.CreateAllianceReque
 		}, nil
 	}
 
-	if r, ok := requestFrom(ctx); ok {
-		if allowed, wait := s.creations.allow(clientOf(r)); !allowed {
-			retry := int(math.Ceil(wait.Seconds()))
-			return api.CreateAlliance429ApplicationProblemPlusJSONResponse{
-				TooManyRequestsApplicationProblemPlusJSONResponse: api.TooManyRequestsApplicationProblemPlusJSONResponse{
-					Body: newProblem(http.StatusTooManyRequests, problemTooManyRequests,
-						fmt.Sprintf("At most %d alliances can be created per hour from one address.", s.creations.max)),
-					Headers: api.TooManyRequestsResponseHeaders{RetryAfter: &retry},
-				},
-			}, nil
-		}
+	r, ok := requestFrom(ctx)
+	if !ok {
+		return nil, errors.New("CreateAlliance without its HTTP request")
+	}
+	undo, wait, allowed := s.allianceCreations.reserve(clientOf(r))
+	if !allowed {
+		retry := int(math.Ceil(wait.Seconds()))
+		return api.CreateAlliance429ApplicationProblemPlusJSONResponse{
+			TooManyRequestsApplicationProblemPlusJSONResponse: api.TooManyRequestsApplicationProblemPlusJSONResponse{
+				Body: newProblem(http.StatusTooManyRequests, problemTooManyRequests,
+					"Too many alliances were created from this address within the last hour."),
+				Headers: api.TooManyRequestsResponseHeaders{RetryAfter: &retry},
+			},
+		}, nil
 	}
 
 	a, err := s.store.CreateAlliance(ctx, name)
 	if err != nil {
+		undo()
 		return nil, err
 	}
 	return api.CreateAlliance201JSONResponse{
@@ -105,6 +109,9 @@ func (s *Server) GetAlliance(ctx context.Context, _ api.GetAllianceRequestObject
 	}, nil
 }
 
+// RotateAllianceLinks replaces the alliance's member and admin links. The
+// old ones, including the admin link of this request, stop working at once;
+// edit tokens stay.
 func (s *Server) RotateAllianceLinks(ctx context.Context, _ api.RotateAllianceLinksRequestObject) (api.RotateAllianceLinksResponseObject, error) {
 	p, ok := principalFrom(ctx)
 	if !ok {

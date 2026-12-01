@@ -4,56 +4,68 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// creationLimiter allows each client at most max alliance creations within
-// any window (a sliding window). It is kept in memory: a restart forgets
-// it, which is fine for one server process.
+// creationWindow is the time alliance creations are counted over.
+const creationWindow = time.Hour
+
+// creationLimiter allows each client at most limit alliance creations within
+// any hour (a sliding window). It is kept in memory: a restart forgets it,
+// which is fine for one server process.
 type creationLimiter struct {
-	max    int
-	window time.Duration
-	now    func() time.Time
+	limit int
+	now   func() time.Time
 
-	mu    sync.Mutex
-	seen  map[string][]time.Time // per client, its creations in the window, oldest first
-	swept time.Time              // when clients without recent creations were last dropped
+	mu        sync.Mutex
+	creations map[string][]time.Time // per client, its creations in the window, oldest first
+	swept     time.Time              // when clients without recent creations were last dropped
 }
 
-func newCreationLimiter(max int, window time.Duration, now func() time.Time) *creationLimiter {
-	return &creationLimiter{max: max, window: window, now: now, seen: map[string][]time.Time{}}
+func newCreationLimiter(limit int, now func() time.Time) *creationLimiter {
+	return &creationLimiter{limit: limit, now: now, creations: map[string][]time.Time{}}
 }
 
-// allow counts a creation by client and reports whether it is within the
-// limit. If not, nothing is counted and retryAfter is how long until the
-// client's oldest creation leaves the window.
-func (l *creationLimiter) allow(client string) (ok bool, retryAfter time.Duration) {
+// reserve counts a creation by client if it is within the limit, and
+// returns undo, which takes it back when the creation fails. If the client
+// is at the limit, nothing is counted and retryAfter is how long until its
+// oldest creation leaves the window.
+func (l *creationLimiter) reserve(client string) (undo func(), retryAfter time.Duration, ok bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now.Sub(l.swept) >= l.window {
-		for c, times := range l.seen {
-			if len(l.recent(times, now)) == 0 {
-				delete(l.seen, c)
+	if now.Sub(l.swept) >= creationWindow {
+		for c, times := range l.creations {
+			if len(recent(times, now)) == 0 {
+				delete(l.creations, c)
 			}
 		}
 		l.swept = now
 	}
-	times := l.recent(l.seen[client], now)
-	if len(times) >= l.max {
-		l.seen[client] = times
-		return false, times[0].Add(l.window).Sub(now)
+	times := recent(l.creations[client], now)
+	if len(times) >= l.limit {
+		l.creations[client] = times
+		return nil, times[0].Add(creationWindow).Sub(now), false
 	}
-	l.seen[client] = append(times, now)
-	return true, 0
+	l.creations[client] = append(times, now)
+	undo = func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		times := l.creations[client]
+		if i := slices.Index(times, now); i >= 0 {
+			l.creations[client] = slices.Delete(times, i, i+1)
+		}
+	}
+	return undo, 0, true
 }
 
 // recent returns the times that lie within the window before now.
-func (l *creationLimiter) recent(times []time.Time, now time.Time) []time.Time {
+func recent(times []time.Time, now time.Time) []time.Time {
 	i := 0
-	for i < len(times) && !times[i].Add(l.window).After(now) {
+	for i < len(times) && !times[i].Add(creationWindow).After(now) {
 		i++
 	}
 	return times[i:]

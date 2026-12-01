@@ -84,11 +84,11 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 			Caps:        observations.Caps{PerAlliance: cfg.QueueMaxPerAlliance, Total: cfg.QueueMaxTotal},
 			WorkerCount: cfg.WorkerCount,
 		},
-		Schedule:         cfg.PriceResets,
-		Rules:            gameRules,
-		CreationsPerHour: cfg.AllianceCreateMaxPerHour,
-		Now:              now,
-		Logger:           logger,
+		Schedule:                 cfg.PriceResets,
+		Rules:                    gameRules,
+		AllianceCreationsPerHour: cfg.AllianceCreateMaxPerHour,
+		Now:                      now,
+		Logger:                   logger,
 	})
 	if err != nil {
 		pool.Close()

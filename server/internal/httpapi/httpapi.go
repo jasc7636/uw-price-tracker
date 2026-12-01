@@ -31,10 +31,11 @@ type Options struct {
 	Queue        QueueLimits
 	Schedule     prices.Schedule
 	Rules        *rules.Rules
-	// CreationsPerHour is how many alliances one client may create per hour.
-	CreationsPerHour int
-	Now              func() time.Time
-	Logger           *slog.Logger
+	// AllianceCreationsPerHour is how many alliances one client may create
+	// within an hour.
+	AllianceCreationsPerHour int
+	Now                      func() time.Time
+	Logger                   *slog.Logger
 }
 
 // NewHandler returns the API handler.
@@ -42,23 +43,23 @@ func NewHandler(opts Options) (http.Handler, error) {
 	if opts.Rules == nil {
 		return nil, errors.New("httpapi: no rules")
 	}
-	if opts.CreationsPerHour < 1 {
+	if opts.AllianceCreationsPerHour < 1 {
 		return nil, errors.New("httpapi: alliance creations per hour must be at least 1")
 	}
 	srv := &Server{
-		store:        opts.Store,
-		observations: opts.Observations,
-		media:        opts.Media,
-		domain:       opts.Domain,
-		limits:       opts.Limits,
-		queue:        opts.Queue,
-		schedule:     opts.Schedule,
-		cities:       opts.Rules.Cities,
-		items:        opts.Rules.ItemNames(),
-		weights:      opts.Rules.Weights(),
-		creations:    newCreationLimiter(opts.CreationsPerHour, time.Hour, opts.Now),
-		now:          opts.Now,
-		logger:       opts.Logger,
+		store:             opts.Store,
+		observations:      opts.Observations,
+		media:             opts.Media,
+		domain:            opts.Domain,
+		limits:            opts.Limits,
+		queue:             opts.Queue,
+		schedule:          opts.Schedule,
+		cities:            opts.Rules.Cities,
+		items:             opts.Rules.ItemNames(),
+		weights:           opts.Rules.Weights(),
+		allianceCreations: newCreationLimiter(opts.AllianceCreationsPerHour, opts.Now),
+		now:               opts.Now,
+		logger:            opts.Logger,
 	}
 
 	strict := api.NewStrictHandlerWithOptions(srv, []api.StrictMiddlewareFunc{withRequest}, api.StrictHTTPServerOptions{
