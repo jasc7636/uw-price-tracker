@@ -8,7 +8,7 @@
   3. a stable frame gets OCR only if it clearly differs from the last frame that got OCR;
   4. above `VIDEO_MAX_OCR_FRAMES` (default 150), the stable frames that differ most from each other are kept, and the observation gets a warning.
 - **Merging,** one reading per (city, good) per observation:
-  - price and percentage by a confidence-weighted vote among frames, with the winning value's confidence being the highest among frames that agree;
+  - price and percentage by a confidence-weighted vote among frames, with the winning value's confidence being the highest among frames that agree (since changed: the latest frame's price wins, see the spec);
   - stock from the latest frame with a readable stock;
   - frames where the card is cut off count only when no full view of the card exists;
   - location (frame time, box) from the winning frame;

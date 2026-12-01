@@ -258,30 +258,34 @@ def test_a_return_to_an_earlier_view_is_read_again(stills: dict[str, Image], tmp
     assert_valid_result_document(doc.model_dump(mode="json"))
 
 
-def test_a_good_seen_in_several_frames_becomes_one_voted_reading(stills: dict[str, Image], tmp_path: Path) -> None:
-    video = tmp_path / "vote.mp4"
+def test_a_good_seen_in_several_frames_becomes_one_reading_of_its_latest_price(
+    stills: dict[str, Image], tmp_path: Path
+) -> None:
+    # Prices change within a recording when it spans a price reset; the latest are the ones
+    # that count, even when an earlier read was more confident.
+    video = tmp_path / "latest.mp4"
     frames = [stills["boston_top"], stills["cape_town"], stills["popup"]]
     pauses = write_video(video, frames)
     results = [
-        _market("Boston", _card("Pearls", 813, 108, confidence=0.6, stock=7465, bbox=(1, 2, 3, 4))),
-        _market("Boston", _card("Pearls", 818, 109, confidence=0.9, stock=7400, bbox=(5, 6, 7, 8))),
-        _market("Boston", _card("Pearls", 813, 108, confidence=0.7, bbox=(9, 10, 11, 12))),
+        _market("Boston", _card("Pearls", 818, 109, confidence=0.9, stock=7465, bbox=(1, 2, 3, 4))),
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.5, stock=7400, bbox=(5, 6, 7, 8))),
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.3, bbox=(9, 10, 11, 12))),
     ]
 
     doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).model_dump(mode="json")
 
     assert_valid_result_document(doc)
     (reading,) = doc["readings"]
-    # 813 (108%) has weight 0.6 + 0.7, more than 818's 0.9; its confidence is the higher of 0.6 and 0.7.
+    # The last frame's 813 (108%), with the highest confidence of the frames that show it.
     assert (_value(reading["price"]), _value(reading["price_pct"])) == (813, 108)
-    assert reading["price"]["confidence"] == 0.7 and reading["price_pct"]["confidence"] == 0.7
+    assert reading["price"]["confidence"] == 0.5 and reading["price_pct"]["confidence"] == 0.5
     # The stock of the latest frame that has one; the third frame's stock wasn't read.
     assert _value(reading["stock"]) == 7400
-    # Where the winning frame shows it.
-    assert _pause_of(reading["location"]["frame_ms"], pauses) == 2
-    assert reading["location"]["bbox"] == [9, 10, 11, 12]
+    # Where the most confident of those frames shows it.
+    assert _pause_of(reading["location"]["frame_ms"], pauses) == 1
+    assert reading["location"]["bbox"] == [5, 6, 7, 8]
     assert not reading["rejected"]
-    assert "frames disagree on price and percentage: 813 (108%) in 2 frames, 818 (109%) in 1 frame" in reading["warnings"]
+    assert "frames disagree on price and percentage: 818 (109%) in 1 frame, 813 (108%) in 2 frames" in reading["warnings"]
 
 
 def test_agreeing_frames_add_no_warning(stills: dict[str, Image], tmp_path: Path) -> None:

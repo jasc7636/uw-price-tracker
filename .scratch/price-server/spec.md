@@ -257,7 +257,7 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
   3. A stable frame gets OCR only if it clearly differs from the last frame that got OCR.
   4. Above `VIDEO_MAX_OCR_FRAMES`, the stable frames that differ most from each other are kept, and a warning is added to the observation.
 - **Merging (videos):** one reading per (city, good) per observation.
-  - Price and percentage are decided by a confidence-weighted vote among the frames. The winning value's confidence is the highest among the frames that agree with it.
+  - Price and percentage come from the latest frame: a recording can span a price reset, and then only the new prices count. A misread in the latest frame wins too; that's accepted. The value's confidence is the highest among the frames that agree with it. (Changed from a confidence-weighted vote after a real recording spanned a reset.)
   - Stock comes from the latest frame with a readable stock.
   - Frames where the card is cut off count only when no full view of the card exists.
   - The location (frame time and box) is taken from the winning frame.

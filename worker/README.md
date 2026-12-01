@@ -78,10 +78,10 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
 
   The thresholds come from the tracked screenshots: a ticking timer changes 0.4 % of the pixels, a list scrolled by one row of cards 3.6 % (by two rows 2.6 %), a list still creeping by 5 pixels 7.9 %; compression noise changes none. They are worth checking against real recordings once there are some, especially of screens with animations.
 - **Merging,** one reading per (city, good) per observation:
-  - price and percentage by a vote among the frames, each weighted by the lower of its price and percentage confidences (a tie goes to the pair seen first); the winning pair's confidences are the highest among the frames that agree;
+  - price and percentage from the latest frame, since a recording can span a price reset and then only the new prices count (a misread in the latest frame wins too; that's accepted); their confidences are the highest among the frames that agree with it;
   - the stock from the latest frame with a readable stock (sold out counts);
   - frames where the card or popup row is cut off count only when there is no full view;
-  - the location (`frame_ms` and box), city, good and warnings from the winning frame, the agreeing one with the highest confidence; when the stock comes from another frame, that frame's warnings are added too;
+  - the location (`frame_ms` and box), city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too;
   - frames that disagree on price or percentage add the warning `frames disagree on price and percentage: …`;
   - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.

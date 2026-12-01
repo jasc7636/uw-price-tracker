@@ -3,13 +3,14 @@
 Each frame's readings were checked on their own, with the city of their own frame (the
 market's title plate, or the popup row's city name), never a neighbouring frame's.
 
-- Price and percentage are decided by a vote among the frames, each weighted by the lower
-  of its price and percentage confidences; a tie goes to the pair seen first. The winning
-  pair's confidences are the highest among the frames that agree with it.
+- Price and percentage are those of the latest frame: a recording can span a price reset,
+  and then only the new prices count. A misread in the latest frame wins too; that is
+  accepted. The pair's confidences are the highest among the frames that agree with it.
 - The stock comes from the latest frame with a readable stock (sold out counts).
 - Frames where the card is cut off count only when no full view of the card exists.
 - The location (frame time and box), the city, the good and the warnings come from the
-  winning frame: the agreeing frame with the highest confidence, the first on a tie. When
+  winning frame: the agreeing frame with the highest confidence (the lower of its price
+  and percentage confidences), the first on a tie. When
   the stock comes from another frame, that frame's warnings are added.
 - If the frames disagree on price or percentage, the reading gets a warning.
 - Rejected readings aren't merged, but exact repeats (the same raw texts and reason) are
@@ -98,8 +99,7 @@ def _merged(readings: list[Reading]) -> Reading:
     votes: dict[tuple[int | None, int | None], list[Reading]] = defaultdict(list)
     for reading in counted:
         votes[_pair(reading)].append(reading)
-    pair = max(votes, key=lambda p: sum(_weight(r) for r in votes[p]))  # the first on a tie
-    agreeing = votes[pair]
+    agreeing = votes[_pair(counted[-1])]
     winner = max(agreeing, key=_weight)
     merged = winner.model_copy(deep=True)
     merged.price = _most_confident([r.price for r in agreeing])
