@@ -3,12 +3,13 @@
 Below the popup's navy title bar, the panel lists one beige city card per city, top
 to bottom, separated by dark gaps; the list scrolls, so the top and bottom cards may
 be cut off by the title bar and the panel's footer. Each card shows a building on the
-left, the city name at the top, and goods cells below the name: an icon square and
-two lines of text on a highlighted (bright yellow-beige) background. A collapsed card
-shows one row of cells; an expanded card shows several, so cells are found by their
-highlight colour wherever they are in the card, never by a fixed grid. The "Shareable
-goods" placeholders aren't highlighted and are not found at all; "Specialties" cells
-are, and are told apart by their text.
+left, the city name at the top, and goods cells below the name: a dark icon square and
+two lines of text. A cell is highlighted (bright yellow-beige) when the good is on board,
+which says nothing about its price, so cells are found by their icon square; the
+highlight, where there is one, gives the cell's exact box. A collapsed card shows one row
+of cells; an expanded card shows several, so cells are found wherever they are in the
+card, never by a fixed grid. The "Shareable goods" placeholders have no icon and are not
+found at all; "Specialties" cells have one, and are told apart by their text.
 
 Everything is measured relative to the title bar and the detected cards and cells,
 never as fixed screen fractions.
@@ -74,10 +75,29 @@ _CELL_TEXT_RIGHT_MARGIN = 0.02
 _CELL_TEXT_HEIGHT = 0.19
 """Glyph height of the cell's text as a fraction of the cell height (13-15 px on 71 px)."""
 
+# A goods cell's icon square: a dark frame around the good's picture.
+_ICON_MAX_V = 70
+"""The square's pixels are this dark or darker (OpenCV V, 0-255); the card is V 160 and up."""
+_ICON_SIZE = 0.37
+"""Expected side of the square as a fraction of a collapsed card's height (54-55 px on 146)."""
+_ICON_SIZE_TOLERANCE = 0.25
+"""A square's side is within this fraction of the icons' side (the largest whole icon's)."""
+_MIN_ICON_FILL = 0.75
+"""Dark pixels fill at least this fraction of a whole square (0.92-0.95 on the test images;
+0.8 with a badge on its corner). The city's building, also dark, fills 0.2-0.55."""
+_MIN_CUT_ICON_FILL = 0.45
+"""...and of a square cut off at the card's top or bottom edge, whose picture is a larger share."""
+_MIN_ICON_LEFT = 0.25
+"""Icons start at least this fraction of the card's width from its left (0.29); the building is left of it."""
+# The cell around its icon, in icon sides (measured on highlighted cells).
+_CELL_FROM_ICON_X, _CELL_FROM_ICON_Y = 0.12, 0.13
+"""The cell's left and top edges lie this far left of and above the icon's."""
+_CELL_WIDTH_IN_ICONS, _CELL_HEIGHT_IN_ICONS = 3.3, 1.3
+
 
 @dataclass(frozen=True, slots=True)
 class GoodsCell:
-    """One highlighted goods cell inside a city card, in full-image pixels."""
+    """One goods cell inside a city card, in full-image pixels."""
 
     box: Box
     """The visible part of the cell."""
@@ -102,7 +122,7 @@ class CityCardRegion:
     name_area: Box | None
     """The city name's line; None when the card's cut hides it."""
     cells: tuple[GoodsCell, ...]
-    """Highlighted goods cells in reading order."""
+    """Goods cells in reading order."""
 
 
 def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
@@ -123,6 +143,7 @@ def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
     inner = boxes[1:-1]
     collapsed = min(b.height for b in inner) if inner else max(b.height for b in boxes)
     cells = _goods_cells(image, title_bar)
+    cells += _cells_without_highlight(image, boxes, collapsed, cells)
     # Every cell has the same size, and a cut one is shorter.
     cell_height = max((cell.height for cell in cells), default=0)
 
@@ -192,6 +213,56 @@ def _goods_cells(image: Image, title_bar: Box) -> list[Box]:
             continue
         cells.append(Box(x, y, w, h))
     return cells
+
+
+def _cells_without_highlight(image: Image, cards: list[Box], collapsed: int, highlighted: list[Box]) -> list[Box]:
+    """Boxes of the goods cells that aren't highlighted, from their icon squares.
+
+    A cell cut off at a card's top or bottom edge gets the visible part of its box.
+    """
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    dark = cv2.inRange(hsv, (0, 0, 0), (180, 255, _ICON_MAX_V))
+    squares: list[tuple[Box, Box, bool]] = []
+    # (icon, card, cut) for every candidate square
+    for card in cards:
+        inside = dark[card.y : card.y + card.height, card.x : card.x + card.width]
+        for contour in cv2.findContours(inside, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            x, y, w, h = (int(v) for v in cv2.boundingRect(contour))
+            if x < _MIN_ICON_LEFT * card.width or w < (1 - _ICON_SIZE_TOLERANCE) * _ICON_SIZE * collapsed:
+                continue
+            cut = y == 0 or y + h == card.height
+            fill = cv2.contourArea(contour) / (w * h)
+            if fill < (_MIN_CUT_ICON_FILL if cut else _MIN_ICON_FILL):
+                continue
+            squares.append((Box(card.x + x, card.y + y, w, h), card, cut))
+    whole = [icon.width for icon, _, cut in squares if not cut and abs(icon.width - icon.height) <= 0.15 * icon.width]
+    side = max(whole, default=round(_ICON_SIZE * collapsed))
+    cells = []
+    for icon, card, cut in squares:
+        if abs(icon.width - side) > _ICON_SIZE_TOLERANCE * side:
+            continue
+        if not cut and abs(icon.height - side) > _ICON_SIZE_TOLERANCE * side:
+            continue
+        # A cut square shows its whole width; its top is known only when its bottom isn't cut.
+        top = icon.y if not (cut and icon.y == card.y) else icon.y + icon.height - side
+        box = Box(
+            icon.x - round(_CELL_FROM_ICON_X * side),
+            top - round(_CELL_FROM_ICON_Y * side),
+            round(_CELL_WIDTH_IN_ICONS * side),
+            round(_CELL_HEIGHT_IN_ICONS * side),
+        )
+        box = _clip(box, card)
+        if box.height > 0 and not any(_centre_inside(box, other) for other in highlighted):
+            cells.append(box)
+    return cells
+
+
+def _clip(box: Box, outer: Box) -> Box:
+    """The part of ``box`` inside ``outer``."""
+    left, top = max(box.x, outer.x), max(box.y, outer.y)
+    right = min(box.x + box.width, outer.x + outer.width)
+    bottom = min(box.y + box.height, outer.y + outer.height)
+    return Box(left, top, max(right - left, 0), max(bottom - top, 0))
 
 
 def _goods_cell(box: Box, full_height: int) -> GoodsCell:

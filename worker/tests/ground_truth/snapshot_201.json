@@ -1,0 +1,86 @@
+{
+  "file": "snapshot_201.jpg",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Aden",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Porcelain",
+          "price": 876,
+          "price_pct": 110
+        },
+        {
+          "item_matched": "Gold",
+          "price": 988,
+          "price_pct": 110
+        }
+      ]
+    },
+    {
+      "city_matched": "Ceylon",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Porcelain",
+          "price": 856,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Tobacco",
+          "price": 544,
+          "price_pct": 109
+        }
+      ]
+    },
+    {
+      "city_matched": "Brunei",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Porcelain",
+          "price": 856,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Paper",
+          "price": 142,
+          "price_pct": 109
+        }
+      ]
+    },
+    {
+      "city_matched": "Nantes",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Porcelain",
+          "price": 854,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Firearms",
+          "price": 1187,
+          "price_pct": 108
+        }
+      ]
+    },
+    {
+      "city_matched": "Copenhagen",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Porcelain",
+          "price": 854,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Leather",
+          "price": 214,
+          "price_pct": 107
+        }
+      ]
+    }
+  ]
+}
