@@ -20,13 +20,13 @@ See the spec (stories 26–28, 37–43; Implementation Decisions → HTTP API, P
 
 **Blocked by:** 05 — Tracer bullet: screenshot upload to price
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every filter narrows the list as specified. `id` can be repeated and returns exactly those observations.
-- [ ] Pagination returns every observation exactly once across pages.
-- [ ] CSV output matches the contract's columns.
-- [ ] Reading statuses and counts reflect the current price and cycle at the time of the request. A reading turns `expired` after a reset without any write.
-- [ ] `needs_review` matches the rule above.
-- [ ] Media is served with the right content type. Range requests return 206 with the right bytes, and invalid ranges return 416.
-- [ ] `?token=` works on the media endpoint.
-- [ ] Seam 1 tests cover filters, pagination, CSV, statuses across a reset (controllable clock) and Range requests.
+- [x] Every filter narrows the list as specified. `id` can be repeated and returns exactly those observations.
+- [x] Pagination returns every observation exactly once across pages.
+- [x] CSV output matches the contract's columns.
+- [x] Reading statuses and counts reflect the current price and cycle at the time of the request. A reading turns `expired` after a reset without any write.
+- [x] `needs_review` matches the rule above.
+- [x] Media is served with the right content type. Range requests return 206 with the right bytes, and invalid ranges return 416.
+- [x] `?token=` works on the media endpoint.
+- [x] Seam 1 tests cover filters, pagination, CSV, statuses across a reset (controllable clock) and Range requests.

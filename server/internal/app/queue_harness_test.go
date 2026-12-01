@@ -167,14 +167,9 @@ type observation struct {
 	Error        *string   `json:"error"`
 	ProcessingMs *int      `json:"processing_ms"`
 	Readings     []reading `json:"readings"`
-	Summary      struct {
-		Readings int `json:"readings"`
-		Current  int `json:"current"`
-		Conflict int `json:"conflict"`
-		Rejected int `json:"rejected"`
-		Expired  int `json:"expired"`
-		Warnings int `json:"warnings"`
-	} `json:"summary"`
+	Summary      counts    `json:"summary"`
+	EditedBy     *string   `json:"edited_by"`
+	MediaURL     *string   `json:"media_url"`
 }
 
 type reading struct {

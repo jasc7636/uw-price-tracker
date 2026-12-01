@@ -148,6 +148,12 @@ func (s *Store) Release(path string) {
 	s.release(s.full(path))
 }
 
+// Open opens the file at path (from Path) for reading. A missing file is
+// an error that matches os.ErrNotExist.
+func (s *Store) Open(path string) (*os.File, error) {
+	return os.Open(s.full(path))
+}
+
 // Delete removes the file at path (from Path). A missing file isn't an error.
 func (s *Store) Delete(path string) error {
 	full := s.full(path)

@@ -298,7 +298,13 @@ paths:
       operationId: listObservations
       tags: [observations]
       summary: List observations
-      description: Observations (uploaded files) of the alliance, newest upload first.
+      description: |
+        Observations (uploaded files) of the alliance, newest upload first.
+        CSV output isn't paged: it holds every observation that passes the
+        filters, from `cursor` on, and `limit` doesn't apply. A cell that
+        starts with `=`, `+`, `-`, `@`, a tab or a carriage return (only
+        possible in `file_name`) gets a leading `'`, so that spreadsheets
+        don't run it as a formula.
       x-roles: [member, admin]
       parameters:
         - name: id

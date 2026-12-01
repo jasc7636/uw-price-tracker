@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations/{oid}` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
 
 ## Layout
 
@@ -21,8 +21,8 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
-| `internal/observations` | Stores observations with their jobs, reads them back with their readings. |
-| `internal/media`    | The media folder: temporary files, id-based paths, removing leftovers. |
+| `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. |
+| `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
 | `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
@@ -86,7 +86,19 @@ The jobs table and the functions the workers call are created by the migrations 
 - Readings that count: not rejected, from observations captured in the current cycle.
 - Per (city, good) the OCR readings vote on the (price, percentage) pair, each weighted by the lower of its price and percentage confidences; a tie goes to the pair captured most recently. `conflict` is set when a reading disagrees.
 - `current_stock` is the stock of the newest captured reading that has one, `max_stock` the highest; the `*_source` fields point to those readings and to the most confident agreeing reading.
-- `GET /observations/{oid}` computes each reading's status the same way: `current` or `conflict` against the current price, `expired` outside the current cycle, `rejected` as stored.
+
+## Observations
+
+`GET /observations` and `GET /observations/{oid}` calculate reading statuses when they are read, never stored, so a reading expires at the reset without any write:
+
+- `rejected` as stored; else `expired` when its observation was captured outside the current cycle; else `current` when it has the current price and percentage of its (city, good), and `conflict` when not (also when it lacks a city, good, price or percentage).
+- The counts per observation (`summary`) are of these statuses; `warnings` counts the readings with at least one warning. `edited_by` is `admin` if an admin edited any reading, else `uploader` if the uploader did.
+- `needs_review`: at least one reading is `rejected`, `conflict`, or unedited with warnings. Statuses are calculated in SQL (`internal/observations/list.go`) against the consensus the price engine computes in Go, so that filters and pages agree with the counts.
+- The list is ordered newest upload first, ties by id. `next_cursor` is the position after the page's last observation (upload time and id), so pages hold every observation exactly once, also when new uploads arrive meanwhile. `limit` is 1–200, default 50; `id` may be repeated up to 200 times.
+- CSV (`?format=csv`, or `Accept: text/csv` without `format`) has the contract's columns and isn't paged: every observation that passes the filters, from `cursor` on; `limit` doesn't apply. Cells that a spreadsheet would take for a formula (`=`, `+`, `-`, `@`, tab, CR first) get a leading `'`.
+- `media_url` is `/api/v1/observations/<id>/media`, or null when the observation has no media file. The client adds the token (`?token=` in `<img>` and `<video>` tags).
+
+`GET /observations/{oid}/media` serves the file with the content type detected at upload, through `http.ServeContent`: `Range` (206, multipart ranges, 416 as a problem with `Content-Range: bytes */<size>`), `If-None-Match` / `If-Range` against a strong `ETag` (the file's SHA-256), `If-Modified-Since` against the upload time (`Last-Modified`). It sends `Cache-Control: private, no-cache` and `X-Content-Type-Options: nosniff`. A file missing from the folder is `404`, like an observation of another alliance.
 
 ## Configuration
 

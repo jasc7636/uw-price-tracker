@@ -10,17 +10,19 @@ import (
 // Problem types (RFC 9457). The type is a relative URI, like the contract's
 // examples.
 const (
-	problemBadRequest       = "/problems/bad-request"
-	problemUnauthorized     = "/problems/unauthorized"
-	problemForbidden        = "/problems/forbidden"
-	problemNotFound         = "/problems/not-found"
-	problemMethodNotAllowed = "/problems/method-not-allowed"
-	problemValidation       = "/problems/validation"
-	problemUnsupportedMedia = "/problems/unsupported-media-type"
-	problemTooLarge         = "/problems/payload-too-large"
-	problemQueueFull        = "/problems/queue-full"
-	problemNotImplemented   = "/problems/not-implemented"
-	problemInternal         = "/problems/internal"
+	problemBadRequest          = "/problems/bad-request"
+	problemUnauthorized        = "/problems/unauthorized"
+	problemForbidden           = "/problems/forbidden"
+	problemNotFound            = "/problems/not-found"
+	problemMethodNotAllowed    = "/problems/method-not-allowed"
+	problemValidation          = "/problems/validation"
+	problemUnsupportedMedia    = "/problems/unsupported-media-type"
+	problemTooLarge            = "/problems/payload-too-large"
+	problemQueueFull           = "/problems/queue-full"
+	problemRangeNotSatisfiable = "/problems/range-not-satisfiable"
+	problemPreconditionFailed  = "/problems/precondition-failed"
+	problemNotImplemented      = "/problems/not-implemented"
+	problemInternal            = "/problems/internal"
 )
 
 // fieldError points at one invalid field of a request.

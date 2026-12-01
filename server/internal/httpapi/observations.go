@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"uncharted-waters/server/internal/api"
 	"uncharted-waters/server/internal/observations"
@@ -18,7 +17,11 @@ func (s *Server) GetObservation(ctx context.Context, req api.GetObservationReque
 	if !ok {
 		return nil, errors.New("GetObservation without a principal")
 	}
-	o, err := s.observations.Get(ctx, p.AllianceID, req.Oid)
+	cycle, err := s.currentCycle(ctx, p.AllianceID)
+	if err != nil {
+		return nil, err
+	}
+	o, err := s.observations.Get(ctx, p.AllianceID, req.Oid, cycle)
 	if errors.Is(err, observations.ErrNotFound) {
 		return api.GetObservation404ApplicationProblemPlusJSONResponse{
 			NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(
@@ -29,35 +32,64 @@ func (s *Server) GetObservation(ctx context.Context, req api.GetObservationReque
 		return nil, err
 	}
 
-	start, end := s.schedule.Cycle(s.now())
-	current := !o.CapturedAt.Before(start) && o.CapturedAt.Before(end)
-	consensus := map[prices.Key]prices.Price{}
-	if current && len(o.Readings) > 0 {
-		list, err := s.currentPrices(ctx, p.AllianceID, start, end)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range list {
-			consensus[prices.Key{City: c.City, Item: c.Item}] = c
-		}
-	}
-
+	summary := apiSummary(o.Summary)
 	out := api.GetObservation200JSONResponse{
+		Id:           summary.Id,
+		Kind:         api.ObservationKind(summary.Kind),
+		Status:       summary.Status,
+		FileName:     summary.FileName,
+		MediaUrl:     summary.MediaUrl,
+		UploadedAt:   summary.UploadedAt,
+		CapturedAt:   summary.CapturedAt,
+		CurrentCycle: summary.CurrentCycle,
+		Screens:      summary.Screens,
+		Cities:       summary.Cities,
+		Summary:      summary.Summary,
+		EditedBy:     summary.EditedBy,
+		Error:        o.Error,
+		ProcessingMs: o.ProcessingMs,
+		Readings:     make([]api.Reading, 0, len(o.Readings)),
+	}
+	for _, r := range o.Readings {
+		out.Readings = append(out.Readings, apiReading(r))
+	}
+	return out, nil
+}
+
+// currentCycle is the current price cycle with the alliance's prices in it.
+func (s *Server) currentCycle(ctx context.Context, allianceID string) (observations.Cycle, error) {
+	start, end := s.schedule.Cycle(s.now())
+	readings, err := s.observations.CycleReadings(ctx, allianceID, start, end)
+	if err != nil {
+		return observations.Cycle{}, err
+	}
+	return observations.Cycle{Start: start, End: end, Prices: prices.Consensus(readings)}, nil
+}
+
+// apiSummary is an observation as the list shows it.
+func apiSummary(o observations.Summary) api.ObservationSummary {
+	out := api.ObservationSummary{
 		Id:           o.ID,
-		Kind:         api.ObservationKind(o.Kind),
+		Kind:         api.ObservationSummaryKind(o.Kind),
 		Status:       api.ObservationStatus(o.Status),
 		FileName:     o.FileName,
 		UploadedAt:   o.UploadedAt,
 		CapturedAt:   o.CapturedAt,
-		CurrentCycle: current,
+		CurrentCycle: o.CurrentCycle,
 		Screens:      make([]api.Screen, 0, len(o.Screens)),
 		Cities:       make([]api.City, 0, len(o.Cities)),
-		Error:        o.Error,
-		ProcessingMs: o.ProcessingMs,
-		// The media endpoint comes with a later ticket; until then the file
-		// isn't available through the API.
-		MediaUrl: nil,
-		Readings: make([]api.Reading, 0, len(o.Readings)),
+		Summary: api.ObservationCounts{
+			Readings: o.Counts.Readings,
+			Current:  o.Counts.Current,
+			Conflict: o.Counts.Conflict,
+			Rejected: o.Counts.Rejected,
+			Expired:  o.Counts.Expired,
+			Warnings: o.Counts.Warnings,
+		},
+	}
+	if o.MediaAvailable {
+		url := mediaURL(o.ID)
+		out.MediaUrl = &url
 	}
 	for _, sc := range o.Screens {
 		out.Screens = append(out.Screens, api.Screen(sc))
@@ -65,74 +97,23 @@ func (s *Server) GetObservation(ctx context.Context, req api.GetObservationReque
 	for _, c := range o.Cities {
 		out.Cities = append(out.Cities, api.City(c))
 	}
-	for _, r := range o.Readings {
-		reading := apiReading(r, readingStatus(r, current, consensus))
-		out.Readings = append(out.Readings, reading)
-		count(&out.Summary, reading)
-		out.EditedBy = moreAuthoritative(out.EditedBy, reading.EditedBy)
+	if o.EditedBy != nil {
+		editor := api.Editor(*o.EditedBy)
+		out.EditedBy = &editor
 	}
-	return out, nil
+	return out
 }
 
-// currentPrices is the consensus of the alliance's readings in the cycle
-// [start, end).
-func (s *Server) currentPrices(ctx context.Context, allianceID string, start, end time.Time) ([]prices.Price, error) {
-	readings, err := s.observations.CycleReadings(ctx, allianceID, start, end)
-	if err != nil {
-		return nil, err
-	}
-	return prices.Consensus(readings), nil
+// mediaURL is where the observation's media file is served. Clients add the
+// token, as ?token= in <img> and <video> tags.
+func mediaURL(observationID string) string {
+	return BasePath + "/observations/" + observationID + "/media"
 }
 
-// readingStatus is rejected as stored, expired outside the current cycle,
-// else current when the reading agrees with its price and conflict when not.
-func readingStatus(r observations.Reading, currentCycle bool, consensus map[prices.Key]prices.Price) api.ReadingStatus {
-	switch {
-	case r.Rejected:
-		return api.ReadingStatusRejected
-	case !currentCycle:
-		return api.ReadingStatusExpired
-	}
-	if r.City == nil || r.City.Value == nil || r.Item == nil || r.Item.Value == nil ||
-		r.Price == nil || r.Price.Value == nil || r.PricePct == nil || r.PricePct.Value == nil {
-		return api.ReadingStatusConflict
-	}
-	p, ok := consensus[prices.Key{City: *r.City.Value, Item: *r.Item.Value}]
-	if ok && p.Price == *r.Price.Value && p.PricePct == *r.PricePct.Value {
-		return api.ReadingStatusCurrent
-	}
-	return api.ReadingStatusConflict
-}
-
-func count(c *api.ObservationCounts, r api.Reading) {
-	c.Readings++
-	switch r.Status {
-	case api.ReadingStatusCurrent:
-		c.Current++
-	case api.ReadingStatusConflict:
-		c.Conflict++
-	case api.ReadingStatusRejected:
-		c.Rejected++
-	case api.ReadingStatusExpired:
-		c.Expired++
-	}
-	if len(r.Warnings) > 0 {
-		c.Warnings++
-	}
-}
-
-// moreAuthoritative returns admin over uploader over nil.
-func moreAuthoritative(a, b *api.Editor) *api.Editor {
-	if a == nil || (b != nil && *b == api.EditorAdmin) {
-		return b
-	}
-	return a
-}
-
-func apiReading(r observations.Reading, status api.ReadingStatus) api.Reading {
+func apiReading(r observations.Reading) api.Reading {
 	out := api.Reading{
 		Id:       r.ID,
-		Status:   status,
+		Status:   api.ReadingStatus(r.Status),
 		Partial:  &r.Partial,
 		Warnings: r.Warnings,
 		EditedAt: r.EditedAt,
@@ -187,13 +168,12 @@ func (s *Server) ListPrices(ctx context.Context, req api.ListPricesRequestObject
 	if req.Params.Format != nil && *req.Params.Format == api.ListPricesParamsFormatCsv {
 		return nil, errNotImplemented // CSV output comes with a later ticket
 	}
-	start, end := s.schedule.Cycle(s.now())
-	consensus, err := s.currentPrices(ctx, p.AllianceID, start, end)
+	cycle, err := s.currentCycle(ctx, p.AllianceID)
 	if err != nil {
 		return nil, err
 	}
-	out := api.ListPrices200JSONResponse{ValidUntil: end, Prices: []api.Price{}}
-	for _, c := range consensus {
+	out := api.ListPrices200JSONResponse{ValidUntil: cycle.End, Prices: []api.Price{}}
+	for _, c := range cycle.Prices {
 		if (req.Params.City != nil && string(*req.Params.City) != c.City) ||
 			(req.Params.Item != nil && string(*req.Params.Item) != c.Item) {
 			continue
