@@ -297,3 +297,56 @@ def test_a_minimum_confidence_that_is_not_from_0_to_1_is_refused(
 
     with pytest.raises(ValueError, match="OCR_FALLBACK_MIN_CONFIDENCE"):
         Pipeline(tessdata_fast, fallback=tessdata_fast)
+
+
+def weight_line(text: str) -> BlockChange:
+    """Reads ``text`` for a card's weight line."""
+    return lambda lines: [TextLine(text, line.box, 0.99) if "eight" in line.text else line for line in lines]
+
+
+def test_card_whose_weight_is_not_its_goods_weight_is_read_again(tessdata_fast: OcrEngine) -> None:
+    # A confident read whose name and weight don't belong together: one of them is misread.
+    first = Tampered(tessdata_fast, FIRST, "text", block=weight_line("Weight 999"))
+    fallback = Tampered(tessdata_fast, FALLBACK)
+
+    doc = process(first, fallback, SELL)
+
+    assert_read_again_only(tessdata_fast, SELL, fallback, "text", first.images("text"))
+    for reading in doc["readings"]:
+        assert not reading["rejected"], reading
+        assert reading["item"]["engine"] == FALLBACK
+        assert any("999" in warning and FIRST in warning for warning in reading["warnings"]), reading["warnings"]
+
+
+def line_confidences(name: float, price: float, weight: float) -> BlockChange:
+    """Reads a card's price line with ``price``, its weight line with ``weight``, every other line
+    (the name) with ``name`` confidence."""
+
+    def confidence(line: TextLine) -> float:
+        return price if "Price" in line.text else weight if "eight" in line.text else name
+
+    return lambda lines: [TextLine(line.text, line.box, confidence(line)) for line in lines]
+
+
+@pytest.mark.parametrize(
+    ("name", "price", "weight", "read_again"),
+    [
+        pytest.param(0.5, 0.99, 0.99, False, id="unsure name, sure weight"),
+        pytest.param(0.99, 0.99, 0.5, False, id="sure name, unsure weight"),
+        pytest.param(0.5, 0.99, 0.5, True, id="unsure name and weight"),
+        pytest.param(0.99, 0.5, 0.99, True, id="unsure price"),
+        pytest.param(0.79, 0.99, 0.79, True, id="name and weight just below the minimum"),
+        pytest.param(0.80, 0.80, 0.5, False, id="name and price at the minimum"),
+    ],
+)
+def test_card_confidence_is_the_price_lines_or_the_better_of_name_and_weight(
+    tessdata_fast: OcrEngine, name: float, price: float, weight: float, read_again: bool
+) -> None:
+    # The name and the weight vouch for each other: the weight is checked against the named good's.
+    first = Tampered(tessdata_fast, FIRST, "text", block=line_confidences(name, price, weight))
+    fallback = Tampered(tessdata_fast, FALLBACK)
+
+    process(first, fallback, SELL, min_confidence=0.80)
+
+    assert len(first.images("text")) == 12
+    assert len(fallback.images("text")) == (12 if read_again else 0)

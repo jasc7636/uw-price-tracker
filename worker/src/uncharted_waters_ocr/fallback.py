@@ -128,11 +128,20 @@ def city_name(line: TextLine | None, rules: Rules) -> Interpreted[TextLine | Non
 
 def card_text(lines: Sequence[TextLine], partial: bool, rules: Rules) -> Interpreted[MarketCard | None]:
     """A market card's text area as read: parsed when its name matches a good and its price
-    line holds a price and a percentage, valid when those and its weight are plausible."""
+    line holds a price and a percentage, valid when those and its weight are plausible (the
+    weight must be the named good's).
+
+    Its confidence is the price line's, or the better of the name's and the weight line's if
+    that is lower: the name and the weight vouch for each other, so one sure read of them is enough.
+    """
     card = market_card_from_lines(lines, partial=partial, rules=rules)
     if card is None:
         return _unparsed_block(card, lines)
-    return _priced(card, lines, rules, (card.item_matched, card.price, card.price_pct, card.weight))
+    confidence = card.confidence
+    name_or_weight = max((confidence[f] for f in ("item", "weight") if f in confidence), default=None)
+    price = confidence.get("price")
+    lowest = min((c for c in (name_or_weight, price) if c is not None), default=None)
+    return _priced(card, lines, rules, (card.item_matched, card.price, card.price_pct, card.weight), lowest)
 
 
 def goods_cell(lines: Sequence[TextLine], partial: bool, rules: Rules) -> Interpreted[PricedGood | None]:
@@ -143,11 +152,13 @@ def goods_cell(lines: Sequence[TextLine], partial: bool, rules: Rules) -> Interp
     good = priced_good_from_lines(lines, partial=partial, rules=rules)
     if good is None:
         return _unparsed_block(good, lines)
-    return _priced(good, lines, rules, (good.item_matched, good.price, good.price_pct))
+    # Without a weight, nothing vouches for the name: the lowest of name and price line.
+    lowest = min(good.confidence.values(), default=None)
+    return _priced(good, lines, rules, (good.item_matched, good.price, good.price_pct), lowest)
 
 
 def _priced[T: (MarketCard, PricedGood)](
-    target: T, lines: Sequence[TextLine], rules: Rules, key: object
+    target: T, lines: Sequence[TextLine], rules: Rules, key: object, confidence: float | None
 ) -> Interpreted[T | None]:
     """A card or goods cell read: unparsed while its name, price or percentage is unknown."""
     if target.item_matched is None or target.price is None or target.price_pct is None:
@@ -156,8 +167,6 @@ def _priced[T: (MarketCard, PricedGood)](
         verdict = "invalid"
     else:
         verdict = "valid"
-    # The confidence of what the target was read from; specks around it don't count.
-    confidence = min(target.confidence.values(), default=None)
     return Interpreted(target, _block_text(lines), confidence, verdict, key)
 
 

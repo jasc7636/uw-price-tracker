@@ -30,8 +30,8 @@ See the spec (stories 31–32; Implementation Decisions → Worker processing (e
 ## Comments
 
 - Accuracy (scoring script, tracked images): stock 59/60 instead of 55/60 with `tessdata_fast` alone, every other field unchanged. The two values still wrong are on cut-off cards, which never fall back.
-- Memory in the Docker image: the container's peak (cgroup `memory.peak`) is 165 MB with both engines (83 MB `tessdata_fast`, 157 MB RapidOCR alone). Peak RSS is 245 MB, because it also counts shared library and model pages; the run completes under `--memory 160m`. Windows peak working set: 184 MB.
-- Cost: time per image rises from 258 to 819 ms (Docker). At 0.80, 47 of 96 cards are kept from RapidOCR, mostly because `tessdata_fast` reads item names with 0.4–0.7 confidence. Open: whether the threshold should be lower for `tessdata_fast`'s confidence scale; only stock accuracy improved on the tracked images.
+- Memory in the Docker image: the container's peak (cgroup `memory.peak`) is about 160 MB with both engines (83 MB `tessdata_fast`, 157 MB RapidOCR alone). Peak RSS is 245 MB, because it also counts shared library and model pages; the run completes under `--memory 160m`. Windows peak working set: 184 MB.
+- Cost: a card's confidence is `min(max(name, weight line), price line)`, since the weight is checked against the named good's and the two vouch for each other. With it, 13 of 166 patches fall back at 0.80 (9 stock strips, 4 cards), and time per image rises from 258 to 332 ms (Docker). With the lowest line's confidence instead, `tessdata_fast`'s unsure item names (0.3-0.5 on correct reads) sent 47 of 96 cards to RapidOCR, for 819 ms per image and the same accuracy.
 - "Disagree" means the two reads say different things (city, good, price, percentage, weight or stock), not merely different text. Two reads that both fail to parse don't warn.
 - The market title plate's disagreement goes on every reading of the screen (or the observation's warnings when there is none), since its city belongs to all of them.
 - Goods cells are partial when their popup row is, like the reading's `partial` flag.
