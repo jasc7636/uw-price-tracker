@@ -32,6 +32,7 @@ def boston_card(**changes: Any) -> MarketCard:
         stock=6532,
         sold_out=False,
         confidence={"item": 0.97, "price": 0.91, "price_pct": 0.91, "weight": 0.9, "stock": 0.88},
+        engines=dict.fromkeys(("item", "price", "price_pct", "weight", "stock"), ENGINE),
     )
     return card.model_copy(update=changes)
 
@@ -47,6 +48,7 @@ def purchase(*cards: MarketCard, city: str | None = "Boston", city_raw: str | No
         city_matched=city,
         city_score=100.0 if city else None,
         city_confidence=0.95 if city_raw else None,
+        city_engine=ENGINE if city_raw else None,
         cards=list(cards),
     )
 
@@ -246,6 +248,7 @@ def good(item: str | None, price: int | None, price_pct: int | None, bbox: tuple
         price=price,
         price_pct=price_pct,
         confidence={"item": 0.9, "price": 0.8, "price_pct": 0.8},
+        engines=dict.fromkeys(("item", "price", "price_pct"), ENGINE),
     )
 
 
@@ -255,10 +258,13 @@ def test_products_info_goods_become_readings_of_their_row_city() -> None:
         city_matched="Manila",
         city_score=100.0,
         city_confidence=0.93,
+        city_engine=ENGINE,
         goods=[good("Leather", 196, 98, (10, 300, 80, 60)), good("Meat", 81, 90)],
     )
     cut_off = PopupCityRow(partial=True, warnings=["city name cut off; city unknown"], goods=[good("Tin", 360, 103)])
-    boston = PopupCityRow(city_raw="Bostom", city_matched="Boston", city_score=83.3, city_confidence=0.6)
+    boston = PopupCityRow(
+        city_raw="Bostom", city_matched="Boston", city_score=83.3, city_confidence=0.6, city_engine=ENGINE
+    )
 
     doc = document(popup(manila, cut_off, boston))
 
@@ -283,7 +289,14 @@ def test_warnings_of_a_popup_row_without_priced_goods_go_to_the_observation() ->
 
 
 def test_products_info_good_with_an_implausible_price_is_rejected() -> None:
-    row = PopupCityRow(city_raw="Manila", city_matched="Manila", city_score=100.0, city_confidence=0.9, goods=[good("Meat", 81, 80)])
+    row = PopupCityRow(
+        city_raw="Manila",
+        city_matched="Manila",
+        city_score=100.0,
+        city_confidence=0.9,
+        city_engine=ENGINE,
+        goods=[good("Meat", 81, 80)],
+    )
 
     reading = only_reading(popup(row))
 

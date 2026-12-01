@@ -46,6 +46,8 @@ class MarketCard(BaseModel):
     confidence: dict[str, float] = Field(default_factory=dict)
     """OCR confidence (0-1) per field name, for the fields that text was read for (even
     when the text holds no value)."""
+    engines: dict[str, str] = Field(default_factory=dict)
+    """The engine that read each field in ``confidence``."""
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -62,6 +64,8 @@ class PricedGood(BaseModel):
     price: int | None = None
     price_pct: int | None = None
     confidence: dict[str, float] = Field(default_factory=dict)
+    engines: dict[str, str] = Field(default_factory=dict)
+    """The engine that read each field in ``confidence``."""
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -73,6 +77,8 @@ class PopupCityRow(BaseModel):
     city_score: float | None = None
     city_confidence: float | None = None
     """OCR confidence (0-1) of the city name read."""
+    city_engine: str | None = None
+    """The engine that read the city name."""
     partial: bool = False
     goods: list[PricedGood] = Field(default_factory=list)
     """Only the priced goods; "Specialties" and "Shareable goods" cells are left out."""
@@ -84,12 +90,19 @@ class ImageResult(BaseModel):
 
     file: str
     engine: str
+    """The engine that reads everything first."""
+    fallback_engine: str | None = None
+    """The engine that reads a patch again when the first engine's read can't be trusted."""
     screen: Screen = "unknown"
     city_raw: str | None = None
     city_matched: str | None = None
     city_score: float | None = None
     city_confidence: float | None = None
     """OCR confidence (0-1) of the city name read; market screens."""
+    city_engine: str | None = None
+    """The engine that read the city name; market screens."""
+    city_warnings: list[str] = Field(default_factory=list)
+    """What every reading of the market screen gets warned about its city: the other engine's read."""
     cards: list[MarketCard] = Field(default_factory=list)
     """Market screens (Purchase / Sell)."""
     city_rows: list[PopupCityRow] = Field(default_factory=list)

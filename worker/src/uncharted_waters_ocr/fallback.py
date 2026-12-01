@@ -1,0 +1,208 @@
+"""Engine fallback: a patch the first engine can't be trusted on is read again with a second engine.
+
+A patch is one crop the Pipeline reads: a market screen's city title plate, a card's text
+area, a card's stock strip, a Products Info city name or goods cell. The first engine
+(``tessdata_fast`` in production) reads every patch; the fallback engine (RapidOCR) reads
+it again when the first read
+
+- (a) holds no text,
+- (b) doesn't parse (no known name, no number),
+- (c) parses but fails validation (an implausible price, percentage, weight or stock), or
+- (d) has a confidence below the minimum (``OCR_FALLBACK_MIN_CONFIDENCE``, default 0.80).
+
+The read that validates is kept; when both or neither validate, the one with the higher
+confidence (the first on a tie). When the two reads disagree on what the patch says, the
+other engine's text becomes a warning. A patch cut off at the screen's edge (``partial``)
+is never read again: what is missing can't be read by any engine.
+"""
+
+import logging
+import os
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Literal
+
+from uncharted_waters_ocr.models import MarketCard, PricedGood
+from uncharted_waters_ocr.ocr import OcrEngine, TextLine
+from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock, priced_good_from_lines, shows_placeholder
+from uncharted_waters_ocr.rules import Rules
+from uncharted_waters_ocr.validation import check, match_city
+
+log = logging.getLogger(__name__)
+
+MIN_CONFIDENCE_VARIABLE = "OCR_FALLBACK_MIN_CONFIDENCE"
+DEFAULT_MIN_CONFIDENCE = 0.80
+
+Verdict = Literal["no_text", "unparsed", "invalid", "valid"]
+"""How one engine's read of a patch went: nothing read; read, but no known name or no number
+in it; parsed, but implausible; or plausible."""
+
+
+@dataclass(frozen=True, slots=True)
+class Interpreted[T]:
+    """What was made of one engine's read of a patch."""
+
+    value: T
+    """What the Pipeline takes from the read."""
+    text: str | None
+    """The text read, as the disagreement warning quotes it; None when nothing was read."""
+    confidence: float | None
+    """None when nothing was read."""
+    verdict: Verdict
+    key: object
+    """What the patch says according to this read: two reads disagree when their keys differ."""
+
+    @property
+    def valid(self) -> bool:
+        return self.verdict == "valid"
+
+
+@dataclass(frozen=True, slots=True)
+class Chosen[T]:
+    """The read of a patch that was kept."""
+
+    value: T
+    engine: str
+    """The name of the engine that made the read."""
+    warnings: list[str] = field(default_factory=list)
+    """The other engine's read, when the two disagree."""
+
+
+class FallbackReader:
+    """Reads patches with the first engine and, where it can't be trusted, again with the fallback."""
+
+    def __init__(
+        self, first: OcrEngine, fallback: OcrEngine | None = None, min_confidence: float = DEFAULT_MIN_CONFIDENCE
+    ) -> None:
+        self._first = first
+        self._fallback = fallback
+        self._min_confidence = min_confidence
+
+    def read[T](self, read: Callable[[OcrEngine], Interpreted[T]], partial: bool = False) -> Chosen[T]:
+        """Read one patch: ``read`` reads it with the engine it is given and interprets the text."""
+        first = read(self._first)
+        trigger = self._trigger(first)
+        if self._fallback is None or partial or trigger is None:
+            return Chosen(first.value, self._first.name)
+        second = read(self._fallback)
+        log.debug("fallback (%s): %r -> %r", trigger, first.text, second.text)
+        if _better(second, first):
+            kept, other, engines = second, first, (self._fallback.name, self._first.name)
+        else:
+            kept, other, engines = first, second, (self._first.name, self._fallback.name)
+        warnings = []
+        if other.text is not None and other.key != kept.key:
+            warnings.append(f"engines disagree: {engines[1]} read {other.text!r}, kept {engines[0]}'s {kept.text!r}")
+        return Chosen(kept.value, engines[0], warnings)
+
+    def _trigger(self, read: Interpreted[object]) -> str | None:
+        """Why ``read`` can't be trusted; None when it can."""
+        if read.verdict != "valid":
+            return read.verdict
+        if read.confidence is None or read.confidence < self._min_confidence:
+            return f"confidence {read.confidence}"
+        return None
+
+
+def _better(second: Interpreted[object], first: Interpreted[object]) -> bool:
+    """The second read beats the first: it alone validates, or neither or both do and it is more confident."""
+    if second.valid != first.valid:
+        return second.valid
+    return _confidence(second) > _confidence(first)
+
+
+def _confidence(read: Interpreted[object]) -> float:
+    return -1.0 if read.confidence is None else read.confidence
+
+
+def city_name(line: TextLine | None, rules: Rules) -> Interpreted[TextLine | None]:
+    """A city title plate or popup city name as read: valid when it matches one of the rules' cities.
+
+    There is nothing to validate beyond the match, so a read either parses or not.
+    """
+    if line is None:
+        return _nothing_read(None)
+    matched = match_city(line.text, rules).matched
+    return Interpreted(line, line.text, line.confidence, "unparsed" if matched is None else "valid", matched)
+
+
+def card_text(lines: Sequence[TextLine], partial: bool, rules: Rules) -> Interpreted[MarketCard | None]:
+    """A market card's text area as read: parsed when its name matches a good and its price
+    line holds a price and a percentage, valid when those and its weight are plausible."""
+    card = market_card_from_lines(lines, partial=partial, rules=rules)
+    if card is None:
+        return _unparsed_block(card, lines)
+    return _priced(card, lines, rules, (card.item_matched, card.price, card.price_pct, card.weight))
+
+
+def goods_cell(lines: Sequence[TextLine], partial: bool, rules: Rules) -> Interpreted[PricedGood | None]:
+    """A Products Info goods cell as read: valid when it reads as a placeholder ("Specialties",
+    "Shareable goods"), or as a good with a plausible price and percentage."""
+    if lines and shows_placeholder(lines, rules):
+        return Interpreted(None, _block_text(lines), _lowest_confidence(lines), "valid", "placeholder")
+    good = priced_good_from_lines(lines, partial=partial, rules=rules)
+    if good is None:
+        return _unparsed_block(good, lines)
+    return _priced(good, lines, rules, (good.item_matched, good.price, good.price_pct))
+
+
+def _priced[T: (MarketCard, PricedGood)](
+    target: T, lines: Sequence[TextLine], rules: Rules, key: object
+) -> Interpreted[T | None]:
+    """A card or goods cell read: unparsed while its name, price or percentage is unknown."""
+    if target.item_matched is None or target.price is None or target.price_pct is None:
+        verdict: Verdict = "unparsed"
+    elif any(problem.check != "stock" for problem in check(target, rules)):  # the stock is a patch of its own
+        verdict = "invalid"
+    else:
+        verdict = "valid"
+    # The confidence of what the target was read from; specks around it don't count.
+    confidence = min(target.confidence.values(), default=None)
+    return Interpreted(target, _block_text(lines), confidence, verdict, key)
+
+
+def _unparsed_block[T](value: T, lines: Sequence[TextLine]) -> Interpreted[T]:
+    if not lines:
+        return _nothing_read(value)
+    return Interpreted(value, _block_text(lines), _lowest_confidence(lines), "unparsed", None)
+
+
+def _nothing_read[T](value: T) -> Interpreted[T]:
+    return Interpreted(value, None, None, "no_text", None)
+
+
+def _lowest_confidence(lines: Sequence[TextLine]) -> float:
+    return min(line.confidence for line in lines)
+
+
+def _block_text(lines: Sequence[TextLine]) -> str:
+    return " / ".join(line.text for line in lines)
+
+
+def stock_strip(line: TextLine | None, rules: Rules) -> Interpreted[TextLine | None]:
+    """A Purchase card's stock strip as read: valid when it holds a stock in the rules' range.
+
+    The strip of a sold-out card isn't read, so a stock of 0 read there is implausible.
+    """
+    if line is None:
+        return _nothing_read(None)
+    stock = parse_stock(line.text)
+    verdict: Verdict = "unparsed" if stock is None else "valid" if stock in rules.stock else "invalid"
+    return Interpreted(line, line.text, line.confidence, verdict, stock)
+
+
+def min_confidence_from_environment() -> float:
+    """``OCR_FALLBACK_MIN_CONFIDENCE`` as a number from 0 to 1, by default 0.80.
+
+    Raises ``ValueError`` for anything else.
+    """
+    raw = os.environ.get(MIN_CONFIDENCE_VARIABLE, "").strip()
+    if not raw:
+        return DEFAULT_MIN_CONFIDENCE
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not 0 <= value <= 1:
+        raise ValueError(f"{MIN_CONFIDENCE_VARIABLE} must be a number from 0 to 1, not {raw!r}")
+    return value

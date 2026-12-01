@@ -17,8 +17,10 @@ Install only the extra of the engine you need. `rapidocr` covers `--engine rapid
 Run (one JSON line per image on stdout, logs on stderr):
 
 ```sh
-python -m uncharted_waters_ocr --engine {rapidocr,tessdata_best,tessdata_fast} [-o results.jsonl] [-v] [--debug-dir debug] FILE [FILE ...]
+python -m uncharted_waters_ocr --engine {rapidocr,tessdata_best,tessdata_fast} [--fallback-engine ENGINE] [-o results.jsonl] [-v] [--debug-dir debug] FILE [FILE ...]
 ```
+
+`--fallback-engine` reads again with a second engine what `--engine` can't be trusted on, as the worker does (see "Engine fallback"). A record then also names its `fallback_engine`, and each read field its engine (`engines` per card or good, `city_engine`).
 
 ## Game data (rules file)
 
@@ -38,7 +40,7 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 
 - `ObservationProcessor(Pipeline(engine)).process(path)` returns the document of one image: `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
-- Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`. `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
+- Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
 - Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its `location` (`bbox` of the card or goods cell; `frame_ms` null for images), its `warnings`, and `rejected` with a `reason`.
 - Reject or warn, the first failed check in this order deciding the reason:
 
@@ -50,6 +52,17 @@ The worker turns one uploaded file into one result document, the JSON it will ha
   | Percentage outside the plausible range, price inconsistent with base price and percentage, weight not the good's weight, or a price or weight that isn't positive | rejected, `implausible` |
   | Stock implausible | stock `value` set to null (its raw text stays), warning; the reading is kept |
 
+## Engine fallback
+
+`Pipeline(engine, fallback=other)` reads every patch with `engine` and reads it again with `other` when `engine`'s read can't be trusted. The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
+
+- **Patches:** the market screen's city title plate, each card's text area and stock strip, each Products Info city name and goods cell. The classifier's reads of the title bar and buttons have no fallback.
+- **Triggers:** a patch is read again when the first read (a) holds no text, (b) doesn't parse (no known city or good, no price and percentage, no stock), (c) parses but fails validation (the checks of the reject/warn table, and a stock outside the rules' range), or (d) has a confidence below `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.80; a value outside 0-1 stops the CLI and the worker at start-up with exit code 2). A card's or good's confidence is the lowest of its fields'; a goods cell that reads "Specialties" or "Shareable goods" is a valid read.
+- **Choosing:** the read that validates is kept; if both or neither do, the more confident one (the first on a tie). When the two reads say different things (city, good, price, percentage, weight or stock), the other engine's text is added to the warnings: the card's or good's, the popup row's, or, for the market's title plate, every reading of the screen.
+- **Partial patches never fall back:** the text and stock strip of a cut-off card, and the city name and goods cells of a cut-off popup row.
+
+Measured on the tracked test images, against `tessdata_fast` alone: stock 59/60 instead of 55/60, every other field unchanged; 47 of 96 cards and 9 of 43 stock strips were kept from RapidOCR. In the Docker image (`compare_engines.sh`), time per image rose from 258 to 819 ms on average (RapidOCR alone: 1280 ms) and the container's peak memory (cgroup `memory.peak`) from 83 to 165 MB (RapidOCR alone: 157 MB). Peak RSS is higher, 136 to 245 MB, because it also counts shared library and model pages; the run with both engines completes with `--memory 160m --memory-swap 160m`. On Windows, peak working set rose from 96 to 184 MB.
+
 ## Job loop
 
 `python -m uncharted_waters_ocr.worker` is the background worker that Compose runs (`WORKER_COUNT` replicas). It takes jobs from the Postgres queue the server owns, runs the observation processor on each job's media file, and hands the result document to the database.
@@ -57,7 +70,8 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 - It connects as the role `uw_worker`, which the server creates and which may only execute `claim_job`, `extend_job`, `complete_job` and `fail_job` (see [`../server/README.md`](../server/README.md), "Queue"). It never keeps a transaction open while it processes a file. A claim's lease lasts 2 minutes; while the file is processed, a background thread extends it every 40 s. If the worker dies, another one takes the job over once the lease has run out; after three attempts the job ends `failed`.
 - `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
 - It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
-- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `RULES_FILE`.
+- It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.80); `RULES_FILE`.
 
 `tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
 
@@ -93,6 +107,9 @@ for engine in rapidocr tessdata_best tessdata_fast; do
   python -m uncharted_waters_ocr --engine $engine -o results-$engine.jsonl tests/imgs/*
   python scripts/score.py results-$engine.jsonl
 done
+# tessdata_fast with the RapidOCR fallback, as the worker runs it
+python -m uncharted_waters_ocr --engine tessdata_fast --fallback-engine rapidocr -o results-fallback.jsonl tests/imgs/*
+python scripts/score.py results-fallback.jsonl
 ```
 
 `scripts/score.py RESULTS [--ground-truth FOLDER] [--json SUMMARY]` prints:
@@ -124,7 +141,7 @@ Smoke tests, all three engines, no network (the image's default command):
 docker run --rm --network none uw-ocr
 ```
 
-Compare the engines: run each one over `tests/imgs`, measure each run's peak RAM and time, and score its output. Everything goes to the mounted folder `out` (`results-ENGINE.jsonl`, `time-ENGINE.txt`, `summary-ENGINE.json`); the scores also go to stderr:
+Compare the engines: run each one, and `tessdata_fast` with the RapidOCR fallback (`ENGINE` is then `tessdata_fast+rapidocr`), over `tests/imgs`, measure each run's peak RAM and time, and score its output. Everything goes to the mounted folder `out` (`results-ENGINE.jsonl`, `time-ENGINE.txt`, `summary-ENGINE.json`); the scores also go to stderr:
 
 ```sh
 mkdir -p out

@@ -10,6 +10,11 @@ from pathlib import Path
 from typing import TextIO
 
 from uncharted_waters_ocr.debug import DebugSink
+from uncharted_waters_ocr.fallback import (
+    DEFAULT_MIN_CONFIDENCE,
+    MIN_CONFIDENCE_VARIABLE,
+    min_confidence_from_environment,
+)
 from uncharted_waters_ocr.ocr import ENGINE_NAMES, EngineUnavailable, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.rules import RulesError, load_rules
@@ -23,6 +28,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         description="Read market prices from Uncharted Waters screenshots.",
     )
     parser.add_argument("--engine", required=True, choices=ENGINE_NAMES, help="OCR engine to use")
+    parser.add_argument(
+        "--fallback-engine",
+        choices=ENGINE_NAMES,
+        help=f"read again with this engine what --engine can't be trusted on ({MIN_CONFIDENCE_VARIABLE} "
+        f"sets the minimum confidence, default {DEFAULT_MIN_CONFIDENCE:.2f})",
+    )
     parser.add_argument("--debug-dir", type=Path, help="write debug images into this directory")
     parser.add_argument("-o", "--output", type=Path, help="write JSON Lines here instead of stdout")
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose logging on stderr")
@@ -37,22 +48,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.verbose:
         log.setLevel(logging.DEBUG)
 
-    # The rules first: a broken rules file stops the run before the engine loads.
+    # The settings first: a broken rules file stops the run before the engines load.
     try:
         rules = load_rules()
-    except RulesError as exc:
+        min_confidence = min_confidence_from_environment()
+    except (RulesError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    start = time.perf_counter()
-    try:
-        engine = build_engine(args.engine)
-    except EngineUnavailable as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    log.info("loaded engine %s in %.0f ms", engine.name, (time.perf_counter() - start) * 1000)
+    names = [args.engine] if args.fallback_engine is None else [args.engine, args.fallback_engine]
+    engines = []
+    for name in names:
+        start = time.perf_counter()
+        try:
+            engines.append(build_engine(name))
+        except EngineUnavailable as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        log.info("loaded engine %s in %.0f ms", name, (time.perf_counter() - start) * 1000)
 
-    pipeline = Pipeline(engine, DebugSink(args.debug_dir) if args.debug_dir else None, rules)
+    debug = DebugSink(args.debug_dir) if args.debug_dir else None
+    fallback = engines[1] if len(engines) > 1 else None
+    pipeline = Pipeline(engines[0], debug, rules, fallback=fallback, min_confidence=min_confidence)
     if args.output is None:
         # Same bytes on Windows and Linux: UTF-8, \n line endings.
         if isinstance(sys.stdout, io.TextIOWrapper):

@@ -8,16 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from conftest import ENGINE_PARAMS, IMGS, requires_engine_package, requires_rapidocr, write_rules
+from conftest import ENGINE_PARAMS, IMGS, requires_engine, requires_engine_package, requires_rapidocr, write_rules
 
 from uncharted_waters_ocr.ocr import ENGINE_NAMES
 
 
 def run_cli(
-    *args: str | Path, cwd: Path | None = None, rules_file: Path | None = None
+    *args: str | Path, cwd: Path | None = None, rules_file: Path | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run the CLI with ``RULES_FILE`` set to ``rules_file``, or unset (the bundled rules)."""
-    env = {key: value for key, value in os.environ.items() if key != "RULES_FILE"}
+    """Run the CLI with ``RULES_FILE`` set to ``rules_file``, or unset (the bundled rules), and
+    ``OCR_FALLBACK_MIN_CONFIDENCE`` unset; ``env`` adds variables."""
+    unset = ("RULES_FILE", "OCR_FALLBACK_MIN_CONFIDENCE")
+    env = {key: value for key, value in os.environ.items() if key not in unset} | (env or {})
     if rules_file is not None:
         env["RULES_FILE"] = str(rules_file)
     return subprocess.run(
@@ -111,3 +113,27 @@ def test_rules_file_env_selects_the_rules(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     record = json.loads(proc.stdout)
     assert record["city_raw"] is not None and record["city_matched"] is None
+
+
+@requires_engine("tessdata_fast")
+@requires_rapidocr
+def test_fallback_engine_reads_again_what_the_first_engine_cannot_be_trusted_on(tmp_path: Path) -> None:
+    image = IMGS / "Screenshot_20250403-212831.png"
+
+    proc = run_cli("--engine", "tessdata_fast", "--fallback-engine", "rapidocr", image)
+
+    assert proc.returncode == 0, proc.stderr
+    record = json.loads(proc.stdout)
+    assert (record["engine"], record["fallback_engine"]) == ("tessdata_fast", "rapidocr")
+    engines = {engine for card in record["cards"] for engine in card["engines"].values()}
+    assert engines == {"tessdata_fast", "rapidocr"}, "both engines read something on this image"
+
+
+def test_invalid_fallback_minimum_confidence_stops_the_run() -> None:
+    env = {"OCR_FALLBACK_MIN_CONFIDENCE": "eighty"}
+
+    proc = run_cli("--engine", "tessdata_fast", "--fallback-engine", "rapidocr", IMGS / "snapshot_101.jpg", env=env)
+
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert "OCR_FALLBACK_MIN_CONFIDENCE" in proc.stderr

@@ -18,9 +18,11 @@ from uncharted_waters_ocr.debug import (
     stock_overlay,
     title_plate_overlay,
 )
-from uncharted_waters_ocr.models import MARKET_SCREENS, BBox, ImageResult, MarketCard, PopupCityRow
+from uncharted_waters_ocr import fallback as patches
+from uncharted_waters_ocr.fallback import Chosen, FallbackReader, min_confidence_from_environment
+from uncharted_waters_ocr.models import MARKET_SCREENS, BBox, ImageResult, MarketCard, PopupCityRow, PricedGood
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
-from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock, priced_good_from_lines
+from uncharted_waters_ocr.parsing import parse_stock
 from uncharted_waters_ocr.screens.classifier import Classification, classify
 from uncharted_waters_ocr.screens.market import (
     CardRegion,
@@ -43,12 +45,29 @@ class ImageLoadError(Exception):
 
 
 class Pipeline:
-    def __init__(self, engine: OcrEngine, debug: DebugSink | None = None, rules: Rules | None = None) -> None:
+    def __init__(
+        self,
+        engine: OcrEngine,
+        debug: DebugSink | None = None,
+        rules: Rules | None = None,
+        fallback: OcrEngine | None = None,
+        min_confidence: float | None = None,
+    ) -> None:
         """``rules`` hold the game data that names are matched and readings checked against;
-        by default ``default_rules()``, loaded here so that a broken rules file fails at once."""
+        by default ``default_rules()``, loaded here so that a broken rules file fails at once.
+
+        ``engine`` reads everything. ``fallback``, when given, reads a patch again when
+        ``engine``'s read of it can't be trusted, including a confidence below
+        ``min_confidence`` (by default ``OCR_FALLBACK_MIN_CONFIDENCE`` or 0.80; an invalid
+        value raises ``ValueError`` here). See ``uncharted_waters_ocr.fallback``.
+        """
         self._engine = engine
+        self._fallback = fallback
         self._debug = debug
         self._rules = default_rules() if rules is None else rules
+        if min_confidence is None:
+            min_confidence = patches.DEFAULT_MIN_CONFIDENCE if fallback is None else min_confidence_from_environment()
+        self._reader = FallbackReader(engine, fallback, min_confidence)
 
     @property
     def rules(self) -> Rules:
@@ -63,7 +82,11 @@ class Pipeline:
         error in the result.
         """
         from_file = isinstance(source, Path)
-        result = ImageResult(file=name or (str(source) if from_file else "image"), engine=self._engine.name)
+        result = ImageResult(
+            file=name or (str(source) if from_file else "image"),
+            engine=self._engine.name,
+            fallback_engine=None if self._fallback is None else self._fallback.name,
+        )
         path = Path(result.file)
         start = time.perf_counter()
         try:
@@ -103,13 +126,17 @@ class Pipeline:
             return []
 
         stage = time.perf_counter()
-        line = read_title_plate(image, plate, self._engine)
+        chosen = self._reader.read(
+            lambda engine: patches.city_name(read_title_plate(image, plate, engine), self._rules)
+        )
         result.timings.ocr += _ms_since(stage)
+        line = chosen.value
         if line is None:
             result.warnings.append("city title plate unreadable; city unknown")
             return [title_plate_overlay(plate, None, None)]
 
-        _set_city(result, line, result.warnings, self._rules)
+        _set_city(result, line, chosen.engine, result.warnings, self._rules)
+        result.city_warnings.extend(chosen.warnings)
         return [title_plate_overlay(plate, line.text, result.city_matched)]
 
     def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
@@ -125,14 +152,18 @@ class Pipeline:
         overlays = []
         for region, crop in zip(regions, crops, strict=True):
             stage = time.perf_counter()
-            lines = self._engine.read_block(crop)
+            chosen = self._reader.read(
+                lambda engine: patches.card_text(engine.read_block(crop), region.partial, self._rules),
+                partial=region.partial,
+            )
             result.timings.ocr += _ms_since(stage)
-            card = market_card_from_lines(lines, partial=region.partial, rules=self._rules)
-            log.debug("card at %s: %s -> %s", region.box, [line.text for line in lines], card)
+            card = chosen.value
+            log.debug("card at %s by %s: %s", region.box, chosen.engine, card)
             overlays.extend(card_overlays(region, card))
             if card is None:
                 continue
             card.bbox = _bbox(region.box)
+            _record_read(card, chosen)
             if result.screen == "purchase":
                 overlays.extend(self._read_stock(image, region, card, result))
             validate(card, self._rules)
@@ -155,12 +186,17 @@ class Pipeline:
             return [stock_overlay(strip, card)]
 
         stage = time.perf_counter()
-        line = read_stock_strip(image, strip, self._engine)
+        chosen = self._reader.read(
+            lambda engine: patches.stock_strip(read_stock_strip(image, strip, engine), self._rules),
+            partial=region.partial,
+        )
         result.timings.ocr += _ms_since(stage)
+        line = chosen.value
         card.stock = parse_stock(line.text) if line is not None else None
         log.debug("stock at %s: %r -> %s", strip, line.text if line else None, card.stock)
+        card.warnings.extend(chosen.warnings)
         if line is not None:
-            card.stock_raw, card.confidence["stock"] = line.text, line.confidence
+            card.stock_raw, card.confidence["stock"], card.engines["stock"] = line.text, line.confidence, chosen.engine
         if card.stock is None:
             seen = f"read {line.text!r}" if line is not None else "nothing read"
             card.warnings.append(f"stock strip unreadable ({seen}); stock unknown")
@@ -190,15 +226,20 @@ class Pipeline:
     ) -> tuple[PopupCityRow | None, list[Overlay]]:
         """One city card read; None when neither its city name nor any priced good is readable."""
         row = PopupCityRow(partial=region.partial)
-        stage = time.perf_counter()
-        line = read_city_name(image, region, self._engine)
-        result.timings.ocr += _ms_since(stage)
         if region.name_area is None:
             row.warnings.append("city name cut off; city unknown")
-        elif line is None:
-            row.warnings.append("city name unreadable; city unknown")
         else:
-            _set_city(row, line, row.warnings, self._rules)
+            stage = time.perf_counter()
+            name = self._reader.read(
+                lambda engine: patches.city_name(read_city_name(image, region, engine), self._rules),
+                partial=region.partial,
+            )
+            result.timings.ocr += _ms_since(stage)
+            if name.value is None:
+                row.warnings.append("city name unreadable; city unknown")
+            else:
+                _set_city(row, name.value, name.engine, row.warnings, self._rules)
+                row.warnings.extend(name.warnings)
 
         overlays = []
         for cell in region.cells:
@@ -206,13 +247,18 @@ class Pipeline:
             crop = cell_text_crop(image, cell)
             result.timings.segment += _ms_since(stage)
             stage = time.perf_counter()
-            lines = self._engine.read_block(crop)
+            # Partial like the readings it gives: a good of a cut-off city row is never read again.
+            chosen = self._reader.read(
+                lambda engine: patches.goods_cell(engine.read_block(crop), cell.partial, self._rules),
+                partial=region.partial,
+            )
             result.timings.ocr += _ms_since(stage)
-            good = priced_good_from_lines(lines, partial=cell.partial, rules=self._rules)
-            log.debug("goods cell at %s: %s -> %s", cell.box, [line.text for line in lines], good)
+            good = chosen.value
+            log.debug("goods cell at %s by %s: %s", cell.box, chosen.engine, good)
             overlays.append(goods_cell_overlay(cell, good))
             if good is not None:
                 good.bbox = _bbox(cell.box)
+                _record_read(good, chosen)
                 validate(good, self._rules)
                 row.goods.append(good)
         log.debug("city card at %s: %r -> %s", region.box, row.city_raw, row.city_matched)
@@ -221,15 +267,23 @@ class Pipeline:
         return row, overlays
 
 
-def _set_city(target: ImageResult | PopupCityRow, line: TextLine, warnings: list[str], rules: Rules) -> None:
-    """Fill in the city read in ``line`` and its match; warn into ``warnings`` when nothing matches."""
+def _set_city(
+    target: ImageResult | PopupCityRow, line: TextLine, engine: str, warnings: list[str], rules: Rules
+) -> None:
+    """Fill in the city that ``engine`` read in ``line`` and its match; warn into ``warnings`` when nothing matches."""
     raw = line.text
     match = match_city(raw, rules)
     target.city_raw, target.city_matched, target.city_score = raw, match.matched, match.score
-    target.city_confidence = line.confidence
+    target.city_confidence, target.city_engine = line.confidence, engine
     log.debug("city %r -> %s (%s)", raw, match.matched, match.score)
     if match.matched is None:
         warnings.append(f"city {raw!r} matches no known city well enough (best score {match.score})")
+
+
+def _record_read(target: MarketCard | PricedGood, chosen: Chosen[object]) -> None:
+    """Note on ``target`` the engine that read each of its fields so far, and the other engine's read."""
+    target.engines.update(dict.fromkeys(target.confidence, chosen.engine))
+    target.warnings.extend(chosen.warnings)
 
 
 def _bbox(box: Box) -> BBox:

@@ -262,10 +262,16 @@ def _score_city_rows(summary: Summary, expected: list[Json], actual: list[Json])
     return mismatches
 
 
+def _engine(record: Json) -> str:
+    """The record's engine, followed by its fallback engine if it had one: "tessdata_fast+rapidocr"."""
+    fallback = record.get("fallback_engine")
+    return str(record["engine"]) + (f"+{fallback}" if fallback else "")
+
+
 def score(records: list[Json], truth: dict[str, Json]) -> Summary:
     """Score output records (each with a "file") against ground truth keyed by image file name."""
     summary = Summary()
-    summary.engines = sorted({str(rec["engine"]) for rec in records if rec.get("engine") is not None})
+    summary.engines = sorted({_engine(rec) for rec in records if rec.get("engine") is not None})
     seen: set[str] = set()
     for rec in records:
         name = _image_name(rec["file"])

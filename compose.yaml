@@ -80,6 +80,7 @@ services:
       PGSSLMODE: disable
       MEDIA_DIR: /media
       OCR_ENGINE: tessdata_fast
+      OCR_FALLBACK_MIN_CONFIDENCE: ${OCR_FALLBACK_MIN_CONFIDENCE:-0.80}
     volumes:
       - ./media:/media:ro
     networks: [db]

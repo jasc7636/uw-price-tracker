@@ -372,3 +372,15 @@ def test_a_missing_results_file_is_an_error(tmp_path: Path) -> None:
     with contextlib.redirect_stderr(stderr):
         assert score.main([str(tmp_path / "absent.jsonl")]) == 2
     assert "absent.jsonl is not a file" in stderr.getvalue()
+
+
+def test_an_engine_with_a_fallback_is_named_with_it(tmp_path: Path) -> None:
+    records: list[dict[str, Any] | str] = [
+        record("a.png", engine="tessdata_fast", fallback_engine="rapidocr"),
+        record("b.png", engine="rapidocr"),
+    ]
+
+    summary, text = run(tmp_path, records, [])
+
+    assert summary["engines"] == ["rapidocr", "tessdata_fast+rapidocr"]
+    assert "Engine: rapidocr, tessdata_fast+rapidocr" in text.splitlines()

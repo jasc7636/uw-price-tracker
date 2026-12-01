@@ -205,9 +205,9 @@ def priced_good_from_lines(
     matched against the items of ``rules`` (by default ``default_rules()``).
     """
     rules = default_rules() if rules is None else rules
-    rows = _group_rows(lines)
-    if any(_is_placeholder(row.text, rules) for row in rows):
+    if shows_placeholder(lines, rules):
         return None
+    rows = _group_rows(lines)
     price_index = next((i for i, row in enumerate(rows) if _numbers(row.text)), None)
     above_price = rows if price_index is None else rows[:price_index]
     names = [row for row in above_price if sum(ch.isalpha() for ch in row.text) >= _MIN_NAME_LETTERS]
@@ -226,6 +226,12 @@ def priced_good_from_lines(
     seen = ", ".join(repr(row.text) for row in unread)
     good.warnings.append(f"price line unreadable (read {seen}); price unknown")
     return good
+
+
+def shows_placeholder(lines: Sequence[TextLine], rules: Rules | None = None) -> bool:
+    """The Products Info goods cell reads "Specialties" or "Shareable goods": it has no price."""
+    rules = default_rules() if rules is None else rules
+    return any(_is_placeholder(row.text, rules) for row in _group_rows(lines))
 
 
 def _set_item(target: MarketCard | PricedGood, name: _Row, rules: Rules) -> None:

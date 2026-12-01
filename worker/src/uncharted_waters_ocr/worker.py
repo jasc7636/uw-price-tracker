@@ -20,7 +20,10 @@ because notifications aren't durable.
 Run it with ``python -m uncharted_waters_ocr.worker``. Configuration comes from the
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
 ``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
-(default ``tessdata_fast``) and ``RULES_FILE``.
+(default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.80) and ``RULES_FILE``.
+
+Both engines are loaded once at start-up: ``OCR_ENGINE`` reads every patch, and RapidOCR
+reads again the patches it can't be trusted on (see ``uncharted_waters_ocr.fallback``).
 """
 
 import logging
@@ -52,6 +55,9 @@ JOBS_CHANNEL = "uw_jobs"
 DEFAULT_LEASE = timedelta(minutes=2)
 """How long a claimed job stays with this worker, unless extended, before another one may take
 it over. The loop extends it every third of it while it processes the job."""
+
+FALLBACK_ENGINE = "rapidocr"
+"""Reads again the patches the ``OCR_ENGINE`` can't be trusted on."""
 
 POLL_SECONDS = (10.0, 30.0)
 """The loop polls at a random interval in this range when no notification arrives."""
@@ -206,6 +212,7 @@ class JobLoop:
 
 def main() -> int:
     """Run the worker until SIGTERM or SIGINT. Returns 2 on setup errors."""
+    from uncharted_waters_ocr.fallback import min_confidence_from_environment
     from uncharted_waters_ocr.ocr import EngineUnavailable, build_engine
     from uncharted_waters_ocr.observation import ObservationProcessor
     from uncharted_waters_ocr.pipeline import Pipeline
@@ -218,18 +225,27 @@ def main() -> int:
         return 2
     try:
         rules = load_rules()
+        min_confidence = min_confidence_from_environment()
         engine = build_engine(os.environ.get("OCR_ENGINE", "tessdata_fast"))
-    except (RulesError, EngineUnavailable) as exc:
+        fallback = None if engine.name == FALLBACK_ENGINE else build_engine(FALLBACK_ENGINE)
+    except (RulesError, ValueError, EngineUnavailable) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    processor = ObservationProcessor(Pipeline(engine, None, rules))
+    pipeline = Pipeline(engine, None, rules, fallback=fallback, min_confidence=min_confidence)
+    processor = ObservationProcessor(pipeline)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
 
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
 
-    log.info("worker %s ready, engine %s", worker_id, engine.name)
+    log.info(
+        "worker %s ready, engine %s, fallback %s below confidence %.2f",
+        worker_id,
+        engine.name,
+        fallback.name if fallback else "none",
+        min_confidence,
+    )
     while not stop.is_set():
         try:
             # An empty conninfo means the libpq variables.
