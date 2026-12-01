@@ -22,13 +22,13 @@ See the spec (stories 1–5, 9–11, 69–71, 77; Implementation Decisions → M
 
 **Blocked by:** 03 — Update the API contract
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The server starts, runs its migrations and serves `/api/v1` through the generated router.
-- [ ] Creating an alliance returns working member and admin links. The admin token is stored only as a hash, the member token encrypted.
-- [ ] `GET /alliances` works with the member and the admin token and reports the right role.
-- [ ] Bearer and query token both work. Differing values give 400. Missing or unknown tokens give an identical 401.
-- [ ] Tokens never appear in server or proxy access logs.
-- [ ] The Compose stack starts with one command. `curl` over HTTPS can create an alliance. The server and Postgres aren't reachable from outside.
-- [ ] No credential is hard-coded. The environment file is git-ignored, and an example file documents every variable.
-- [ ] Seam 1 tests run against a real Postgres and cover creation, roles, 400/401/403.
+- [x] The server starts, runs its migrations and serves `/api/v1` through the generated router.
+- [x] Creating an alliance returns working member and admin links. The admin token is stored only as a hash, the member token encrypted.
+- [x] `GET /alliances` works with the member and the admin token and reports the right role.
+- [x] Bearer and query token both work. Differing values give 400. Missing or unknown tokens give an identical 401.
+- [x] Tokens never appear in server or proxy access logs.
+- [x] The Compose stack starts with one command. `curl` over HTTPS can create an alliance. The server and Postgres aren't reachable from outside.
+- [x] No credential is hard-coded. The environment file is git-ignored, and an example file documents every variable.
+- [x] Seam 1 tests run against a real Postgres and cover creation, roles, 400/401/403.

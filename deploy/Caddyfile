@@ -1,0 +1,38 @@
+# Caddy terminates HTTPS for DOMAIN (certificates from Let's Encrypt, renewed
+# automatically) and proxies everything to the server. Plain HTTP on port 80
+# redirects to HTTPS and answers the ACME challenges.
+
+# Logs on stdout without secrets: the token query parameter is deleted from
+# the logged URI, and so are the credential headers (Caddy redacts those by
+# default; deleting them states it here).
+(no_secrets) {
+	output stdout
+	format filter {
+		request>uri query {
+			delete token
+		}
+		request>headers>Authorization delete
+		request>headers>Cookie delete
+	}
+}
+
+{
+	# Every log that isn't an access log, including the error log, which
+	# records the request when the server can't be reached.
+	log default {
+		import no_secrets
+	}
+}
+
+{$DOMAIN} {
+	# The access log.
+	log {
+		import no_secrets
+	}
+
+	# Request bodies (uploads) are streamed to the server, never buffered;
+	# that is Caddy's default. Responses are flushed as they come.
+	reverse_proxy server:8080 {
+		flush_interval -1
+	}
+}

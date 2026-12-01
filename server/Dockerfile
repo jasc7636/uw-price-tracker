@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# Image of the Go price server. Built by compose.yaml, or by hand:
+#
+#   docker build -f server/Dockerfile -t uw-server .   # from the repository root
+#
+# The build context is the repository root so that later the image can copy
+# the shared rules file (rules/); server/Dockerfile.dockerignore limits what is
+# sent.
+FROM golang:1.27.2-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d AS build
+
+WORKDIR /src
+COPY server/go.mod server/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY server/ ./
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /out/server /server
+USER nonroot:nonroot
+EXPOSE 8080
+ENTRYPOINT ["/server"]

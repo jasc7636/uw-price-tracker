@@ -1,0 +1,227 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"uncharted-waters/server/internal/app"
+	"uncharted-waters/server/internal/dbtest"
+)
+
+// A fixed 32-byte key, base64: only for tests.
+const testMemberTokenKey = "dGVzdC1rZXktZm9yLW1lbWJlci10b2tlbnMtMzJieXQ="
+
+// harness runs the whole server in-process against a throwaway database.
+type harness struct {
+	t       *testing.T
+	handler http.Handler
+	logs    *syncBuffer
+	dbURL   string
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	return startServer(t, dbtest.New(t))
+}
+
+// startServer starts a server on the database at dbURL, which may already
+// hold data from an earlier server.
+func startServer(t *testing.T, dbURL string) *harness {
+	t.Helper()
+	cfg, err := app.LoadConfig(func(key string) string {
+		return map[string]string{
+			"DATABASE_URL":     dbURL,
+			"DOMAIN":           "uw.example",
+			"MEMBER_TOKEN_KEY": testMemberTokenKey,
+		}[key]
+	})
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	logs := &syncBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	a, err := app.New(context.Background(), cfg, logger)
+	if err != nil {
+		t.Fatalf("starting the server: %v", err)
+	}
+	t.Cleanup(a.Close)
+	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL}
+}
+
+// request describes one HTTP request to the server.
+type request struct {
+	method string
+	path   string // below /api/v1, may carry a query
+	body   any    // marshalled as JSON unless it is a string
+	bearer string // Authorization: Bearer <bearer> when set
+	header http.Header
+}
+
+type response struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func (h *harness) do(r request) response {
+	h.t.Helper()
+	var body io.Reader
+	switch b := r.body.(type) {
+	case nil:
+	case string:
+		body = strings.NewReader(b)
+	default:
+		data, err := json.Marshal(b)
+		if err != nil {
+			h.t.Fatalf("marshalling request body: %v", err)
+		}
+		body = bytes.NewReader(data)
+	}
+	req := httptest.NewRequest(r.method, "/api/v1"+r.path, body)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range r.header {
+		req.Header[k] = v
+	}
+	if r.bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+r.bearer)
+	}
+	rec := httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, req)
+	return response{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
+}
+
+// json decodes the response body into v.
+func (r response) json(t *testing.T, v any) {
+	t.Helper()
+	if err := json.Unmarshal(r.body, v); err != nil {
+		t.Fatalf("decoding response %s: %v", r.body, err)
+	}
+}
+
+// problem is an RFC 9457 problem details body.
+type problem struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status int    `json:"status"`
+	Detail string `json:"detail"`
+	Errors []struct {
+		Pointer string `json:"pointer"`
+		Detail  string `json:"detail"`
+	} `json:"errors"`
+}
+
+// wantProblem checks that r is a problem+json response with the given status
+// and returns the problem.
+func wantProblem(t *testing.T, r response, status int) problem {
+	t.Helper()
+	if r.status != status {
+		t.Fatalf("status = %d, want %d; body %s", r.status, status, r.body)
+	}
+	if ct := r.header.Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("Content-Type = %q, want application/problem+json", ct)
+	}
+	var p problem
+	r.json(t, &p)
+	if p.Status != status || p.Type == "" || p.Title == "" {
+		t.Errorf("problem = %+v, want status %d with type and title", p, status)
+	}
+	return p
+}
+
+// createdAlliance is the response of POST /alliances.
+type createdAlliance struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"created_at"`
+	MemberURL string `json:"member_url"`
+	AdminURL  string `json:"admin_url"`
+}
+
+// memberToken and adminToken are the tokens in the links' fragments.
+func (a createdAlliance) memberToken() string { return fragment(a.MemberURL) }
+func (a createdAlliance) adminToken() string  { return fragment(a.AdminURL) }
+
+func fragment(link string) string {
+	_, f, _ := strings.Cut(link, "#")
+	return f
+}
+
+// createAlliance creates an alliance and fails the test unless that works.
+func (h *harness) createAlliance(name string) createdAlliance {
+	h.t.Helper()
+	r := h.do(request{method: "POST", path: "/alliances", body: map[string]string{"name": name}})
+	if r.status != http.StatusCreated {
+		h.t.Fatalf("creating alliance: status %d, body %s", r.status, r.body)
+	}
+	var a createdAlliance
+	r.json(h.t, &a)
+	return a
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent log writes.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// dumpDatabase returns every row of every table in the public schema as
+// text, for checks that something is never stored.
+func (h *harness) dumpDatabase() string {
+	h.t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, h.dbURL)
+	if err != nil {
+		h.t.Fatalf("connecting to the test database: %v", err)
+	}
+	defer conn.Close(ctx)
+	tables, err := pgx.CollectRows(mustQuery(h.t, conn,
+		"SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = 'public'"), pgx.RowTo[string])
+	if err != nil {
+		h.t.Fatalf("listing tables: %v", err)
+	}
+	var dump strings.Builder
+	for _, table := range tables {
+		rows, err := pgx.CollectRows(mustQuery(h.t, conn,
+			"SELECT row_to_json(t)::text FROM "+table+" t"), pgx.RowTo[string])
+		if err != nil {
+			h.t.Fatalf("dumping %s: %v", table, err)
+		}
+		for _, row := range rows {
+			dump.WriteString(table + " " + row + "\n")
+		}
+	}
+	return dump.String()
+}
+
+func mustQuery(t *testing.T, conn *pgx.Conn, sql string) pgx.Rows {
+	t.Helper()
+	rows, err := conn.Query(context.Background(), sql)
+	if err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return rows
+}

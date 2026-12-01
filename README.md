@@ -11,6 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app, served by the Go server. Not started yet.                                             |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile`).                                     |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -26,6 +27,18 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - Prices are computed when they are read, from the readings of the current price cycle.
+
+## Running it
+
+On a host with Docker, with DNS for your domain pointing to it and ports 80 and 443 open:
+
+```sh
+cp .env.example .env     # fill in DOMAIN, POSTGRES_PASSWORD, MEMBER_TOKEN_KEY
+docker compose up -d --build
+curl -X POST https://<DOMAIN>/api/v1/alliances -H 'Content-Type: application/json' -d '{"name":"My Alliance"}'
+```
+
+`compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server` and `postgres`. `.env` holds the settings and secrets and is git-ignored. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
 
 ## About Uncharted Waters
 

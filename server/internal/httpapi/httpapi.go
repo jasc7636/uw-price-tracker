@@ -1,0 +1,57 @@
+// Package httpapi serves the API contract under /api/v1. Routing, request
+// decoding and response encoding are generated from the contract (package
+// api); this package implements the generated strict server interface and
+// wraps it in authentication, problem+json errors and access logging.
+package httpapi
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"uncharted-waters/server/internal/access"
+	"uncharted-waters/server/internal/api"
+)
+
+// BasePath is where the API is served.
+const BasePath = "/api/v1"
+
+// Options are what the API needs from the rest of the server.
+type Options struct {
+	Store  *access.Store
+	Domain string // links point to https://<Domain>/
+	Logger *slog.Logger
+}
+
+// NewHandler returns the API handler.
+func NewHandler(opts Options) (http.Handler, error) {
+	srv := &Server{store: opts.Store, domain: opts.Domain}
+
+	strict := api.NewStrictHandlerWithOptions(srv, nil, api.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: writeBadRequest,
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errNotImplemented) {
+				writeProblem(w, newProblem(http.StatusNotImplemented, problemNotImplemented,
+					"This operation is not available yet."))
+				return
+			}
+			opts.Logger.ErrorContext(r.Context(), "request failed",
+				"method", r.Method, "path", r.URL.Path, "error", err)
+			writeProblem(w, newProblem(http.StatusInternalServerError, problemInternal, ""))
+		},
+	})
+
+	mux := http.NewServeMux()
+	api.HandlerWithOptions(strict, api.StdHTTPServerOptions{
+		BaseURL:          BasePath,
+		BaseRouter:       mux,
+		ErrorHandlerFunc: writeBadRequest,
+	})
+	rules, err := accessRules()
+	if err != nil {
+		return nil, err
+	}
+	var h http.Handler = authenticate(mux, opts.Store, rules, opts.Logger)
+	h = recoverPanics(h, opts.Logger)
+	return accessLog(h, opts.Logger), nil
+}

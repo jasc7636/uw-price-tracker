@@ -1,0 +1,194 @@
+// Package access creates, stores and looks up the capability tokens.
+//
+// A token identifies its alliance and its role:
+//
+//	uwm_… member: read everything, upload
+//	uwa_… admin:  everything
+//	uwe_… edit:   change the observations of one upload (not issued yet)
+//
+// Admin tokens are stored only as SHA-256 hashes. Member tokens are stored as
+// a SHA-256 hash, to look them up, and encrypted with a key from the
+// environment, so that the member link can be shown again.
+package access
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oklog/ulid/v2"
+)
+
+// Role is what a token allows.
+type Role string
+
+const (
+	RoleMember Role = "member"
+	RoleAdmin  Role = "admin"
+	RoleEdit   Role = "edit"
+)
+
+const (
+	memberPrefix = "uwm_"
+	adminPrefix  = "uwa_"
+)
+
+// KeySize is the length of the member-token encryption key (AES-256).
+const KeySize = 32
+
+// ErrUnknownToken means the token doesn't belong to any alliance: it is
+// malformed, made up, or was replaced by a rotation.
+var ErrUnknownToken = errors.New("unknown token")
+
+// Principal is who a request acts as: an alliance and a role in it.
+type Principal struct {
+	AllianceID string
+	Role       Role
+}
+
+// Alliance is an alliance with its member token.
+type Alliance struct {
+	ID          string
+	Name        string
+	CreatedAt   time.Time
+	MemberToken string
+}
+
+// CreatedAlliance is a new alliance with both of its tokens. The admin token
+// is available only here.
+type CreatedAlliance struct {
+	Alliance
+	AdminToken string
+}
+
+// Store keeps alliances and their tokens in Postgres.
+type Store struct {
+	pool *pgxpool.Pool
+	aead cipher.AEAD
+	now  func() time.Time
+}
+
+// NewStore returns a store that encrypts member tokens with key, which must be
+// KeySize bytes long.
+func NewStore(pool *pgxpool.Pool, key []byte, now func() time.Time) (*Store, error) {
+	if len(key) != KeySize {
+		return nil, fmt.Errorf("member token key must be %d bytes, got %d", KeySize, len(key))
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{pool: pool, aead: aead, now: now}, nil
+}
+
+// CreateAlliance creates an alliance with fresh member and admin tokens.
+func (s *Store) CreateAlliance(ctx context.Context, name string) (CreatedAlliance, error) {
+	a := CreatedAlliance{
+		Alliance: Alliance{
+			ID:          ulid.Make().String(),
+			Name:        name,
+			CreatedAt:   s.now().UTC().Truncate(time.Microsecond),
+			MemberToken: newToken(memberPrefix),
+		},
+		AdminToken: newToken(adminPrefix),
+	}
+	memberHash := hash(a.MemberToken)
+	adminHash := hash(a.AdminToken)
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO alliances (id, name, created_at, member_token_hash, member_token_enc, admin_token_hash)
+		VALUES ($1, $2, $3, $4, $5, $6)`,
+		a.ID, a.Name, a.CreatedAt, memberHash[:], s.encrypt(a.ID, a.MemberToken), adminHash[:])
+	if err != nil {
+		return CreatedAlliance{}, fmt.Errorf("creating alliance: %w", err)
+	}
+	return a, nil
+}
+
+// Resolve returns the alliance and role of token, or ErrUnknownToken.
+func (s *Store) Resolve(ctx context.Context, token string) (Principal, error) {
+	var column string
+	var role Role
+	switch {
+	case strings.HasPrefix(token, memberPrefix):
+		column, role = "member_token_hash", RoleMember
+	case strings.HasPrefix(token, adminPrefix):
+		column, role = "admin_token_hash", RoleAdmin
+	default:
+		return Principal{}, ErrUnknownToken
+	}
+	h := hash(token)
+	var id string
+	err := s.pool.QueryRow(ctx, "SELECT id FROM alliances WHERE "+column+" = $1", h[:]).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Principal{}, ErrUnknownToken
+	}
+	if err != nil {
+		return Principal{}, fmt.Errorf("resolving token: %w", err)
+	}
+	return Principal{AllianceID: id, Role: role}, nil
+}
+
+// Alliance returns the alliance with the given id, including its member token.
+func (s *Store) Alliance(ctx context.Context, id string) (Alliance, error) {
+	a := Alliance{ID: id}
+	var enc []byte
+	err := s.pool.QueryRow(ctx,
+		"SELECT name, created_at, member_token_enc FROM alliances WHERE id = $1", id,
+	).Scan(&a.Name, &a.CreatedAt, &enc)
+	if err != nil {
+		return Alliance{}, fmt.Errorf("loading alliance %s: %w", id, err)
+	}
+	a.CreatedAt = a.CreatedAt.UTC()
+	if a.MemberToken, err = s.decrypt(id, enc); err != nil {
+		return Alliance{}, fmt.Errorf("decrypting member token of alliance %s: %w", id, err)
+	}
+	return a, nil
+}
+
+// newToken returns prefix followed by 256 random bits, base64url.
+func newToken(prefix string) string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // crypto/rand never fails on supported platforms
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func hash(token string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(token))
+}
+
+// encrypt seals the token as nonce || ciphertext. The alliance id is the
+// associated data, so a ciphertext copied to another alliance doesn't open.
+func (s *Store) encrypt(allianceID, token string) []byte {
+	nonce := make([]byte, s.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		panic(err)
+	}
+	return s.aead.Seal(nonce, nonce, []byte(token), []byte(allianceID))
+}
+
+func (s *Store) decrypt(allianceID string, sealed []byte) (string, error) {
+	n := s.aead.NonceSize()
+	if len(sealed) < n {
+		return "", errors.New("ciphertext too short")
+	}
+	plain, err := s.aead.Open(nil, sealed[:n], sealed[n:], []byte(allianceID))
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
