@@ -85,6 +85,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 			WorkerCount: cfg.WorkerCount,
 		},
 		Schedule: cfg.PriceResets,
+		Rules:    gameRules,
 		Now:      now,
 		Logger:   logger,
 	})

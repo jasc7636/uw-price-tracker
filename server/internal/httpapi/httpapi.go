@@ -15,6 +15,7 @@ import (
 	"uncharted-waters/server/internal/media"
 	"uncharted-waters/server/internal/observations"
 	"uncharted-waters/server/internal/prices"
+	"uncharted-waters/server/internal/rules"
 )
 
 // BasePath is where the API is served.
@@ -29,12 +30,16 @@ type Options struct {
 	Limits       UploadLimits
 	Queue        QueueLimits
 	Schedule     prices.Schedule
+	Rules        *rules.Rules
 	Now          func() time.Time
 	Logger       *slog.Logger
 }
 
 // NewHandler returns the API handler.
 func NewHandler(opts Options) (http.Handler, error) {
+	if opts.Rules == nil {
+		return nil, errors.New("httpapi: no rules")
+	}
 	srv := &Server{
 		store:        opts.Store,
 		observations: opts.Observations,
@@ -43,6 +48,8 @@ func NewHandler(opts Options) (http.Handler, error) {
 		limits:       opts.Limits,
 		queue:        opts.Queue,
 		schedule:     opts.Schedule,
+		cities:       opts.Rules.Cities,
+		items:        opts.Rules.ItemNames(),
 		now:          opts.Now,
 		logger:       opts.Logger,
 	}

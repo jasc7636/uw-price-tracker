@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 
@@ -43,6 +44,11 @@ type Rules struct {
 type Item struct {
 	Weight    *int
 	BasePrice *int
+}
+
+// ItemNames returns the names of the goods, sorted.
+func (r *Rules) ItemNames() []string {
+	return slices.Sorted(maps.Keys(r.Items))
 }
 
 // Range is an inclusive range of integers.

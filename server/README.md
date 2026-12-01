@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, and `GET /prices` (JSON and CSV) with the full consensus. `GET /alliances` carries the current cycle's stats. Every other operation answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, and `GET /coverage` (JSON and CSV). `GET /alliances` carries the current cycle's stats. Every other operation answers `501` as a problem.
 
 ## Layout
 
@@ -25,6 +25,7 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 | `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
 | `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
+| `internal/coverage` | Which cities and goods have no price yet, from the prices. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
@@ -96,6 +97,14 @@ The jobs table and the functions the workers call are created by the migrations 
 - **Stock:** `current_stock` is the stock of the newest captured reading that has one, edited or not (an edit changes only its own reading); `max_stock` is the highest, using edited values. Sold out is `0`, and counts as a stock.
 - **Sources:** `price_source` is the winning edited reading, or else the agreeing OCR reading with the highest confidence. `current_stock_source` and `max_stock_source` are the readings that set those values, null when no reading has a stock. Ties (same capture, confidence or stock) go to the newest capture; equal captures are ordered by observation and reading id, so the answer never changes between requests.
 - CSV (`?format=csv`, or `Accept: text/csv`) has the `Price` fields as columns, the sources as `*_source_observation_id` columns holding the observation id, empty when null. `city` and `item` filter both formats.
+
+## Coverage
+
+`GET /coverage` is calculated from the current cycle's prices (the ones `GET /prices` shows) when it is read, so after a reset every city is without prices again, without any write.
+
+- One entry per city of the rules file: its number of prices, the goods without a price (`items_missing`, by name), the prices in conflict, and `last_captured_at`, the newest `captured_at` of its prices (null without prices).
+- Cities without prices come first, then by fewest prices; equal ones by name. `summary` counts all cities, those with at least one price and those without. `valid_until` is the next reset.
+- CSV (`?format=csv`, or `Accept: text/csv`) has the columns `city,prices,items_missing,conflicts,last_captured_at`, the missing goods joined with `;`, `last_captured_at` empty when null.
 
 **Alliance stats** in `GET /alliances` count the current cycle: cities with a price, prices, prices in conflict, observations captured in the cycle and, of those, the ones `queued` or `processing`. `last_upload_at` is the alliance's latest upload, of any cycle.
 

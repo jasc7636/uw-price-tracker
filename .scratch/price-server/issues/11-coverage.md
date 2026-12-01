@@ -11,10 +11,10 @@ See the spec (story 64; Implementation Decisions → Modules (routes and coverag
 
 **Blocked by:** 10 — Full price consensus
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] All 40 cities appear, ordered as specified.
-- [ ] Missing goods and conflict counts agree with `GET /prices`.
-- [ ] CSV output matches the contract.
-- [ ] Coverage resets to "no prices" after a price reset without any write.
-- [ ] Seam 1 tests cover ordering, counts and the reset.
+- [x] All 40 cities appear, ordered as specified.
+- [x] Missing goods and conflict counts agree with `GET /prices`.
+- [x] CSV output matches the contract.
+- [x] Coverage resets to "no prices" after a price reset without any write.
+- [x] Seam 1 tests cover ordering, counts and the reset.

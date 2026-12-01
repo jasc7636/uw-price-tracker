@@ -27,6 +27,8 @@ type Server struct {
 	limits       UploadLimits
 	queue        QueueLimits
 	schedule     prices.Schedule
+	cities       []string // of the game, in the rules file's order
+	items        []string // goods of the game, by name
 	now          func() time.Time
 	logger       *slog.Logger
 }

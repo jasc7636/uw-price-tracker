@@ -23,10 +23,6 @@ func (unimplemented) RotateAllianceLinks(context.Context, api.RotateAllianceLink
 	return nil, errNotImplemented
 }
 
-func (unimplemented) GetCoverage(context.Context, api.GetCoverageRequestObject) (api.GetCoverageResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) ListRoutes(context.Context, api.ListRoutesRequestObject) (api.ListRoutesResponseObject, error) {
 	return nil, errNotImplemented
 }
