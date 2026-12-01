@@ -125,6 +125,32 @@ def test_black_bars_around_the_screen_are_ignored(pipeline: Pipeline, image: str
     assert result.model_dump(exclude={"file", "timings"}) == _shifted(plain, 80, 50)
 
 
+PURCHASE_LABEL = (390, 2195, 270, 60)
+SELL_LABEL = (755, 2205, 270, 55)
+"""``(x, y, width, height)`` around the button labels of the 1080 x 2340 market screenshots."""
+
+
+@pytest.mark.parametrize(
+    ("image", "label"),
+    [("Screenshot_20250403-212847.png", SELL_LABEL), ("Screenshot_20251103-174706.png", PURCHASE_LABEL)],
+    ids=["purchase-tab-sell-unreadable", "sell-tab-purchase-unreadable"],
+)
+def test_one_readable_button_label_is_enough(pipeline: Pipeline, image: str, label: tuple[int, int, int, int]) -> None:
+    # In small recordings the inactive tab's short label is often unreadable; the other
+    # label in its place, Purchase left and Sell right, identifies the market.
+    screen = read_image(IMGS / image)
+    assert screen is not None
+    x, y, w, h = label
+    smudged = screen.copy()
+    smudged[y : y + h, x : x + w] = cv2.GaussianBlur(screen[y : y + h, x : x + w], (51, 51), 0)
+
+    result = pipeline.process(smudged, name=image)
+
+    assert result.screen == ground_truth(IMGS / image)["screen"], result.warnings
+    assert result.city_matched == ground_truth(IMGS / image)["city_matched"]
+    assert len(result.cards) == len(ground_truth(IMGS / image)["cards"])
+
+
 @pytest.mark.parametrize("image", TEST_IMAGES, ids=lambda p: p.name)
 def test_screen_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
     result = pipeline.process(image)

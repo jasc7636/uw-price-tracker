@@ -164,8 +164,8 @@ def _find_market_buttons(image: Image, hsv: Image, engine: OcrEngine) -> tuple[l
         return [], f"no pair of gold Purchase/Sell buttons in the bottom band ({len(candidates)} button-like candidates)"
 
     texts = [_read_button(image, box, engine) for box in pair]
-    labels = [_button_label(text) for text in texts]
-    if sorted(label or "" for label in labels) != ["Purchase", "Sell"]:
+    labels = _market_labels([_button_label(text) for text in texts])
+    if labels is None:
         regions = [Region("button", box, text) for box, text in zip(pair, texts, strict=True)]
         return regions, f"gold button pair found but labels aren't Purchase + Sell (OCR read {_quote_reads(texts)})"
 
@@ -214,6 +214,23 @@ def _read_button(image: Image, box: Box, engine: OcrEngine) -> str | None:
     crop = image[box.y : box.y + box.height * 3 // 4, box.x + inset_x : box.x + box.width - inset_x]
     line = engine.read_line(crop)
     return line.text if line else None
+
+
+_MARKET_LABELS: tuple[Label, Label] = ("Purchase", "Sell")
+"""The market's buttons, left to right."""
+
+
+def _market_labels(read: list[Label | None]) -> list[Label] | None:
+    """The market's labels of the pair (left, right), or None when it isn't the market's.
+
+    One label read in its place is enough when the other reads as no label at all: in
+    small recordings the inactive tab's short label is often unreadable.
+    """
+    if any(label is not None and label != expected for label, expected in zip(read, _MARKET_LABELS, strict=True)):
+        return None
+    if all(label is None for label in read):
+        return None
+    return list(_MARKET_LABELS)
 
 
 def _button_label(text: str | None) -> Label | None:
