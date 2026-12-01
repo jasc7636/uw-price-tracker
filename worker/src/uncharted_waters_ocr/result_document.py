@@ -109,11 +109,14 @@ class ResultDocument(BaseModel):
     readings: list[Reading]
 
 
-def result_document(image: ImageResult, processing_ms: int, rules: Rules | None = None) -> ResultDocument:
+def result_document(
+    image: ImageResult, processing_ms: int, rules: Rules | None = None, frame_ms: int | None = None
+) -> ResultDocument:
     """The result document of an observation that is the single image ``image``.
 
     ``rules`` are the game data the readings are checked against (by default
-    ``default_rules()``); use the ones the Pipeline matched names with.
+    ``default_rules()``); use the ones the Pipeline matched names with. ``frame_ms`` is
+    the image's time in its video, None for an image.
     """
     rules = default_rules() if rules is None else rules
     readings: list[Reading] = []
@@ -125,14 +128,15 @@ def result_document(image: ImageResult, processing_ms: int, rules: Rules | None 
         warnings.extend(image.city_warnings)
     city = _extracted(ExtractedName, image.city_matched, image.city_raw, image.city_confidence, image.city_engine)
     for card in image.cards:
-        readings.append(_reading(card, _Context(city, card.partial, image.screen, image.city_warnings), rules))
+        context = _Context(city, card.partial, image.screen, image.city_warnings, frame_ms)
+        readings.append(_reading(card, context, rules))
     for row in image.city_rows:
         if row.city_matched is not None and row.city_matched not in cities:
             cities.append(row.city_matched)
         if not row.goods:  # no reading to carry them
             warnings.extend(row.warnings)
         row_city = _extracted(ExtractedName, row.city_matched, row.city_raw, row.city_confidence, row.city_engine)
-        context = _Context(row_city, row.partial, image.screen, row.warnings)
+        context = _Context(row_city, row.partial, image.screen, row.warnings, frame_ms)
         readings.extend(_reading(good, context, rules) for good in row.goods)
     return ResultDocument(
         processing_ms=processing_ms, screens=[image.screen], cities=cities, warnings=warnings, readings=readings
@@ -149,6 +153,8 @@ class _Context:
     screen: Screen
     warnings: list[str]
     """About the city: of the popup row holding the good, or of the market screen."""
+    frame_ms: int | None
+    """The image's time in its video; None for an image."""
 
 
 def _reading(target: MarketCard | PricedGood, context: _Context, rules: Rules) -> Reading:
@@ -175,7 +181,7 @@ def _reading(target: MarketCard | PricedGood, context: _Context, rules: Rules) -
         stock=stock,
         screen=context.screen,
         partial=context.partial,
-        location=Location(bbox=target.bbox),
+        location=Location(frame_ms=context.frame_ms, bbox=target.bbox),
         warnings=warnings,
         rejected=False,
         reason=None,

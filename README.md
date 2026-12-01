@@ -42,11 +42,14 @@ curl -X POST https://<DOMAIN>/api/v1/alliances -H 'Content-Type: application/jso
 
 `compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files go to `./media` on the host, which the server mounts read-write and the workers read-only; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
 
-End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed and checks its prices):
+End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed and checks its prices; with `--video`, the same for a screen recording):
 
 ```sh
 python deploy/smoke_test.py https://<DOMAIN>
 python deploy/smoke_test.py https://localhost --insecure   # with DOMAIN=localhost
+# with a recording generated from the tracked screenshots (needs the worker's Python environment)
+python worker/tests/videos.py recording.mp4 worker/tests/imgs/Screenshot_20250403-212831.png worker/tests/imgs/Screenshot_20250403-212847.png
+python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
 ```
 
 ## About Uncharted Waters

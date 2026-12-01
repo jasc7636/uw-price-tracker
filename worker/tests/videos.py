@@ -1,0 +1,95 @@
+"""Short screen recordings generated from the tracked test images, for the video tests.
+
+Also writes one from the command line, e.g. for the deployment's smoke test
+(``deploy/smoke_test.py --video``)::
+
+    python tests/videos.py recording.mp4 tests/imgs/Screenshot_20250403-212831.png tests/imgs/Screenshot_20250403-212847.png
+
+A recording shows each still for a while and scrolls from one still to the next, the
+next one sliding in from below as when a list is scrolled. Nothing large is checked in:
+the videos are written during the test, as MPEG-4 Part 2 in an MP4 container, which
+OpenCV's bundled FFmpeg can both write and read on every platform.
+"""
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import cv2
+import numpy as np
+
+from uncharted_waters_ocr.ocr import Image
+
+FPS = 8
+"""Frames per second of the generated videos; above the worker's default sample rate of 4."""
+
+
+@dataclass(frozen=True)
+class Pause:
+    """When a still is shown without motion, in milliseconds from the start."""
+
+    start_ms: int
+    end_ms: int
+
+    def __contains__(self, ms: object) -> bool:
+        return isinstance(ms, int) and self.start_ms <= ms <= self.end_ms
+
+
+def read_image(path: Path) -> Image:
+    # imdecode rather than imread: that fails on non-ASCII paths on Windows.
+    image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert image is not None, path
+    return cast(Image, image)
+
+
+def write_video(
+    path: Path,
+    stills: list[Image],
+    still_seconds: float = 1.5,
+    scroll_seconds: float = 0.75,
+    fps: int = FPS,
+) -> list[Pause]:
+    """Write a recording of ``stills`` to ``path`` (``.mp4``); returns each still's pause.
+
+    Every still is scaled to the first one's size. The recording starts and ends on a still.
+    """
+    height, width = stills[0].shape[:2]
+    frames = [cast(Image, cv2.resize(s, (width, height), interpolation=cv2.INTER_AREA)) for s in stills]
+    writer = cv2.VideoWriter(str(path), cv2.CAP_FFMPEG, cv2.VideoWriter.fourcc(*"mp4v"), fps, (width, height))
+    assert writer.isOpened(), f"OpenCV can't write {path}"
+    pauses: list[Pause] = []
+    count = 0
+
+    def write(frame: Image) -> None:
+        nonlocal count
+        writer.write(frame)
+        count += 1
+
+    try:
+        for i, frame in enumerate(frames):
+            if i > 0:
+                tall = np.vstack([frames[i - 1], frame])
+                steps = max(1, round(scroll_seconds * fps))
+                for step in range(1, steps):
+                    t = step / steps
+                    offset = round(height * (3 * t * t - 2 * t * t * t))  # eased like a fling
+                    write(tall[offset : offset + height])
+            start = count
+            for _ in range(max(1, round(still_seconds * fps))):
+                write(frame)
+            pauses.append(Pause(_ms(start, fps), _ms(count - 1, fps)))
+    finally:
+        writer.release()
+    return pauses
+
+
+def _ms(frame: int, fps: int) -> int:
+    return round(frame * 1000 / fps)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        sys.exit(f"usage: python {sys.argv[0]} OUT.mp4 IMAGE [IMAGE ...]")
+    for pause in write_video(Path(sys.argv[1]), [read_image(Path(arg)) for arg in sys.argv[2:]]):
+        print(f"still from {pause.start_ms} to {pause.end_ms} ms")

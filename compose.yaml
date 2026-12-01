@@ -81,6 +81,8 @@ services:
       MEDIA_DIR: /media
       OCR_ENGINE: tessdata_fast
       OCR_FALLBACK_MIN_CONFIDENCE: ${OCR_FALLBACK_MIN_CONFIDENCE:-0.50}
+      VIDEO_SAMPLE_FPS: ${VIDEO_SAMPLE_FPS:-4}
+      VIDEO_MAX_OCR_FRAMES: ${VIDEO_MAX_OCR_FRAMES:-150}
     volumes:
       - ./media:/media:ro
     networks: [db]

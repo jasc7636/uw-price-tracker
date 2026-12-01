@@ -20,7 +20,8 @@ because notifications aren't durable.
 Run it with ``python -m uncharted_waters_ocr.worker``. Configuration comes from the
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
 ``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
-(default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50) and ``RULES_FILE``.
+(default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50),
+``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_MAX_OCR_FRAMES`` (default 150) and ``RULES_FILE``.
 
 Both engines are loaded once at start-up: ``OCR_ENGINE`` reads every patch, and RapidOCR
 reads again the patches it can't be trusted on (see ``uncharted_waters_ocr.fallback``).
@@ -118,7 +119,7 @@ class JobLoop:
                 document = self._processor.process(path)
         except ProcessingError as exc:
             log.warning("job %d: %s", job.job_id, exc)
-            self._fail(job, "The file can't be read as an image.")
+            self._fail(job, f"The file can't be read as {'a video' if job.kind == 'video' else 'an image'}.")
             return True
         except Exception:  # any failure of one file ends its job, never the loop
             log.exception("job %d: processing failed", job.job_id)
@@ -217,6 +218,7 @@ def main() -> int:
     from uncharted_waters_ocr.observation import ObservationProcessor
     from uncharted_waters_ocr.pipeline import Pipeline
     from uncharted_waters_ocr.rules import RulesError, load_rules
+    from uncharted_waters_ocr.video import video_settings_from_environment
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     media_dir = os.environ.get("MEDIA_DIR", "")
@@ -226,13 +228,14 @@ def main() -> int:
     try:
         rules = load_rules()
         min_confidence = min_confidence_from_environment()
+        video = video_settings_from_environment()
         engine = build_engine(os.environ.get("OCR_ENGINE", "tessdata_fast"))
         fallback = None if engine.name == FALLBACK_ENGINE else build_engine(FALLBACK_ENGINE)
     except (RulesError, ValueError, EngineUnavailable) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     pipeline = Pipeline(engine, None, rules, fallback=fallback, min_confidence=min_confidence)
-    processor = ObservationProcessor(pipeline)
+    processor = ObservationProcessor(pipeline, video)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
 
     stop = threading.Event()
@@ -240,11 +243,13 @@ def main() -> int:
         signal.signal(sig, lambda *_: stop.set())
 
     log.info(
-        "worker %s ready, engine %s, fallback %s below confidence %.2f",
+        "worker %s ready, engine %s, fallback %s below confidence %.2f, videos sampled at %g fps, at most %d frames read",
         worker_id,
         engine.name,
         fallback.name if fallback else "none",
         min_confidence,
+        video.sample_fps,
+        video.max_ocr_frames,
     )
     while not stop.is_set():
         try:

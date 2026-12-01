@@ -1,0 +1,434 @@
+"""Seam 2 for screen recordings: a video file in, one result document out.
+
+The recordings are generated during the test from the tracked screenshots (``videos.py``):
+still moments joined by scrolling transitions. Some tests read the frames with a real
+engine; the others with a scripted pipeline that answers, for each frame, what was scripted
+for the screenshot it shows, so that votes and stocks can be chosen freely.
+
+Every document is checked against the shared result-document schema (Seam 3).
+"""
+
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+import pytest
+
+from conftest import IMGS, assert_valid_result_document, requires_engine
+from videos import Pause, read_image, write_video
+
+from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
+from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
+from uncharted_waters_ocr.ocr import Image
+from uncharted_waters_ocr.pipeline import Pipeline
+from uncharted_waters_ocr.rules import Rules, default_rules
+from uncharted_waters_ocr.video import VideoSettings
+
+BOSTON_TOP = IMGS / "Screenshot_20250403-212831.png"
+"""Boston's Purchase tab, scrolled to the top."""
+BOSTON_DOWN = IMGS / "Screenshot_20250403-212847.png"
+"""The same list scrolled down by two rows: Pearls to Dye are on both."""
+CAPE_TOWN = IMGS / "Screenshot_20251103-174706.png"
+"""Cape Town's Sell tab."""
+POPUP = IMGS / "snapshot_101.jpg"
+"""A Products Info popup."""
+
+TITLE_PLATE = (0, 105, 300, 100)
+"""``(x, y, width, height)`` around the city name on the 1080-pixel-wide market screenshots."""
+
+
+def _thumb(image: Image) -> np.ndarray[Any, np.dtype[np.float32]]:
+    grey = cv2.cvtColor(cv2.resize(image, (54, 117), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return grey.astype(np.float32)
+
+
+def nearest_still(frame: Image, stills: list[Image]) -> tuple[int, float]:
+    """The index of the still ``frame`` shows, and how far it is from it (mean grey-level difference)."""
+    distances = [float(np.abs(_thumb(frame) - _thumb(still)).mean()) for still in stills]
+    best = int(np.argmin(distances))
+    return best, distances[best]
+
+
+class RecordingPipeline:
+    """Reads frames with ``inner`` and records each frame it was given."""
+
+    def __init__(self, inner: Pipeline) -> None:
+        self._inner = inner
+        self.frames: list[Image] = []
+
+    @property
+    def rules(self) -> Rules:
+        return self._inner.rules
+
+    def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
+        assert not isinstance(source, Path), "frames are passed decoded"
+        self.frames.append(source)
+        return self._inner.process(source, name)
+
+
+class ScriptedPipeline:
+    """Answers each frame with the result scripted for the still it shows."""
+
+    def __init__(self, stills: list[Image], results: list[ImageResult]) -> None:
+        self._stills = stills
+        self._results = results
+        self.shown: list[int] = []
+        """The still each frame given showed, in order."""
+
+    @property
+    def rules(self) -> Rules:
+        return default_rules()
+
+    def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
+        assert not isinstance(source, Path), "frames are passed decoded"
+        index, distance = nearest_still(source, self._stills)
+        assert distance < 5, f"frame {name} shows none of the stills (it's {distance:.1f} from the nearest)"
+        self.shown.append(index)
+        return self._results[index].model_copy(deep=True, update={"file": name or "frame"})
+
+
+def _card(
+    item: str,
+    price: int,
+    pct: int,
+    confidence: float = 0.9,
+    stock: int | None = None,
+    partial: bool = False,
+    bbox: BBox = (10, 800, 400, 180),
+) -> MarketCard:
+    line = f"Price {price} ({pct}%)"
+    weights = {"Pearls": 68, "Fish": 5, "Agate": 100}
+    card = MarketCard(
+        partial=partial,
+        bbox=bbox,
+        item_raw=item,
+        item_matched=item,
+        item_score=100,
+        price_raw=line,
+        price=price,
+        price_pct=pct,
+        weight=weights.get(item),
+        confidence={"item": 0.95, "price": confidence, "price_pct": confidence},
+        engines={"item": "scripted", "price": "scripted", "price_pct": "scripted"},
+    )
+    if stock is not None:
+        card.stock_raw, card.stock = str(stock), stock
+        card.sold_out = False
+        card.confidence["stock"], card.engines["stock"] = 0.9, "scripted"
+    return card
+
+
+def _market(city: str, *cards: MarketCard) -> ImageResult:
+    return ImageResult(
+        file="",
+        engine="scripted",
+        screen="purchase",
+        city_raw=city,
+        city_matched=city,
+        city_score=100,
+        city_confidence=0.95,
+        city_engine="scripted",
+        cards=list(cards),
+    )
+
+
+def _value(field: dict[str, Any] | None) -> Any:
+    return None if field is None else field["value"]
+
+
+def _pause_of(ms: int, pauses: list[Pause]) -> int:
+    hits = [i for i, pause in enumerate(pauses) if ms in pause]
+    assert len(hits) == 1, f"{ms} ms lies in no pause {pauses}"
+    return hits[0]
+
+
+@pytest.fixture(scope="module")
+def stills() -> dict[str, Image]:
+    return {
+        "boston_top": read_image(BOSTON_TOP),
+        "boston_down": read_image(BOSTON_DOWN),
+        "cape_town": read_image(CAPE_TOWN),
+        "popup": read_image(POPUP),
+    }
+
+
+# --- read with a real engine ----------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def pipeline() -> Pipeline:
+    from uncharted_waters_ocr.ocr import build_engine
+
+    return Pipeline(build_engine("tessdata_fast"))
+
+
+@requires_engine("tessdata_fast")
+def test_a_scrolled_list_is_read_once_per_good(stills: dict[str, Image], pipeline: Pipeline, tmp_path: Path) -> None:
+    video = tmp_path / "boston.mp4"
+    frames = [stills["boston_top"], stills["boston_down"]]
+    pauses = write_video(video, frames)
+    recording = RecordingPipeline(pipeline)
+
+    doc = ObservationProcessor(recording).process(video).model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    # Only the two still moments were read, not the scrolling between them.
+    assert [nearest_still(frame, frames)[0] for frame in recording.frames] == [0, 1]
+    assert all(nearest_still(frame, frames)[1] < 5 for frame in recording.frames)
+    assert doc["screens"] == ["purchase"] and doc["cities"] == ["Boston"]
+    accepted = [r for r in doc["readings"] if not r["rejected"]]
+    goods = [_value(r["item"]) for r in accepted]
+    assert len(goods) == len(set(goods)), f"a good was read more than once: {goods}"
+    assert all(_value(r["city"]) == "Boston" for r in accepted)
+    # On both stills: one reading each, located in one of the two pauses.
+    for good, price in [("Pearls", 813), ("Fish", 76), ("Alcohol", 927), ("Tobacco", 546), ("Dye", 293)]:
+        (reading,) = [r for r in accepted if _value(r["item"]) == good]
+        assert _value(reading["price"]) == price
+        assert reading["location"]["frame_ms"] is not None
+        _pause_of(reading["location"]["frame_ms"], pauses)
+    # Only on the first still, or only on the second.
+    assert {"Diamonds", "Agate"} <= set(goods) and {"Firearms", "Cloth"} <= set(goods)
+    for good, pause in [("Agate", 0), ("Firearms", 1)]:
+        (reading,) = [r for r in accepted if _value(r["item"]) == good]
+        assert _pause_of(reading["location"]["frame_ms"], pauses) == pause
+
+
+@requires_engine("tessdata_fast")
+def test_a_card_takes_its_city_only_from_its_own_frame(
+    stills: dict[str, Image], pipeline: Pipeline, tmp_path: Path
+) -> None:
+    video = tmp_path / "cities.mp4"
+    no_city = stills["boston_down"].copy()
+    x, y, w, h = TITLE_PLATE
+    no_city[y : y + h, x : x + w] = (40, 40, 40)
+    pauses = write_video(video, [stills["cape_town"], no_city])
+
+    doc = ObservationProcessor(pipeline).process(video).model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    assert doc["cities"] == ["Cape Town"]
+    second = [r for r in doc["readings"] if _pause_of(r["location"]["frame_ms"], pauses) == 1]
+    assert second, "the second still's cards are read"
+    for reading in second:
+        assert _value(reading["city"]) is None, reading
+        assert reading["rejected"] and reading["reason"] == "city_unmatched", reading
+    first = [r for r in doc["readings"] if _pause_of(r["location"]["frame_ms"], pauses) == 0]
+    assert any(not r["rejected"] and _value(r["city"]) == "Cape Town" for r in first)
+
+
+# --- read with a scripted pipeline ----------------------------------------------------
+
+
+def test_two_pauses_get_exactly_two_ocr_frames(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "two.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    write_video(video, frames, still_seconds=2.0)
+    scripted = ScriptedPipeline(frames, [_market("Boston", _card("Pearls", 813, 108)), _market("Cape Town")])
+
+    doc = ObservationProcessor(scripted).process(video).model_dump(mode="json")
+
+    assert scripted.shown == [0, 1]
+    assert_valid_result_document(doc)
+    assert doc["screens"] == ["purchase"] and doc["cities"] == ["Boston", "Cape Town"]
+
+
+def test_a_view_that_barely_changed_is_not_read_again(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "timer.mp4"
+    # The same Cape Town list, a few seconds later: only the timer has moved on.
+    frames = [stills["cape_town"], read_image(IMGS / "Screenshot_20251103-175010.png"), stills["boston_top"]]
+    write_video(video, frames)
+    scripted = ScriptedPipeline(frames, [_market("Cape Town"), _market("Cape Town"), _market("Boston")])
+
+    doc = ObservationProcessor(scripted).process(video)
+
+    assert len(scripted.shown) == 2 and scripted.shown[-1] == 2, scripted.shown
+    assert_valid_result_document(doc.model_dump(mode="json"))
+
+
+def test_a_return_to_an_earlier_view_is_read_again(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "back.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    write_video(video, [frames[0], frames[1], frames[0]])
+    scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
+
+    doc = ObservationProcessor(scripted).process(video)
+
+    assert scripted.shown == [0, 1, 0]
+    assert_valid_result_document(doc.model_dump(mode="json"))
+
+
+def test_a_good_seen_in_several_frames_becomes_one_voted_reading(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "vote.mp4"
+    frames = [stills["boston_top"], stills["cape_town"], stills["popup"]]
+    pauses = write_video(video, frames)
+    results = [
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.6, stock=7465, bbox=(1, 2, 3, 4))),
+        _market("Boston", _card("Pearls", 818, 109, confidence=0.9, stock=7400, bbox=(5, 6, 7, 8))),
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.7, bbox=(9, 10, 11, 12))),
+    ]
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    (reading,) = doc["readings"]
+    # 813 (108%) has weight 0.6 + 0.7, more than 818's 0.9; its confidence is the higher of 0.6 and 0.7.
+    assert (_value(reading["price"]), _value(reading["price_pct"])) == (813, 108)
+    assert reading["price"]["confidence"] == 0.7 and reading["price_pct"]["confidence"] == 0.7
+    # The stock of the latest frame that has one; the third frame's stock wasn't read.
+    assert _value(reading["stock"]) == 7400
+    # Where the winning frame shows it.
+    assert _pause_of(reading["location"]["frame_ms"], pauses) == 2
+    assert reading["location"]["bbox"] == [9, 10, 11, 12]
+    assert not reading["rejected"]
+    assert "frames disagree on price and percentage: 813 (108%) in 2 frames, 818 (109%) in 1 frame" in reading["warnings"]
+
+
+def test_agreeing_frames_add_no_warning(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "agree.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    write_video(video, frames)
+    card = _card("Pearls", 813, 108)
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, [_market("Boston", card), _market("Boston", card)])).process(
+        video
+    )
+
+    assert_valid_result_document(doc.model_dump(mode="json"))
+    (reading,) = doc.readings
+    assert reading.warnings == []
+
+
+def test_cut_off_cards_count_only_without_a_full_view(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "partial.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    results = [
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.5), _card("Fish", 76, 109, partial=True)),
+        _market("Boston", _card("Pearls", 818, 109, confidence=0.99, partial=True), _card("Fish", 76, 109, partial=True)),
+    ]
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert_valid_result_document(doc.model_dump(mode="json"))
+    pearls, fish = doc.readings
+    assert pearls.item and pearls.item.value == "Pearls"
+    assert pearls.price and pearls.price.value == 813 and not pearls.partial
+    assert pearls.warnings == [], "the cut-off view doesn't vote, so nothing disagrees"
+    assert fish.item and fish.item.value == "Fish" and fish.partial
+    assert fish.location.frame_ms is not None and _pause_of(fish.location.frame_ms, pauses) == 0
+
+
+def test_rejected_readings_are_kept_but_exact_repeats_are_dropped(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "rejected.mp4"
+    frames = [stills["boston_top"], stills["cape_town"], stills["popup"]]
+    write_video(video, frames)
+
+    def unknown(raw: str) -> MarketCard:
+        card = _card("Pearls", 813, 108)
+        card.item_raw, card.item_matched = raw, None
+        return card
+
+    results = [_market("Boston", unknown("Qwerty")), _market("Boston", unknown("Qwerty")), _market("Boston", unknown("Asdf"))]
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert_valid_result_document(doc.model_dump(mode="json"))
+    assert [(r.item and r.item.raw, r.reason) for r in doc.readings] == [
+        ("Qwerty", "item_unmatched"),
+        ("Asdf", "item_unmatched"),
+    ]
+
+
+def test_the_frame_cap_keeps_the_frames_that_differ_most(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "cap.mp4"
+    # The two Boston views are close to each other; Cape Town is far from both.
+    frames = [stills["boston_top"], stills["boston_down"], stills["cape_town"]]
+    write_video(video, frames)
+    scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Boston"), _market("Cape Town")])
+
+    doc = ObservationProcessor(scripted, VideoSettings(max_ocr_frames=2)).process(video)
+
+    assert len(scripted.shown) == 2 and 2 in scripted.shown, scripted.shown
+    assert any("VIDEO_MAX_OCR_FRAMES" in w for w in doc.warnings), doc.warnings
+    assert_valid_result_document(doc.model_dump(mode="json"))
+
+
+def test_the_frame_cap_reads_as_many_frames_as_it_allows(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "back-and-forth.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    write_video(video, [frames[0], frames[1], frames[0], frames[1]])
+    scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
+
+    doc = ObservationProcessor(scripted, VideoSettings(max_ocr_frames=3)).process(video)
+
+    assert len(scripted.shown) == 3, scripted.shown
+    assert_valid_result_document(doc.model_dump(mode="json"))
+
+
+def test_frame_warnings_say_when_they_happened(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "unknown.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    unknown = ImageResult(file="", engine="scripted", warnings=["screen not recognised"])
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, [_market("Boston"), unknown])).process(video)
+
+    assert_valid_result_document(doc.model_dump(mode="json"))
+    assert doc.screens == ["purchase", "unknown"]
+    (warning,) = doc.warnings
+    seconds = float(warning.split(" s:")[0])
+    assert _pause_of(round(seconds * 1000), pauses) == 1 and "screen not recognised" in warning
+
+
+def test_a_video_without_still_moments_has_no_readings(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "moving.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    write_video(video, frames, still_seconds=0.125, scroll_seconds=1.0)
+    scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
+
+    doc = ObservationProcessor(scripted).process(video).model_dump(mode="json")
+
+    assert scripted.shown == []
+    assert_valid_result_document(doc)
+    assert doc["readings"] == [] and doc["warnings"]
+
+
+@pytest.mark.parametrize("suffix", [".mp4", ".mov", ".MOV"])
+def test_an_undecodable_video_raises(suffix: str, tmp_path: Path) -> None:
+    broken = tmp_path / f"broken{suffix}"
+    broken.write_bytes(b"\x00\x00\x00\x18ftypmp42" + bytes(200))
+    scripted = ScriptedPipeline([], [])
+
+    with pytest.raises(ProcessingError, match=f"broken{suffix}"):
+        ObservationProcessor(scripted).process(broken)
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("VIDEO_SAMPLE_FPS", "0"),
+        ("VIDEO_SAMPLE_FPS", "fast"),
+        ("VIDEO_SAMPLE_FPS", "inf"),
+        ("VIDEO_SAMPLE_FPS", "nan"),
+        ("VIDEO_SAMPLE_FPS", "61"),
+        ("VIDEO_MAX_OCR_FRAMES", "0"),
+        ("VIDEO_MAX_OCR_FRAMES", "2.5"),
+    ],
+)
+def test_invalid_video_settings_are_refused(variable: str, value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from uncharted_waters_ocr.video import video_settings_from_environment
+
+    monkeypatch.setenv(variable, value)
+
+    with pytest.raises(ValueError, match=variable):
+        video_settings_from_environment()
+
+
+def test_video_settings_default_to_the_spec(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uncharted_waters_ocr.video import video_settings_from_environment
+
+    monkeypatch.delenv("VIDEO_SAMPLE_FPS", raising=False)
+    monkeypatch.delenv("VIDEO_MAX_OCR_FRAMES", raising=False)
+
+    assert video_settings_from_environment() == VideoSettings(sample_fps=4, max_ocr_frames=150)

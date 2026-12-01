@@ -38,10 +38,10 @@ The cities, the goods with their weights and base prices, the plausible percenta
 
 The worker turns one uploaded file into one result document, the JSON it will hand to the database's `complete_job`. It's defined by the shared JSON Schema [`../api/result-document.schema.json`](../api/result-document.schema.json), which the server validates it against. The package bundles a copy in `src/uncharted_waters_ocr/data/` (a test fails while the copies differ; the Docker image copies the shared file over it).
 
-- `ObservationProcessor(Pipeline(engine)).process(path)` returns the document of one image: `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
+- `ObservationProcessor(Pipeline(engine)).process(path)` returns the document of one image or video (see "Screen recordings"): `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
-- Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its `location` (`bbox` of the card or goods cell; `frame_ms` null for images), its `warnings`, and `rejected` with a `reason`.
+- Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its `location` (`bbox` of the card or goods cell; `frame_ms`, the frame's time in a video, null for images), its `warnings`, and `rejected` with a `reason`.
 - Reject or warn, the first failed check in this order deciding the reason:
 
   | Failed check | Result |
@@ -64,6 +64,31 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 
 Measured on the tracked test images, against `tessdata_fast` alone: stock 59/60 instead of 55/60, every other field unchanged. Of 166 patches, 9 were read again (8 stock strips, 1 card), and RapidOCR's read was kept each time; 8 more would have triggered but were cut off. In the Docker image, time per image rose from 258 to 292 ms on average (RapidOCR alone: 1280 ms) and the container's peak memory (cgroup `memory.peak`) from 83 to 155-175 MB (RapidOCR alone: 157 MB). Peak RSS is higher, 136 to 245 MB, because it also counts shared library and model pages; the run with both engines completes with `--memory 160m --memory-swap 160m`. On Windows, peak working set rose from 96 to 184 MB.
 
+## Screen recordings
+
+A file ending in `.mp4` or `.mov` (the server names media files by their detected type) is a screen recording. It goes through frame selection, then the Pipeline per chosen frame, then merging (`uncharted_waters_ocr/video.py`, `merging.py`).
+
+- **Decoding:** OpenCV's bundled FFmpeg (in `opencv-python-headless`; no system FFmpeg, no PyAV). Checked in the Docker image with OpenCV 5.1: iPhone-style HEVC `.mov` (`hvc1`, 8- and 10-bit) and Android-style H.264 `.mp4` decode, and rotation metadata is applied, with the same pixels as FFmpeg's own decoder (the test files were made with FFmpeg 8.1 in a throwaway container; none is checked in). The video is decoded twice: once to choose frames on small thumbnails, once to hand the chosen frames to the Pipeline, so no more than one full-size frame is held at a time. Decoding is cheap next to OCR: a few milliseconds per 1080×2340 frame, against a few hundred per frame read.
+- **Samples:** `VIDEO_SAMPLE_FPS` (default 4) times per second, the frame shown at that moment. Phones record at a variable frame rate and may hold one frame through a whole still moment, so a sample is the latest frame at or before its time, never the next one.
+- **Frame selection:** frames are compared on 96-pixel-wide grayscale thumbnails, by the share of pixels whose grey level changed by more than 24.
+  1. A sample is stable when less than 1 % of its pixels changed since the previous sample.
+  2. A stable sample gets OCR only if more than 1.5 % changed since the last frame that got OCR. Coming back to an earlier view reads it again; merging takes care of the repeats.
+  3. Above `VIDEO_MAX_OCR_FRAMES` (default 150) such frames, the ones that differ most from each other are kept (the first, then again and again the one farthest from those kept), and the observation gets a warning.
+
+  The thresholds come from the tracked screenshots: a ticking timer changes 0.4 % of the pixels, a list scrolled by one row of cards 3.6 % (by two rows 2.6 %), a list still creeping by 5 pixels 7.9 %; compression noise changes none. They are worth checking against real recordings once there are some, especially of screens with animations.
+- **Merging,** one reading per (city, good) per observation:
+  - price and percentage by a vote among the frames, each weighted by the lower of its price and percentage confidences (a tie goes to the pair seen first); the winning pair's confidences are the highest among the frames that agree;
+  - the stock from the latest frame with a readable stock (sold out counts);
+  - frames where the card or popup row is cut off count only when there is no full view;
+  - the location (`frame_ms` and box), city, good and warnings from the winning frame, the agreeing one with the highest confidence; when the stock comes from another frame, that frame's warnings are added too;
+  - frames that disagree on price or percentage add the warning `frames disagree on price and percentage: …`;
+  - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
+- **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
+- **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
+- **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
+
+`tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
+
 ## Job loop
 
 `python -m uncharted_waters_ocr.worker` is the background worker that Compose runs (`WORKER_COUNT` replicas). It takes jobs from the Postgres queue the server owns, runs the observation processor on each job's media file, and hands the result document to the database.
@@ -72,7 +97,7 @@ Measured on the tracked test images, against `tessdata_fast` alone: stock 59/60 
 - `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
 - It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
 - It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
-- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `RULES_FILE`.
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`.
 
 `tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
 

@@ -20,6 +20,7 @@ import psycopg
 import pytest
 
 from conftest import IMGS, REPO_ROOT, requires_engine
+from videos import read_image, write_video
 from uncharted_waters_ocr.observation import ObservationProcessor
 from uncharted_waters_ocr.result_document import ResultDocument
 from uncharted_waters_ocr.worker import JobLoop
@@ -78,11 +79,16 @@ def database() -> Iterator[Database]:
 
 def _queue_screenshot(admin_url: str, media_dir: Path, image: Path) -> str:
     """Store ``image`` like an upload would and queue its job; returns the observation id."""
+    return _queue_media(admin_url, media_dir, image, "image", "image/png")
+
+
+def _queue_media(admin_url: str, media_dir: Path, file: Path, kind: str, content_type: str) -> str:
+    """Store ``file`` like an upload would and queue its job; returns the observation id."""
     alliance_id = "01JE5NX4D7QH6B2C9F0G1J3K5M"
     observation_id = "01JE5Q8M3XK2T4V7W9Y0Z1A2B3"
-    media_path = f"{alliance_id}/{observation_id}.png"
+    media_path = f"{alliance_id}/{observation_id}{file.suffix}"
     (media_dir / alliance_id).mkdir(parents=True)
-    shutil.copyfile(image, media_dir / media_path)
+    shutil.copyfile(file, media_dir / media_path)
     with psycopg.connect(admin_url) as conn:
         conn.execute(
             """INSERT INTO alliances (id, name, created_at, member_token_hash, member_token_enc, admin_token_hash)
@@ -92,8 +98,17 @@ def _queue_screenshot(admin_url: str, media_dir: Path, image: Path) -> str:
         conn.execute(
             """INSERT INTO observations (id, alliance_id, kind, content_type, file_name, file_hash,
                                          uploaded_at, captured_at, media_path, media_size)
-               VALUES (%s, %s, 'image', 'image/png', %s, %s, now(), now(), %s, %s)""",
-            (observation_id, alliance_id, image.name, secrets.token_bytes(32), media_path, image.stat().st_size),
+               VALUES (%s, %s, %s, %s, %s, %s, now(), now(), %s, %s)""",
+            (
+                observation_id,
+                alliance_id,
+                kind,
+                content_type,
+                file.name,
+                secrets.token_bytes(32),
+                media_path,
+                file.stat().st_size,
+            ),
         )
         conn.execute("INSERT INTO jobs (observation_id, alliance_id) VALUES (%s, %s)", (observation_id, alliance_id))
     return observation_id
@@ -138,6 +153,41 @@ def test_one_iteration_completes_a_queued_screenshot(
     assert cities, "the screenshot shows a city"
     assert readings is not None and readings[0] > 0, "the screenshot has accepted readings"
     assert jobs == (0,)
+
+
+def test_one_iteration_completes_a_queued_video(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    video = tmp_path / "recording.mp4"
+    write_video(video, [read_image(IMGS / "Screenshot_20250403-212831.png"), read_image(IMGS / "Screenshot_20250403-212847.png")])
+    observation_id = _queue_media(database.admin_url, tmp_path / "media", video, "video", "video/mp4")
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, processor, tmp_path / "media", worker_id="test-worker").run_once() is True
+
+    with psycopg.connect(database.admin_url) as conn:
+        status, error, cities = conn.execute(
+            "SELECT status, error, cities FROM observations WHERE id = %s", (observation_id,)
+        ).fetchone() or (None, None, None)
+        rows = conn.execute(
+            "SELECT item, frame_ms FROM readings WHERE observation_id = %s AND NOT rejected", (observation_id,)
+        ).fetchall()
+    assert (status, error) == ("done", None)
+    assert cities == ["Boston"]
+    goods = [item for item, _ in rows]
+    assert "Pearls" in goods and len(goods) == len(set(goods)), goods
+    assert all(frame_ms is not None for _, frame_ms in rows)
+
+
+def test_an_undecodable_video_fails_the_job(database: Database, processor: ObservationProcessor, tmp_path: Path) -> None:
+    broken = tmp_path / "broken.mov"
+    broken.write_bytes(b"\x00\x00\x00\x14ftypqt  " + bytes(200))
+    observation_id = _queue_media(database.admin_url, tmp_path / "media", broken, "video", "video/quicktime")
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, processor, tmp_path / "media", worker_id="test-worker").run_once() is True
+
+    assert _observation(database.admin_url, observation_id) == ("failed", "The file can't be read as a video.")
 
 
 def test_a_missing_media_file_fails_the_job_without_revealing_paths(

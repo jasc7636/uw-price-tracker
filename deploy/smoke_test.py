@@ -2,11 +2,14 @@
 
     python deploy/smoke_test.py https://uw.example.org
     python deploy/smoke_test.py https://localhost --insecure   # DOMAIN=localhost: Caddy's local CA
+    python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
 
 It creates a throwaway alliance, uploads a tracked screenshot with the member token (without
 its capture time, so that it counts for the current price cycle), polls
 the observation until the worker has finished it, and checks that GET /prices shows prices
-from it, valid until the next reset. Exits 0 on success, 1 on failure. Standard library only.
+from it, valid until the next reset. With ``--video``, it does the same for a screen
+recording, which must have no capture time either (``worker/tests/videos.py`` writes one
+from the tracked screenshots). Exits 0 on success, 1 on failure. Standard library only.
 """
 
 import argparse
@@ -71,6 +74,7 @@ def main() -> int:
     parser.add_argument("base_url", help="e.g. https://uw.example.org")
     parser.add_argument("--insecure", action="store_true", help="don't verify the certificate")
     parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for processing")
+    parser.add_argument("--video", type=Path, help="also upload this screen recording (MP4 or MOV)")
     args = parser.parse_args()
     client = Client(args.base_url, args.insecure)
 
@@ -80,16 +84,28 @@ def main() -> int:
     client.token = alliance["member_url"].split("#", 1)[1]
     print(f"created alliance {alliance['id']}")
 
-    body, content_type = multipart("files", SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()))
+    files = [(SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()))]
+    if args.video:
+        files.append((args.video.name, args.video.read_bytes()))
+    for name, data in files:
+        if not upload_and_check(client, name, data, args.timeout):
+            return 1
+    print("OK")
+    return 0
+
+
+def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> bool:
+    """Upload one file, wait until it's processed, and check that its prices are current."""
+    body, content_type = multipart("files", name, data)
     upload = client.call("POST", "/uploads", body, content_type)
     entry = upload["observations"][0]
     if entry.get("status") != "queued":
         print(f"FAIL upload: {entry}")
-        return 1
+        return False
     oid = entry["id"]
-    print(f"uploaded {SCREENSHOT.name} as observation {oid}")
+    print(f"uploaded {name} as observation {oid}")
 
-    deadline = time.monotonic() + args.timeout
+    deadline = time.monotonic() + timeout
     while True:
         observation = client.call("GET", f"/observations/{oid}")
         if observation["status"] in ("done", "failed") or time.monotonic() > deadline:
@@ -97,7 +113,7 @@ def main() -> int:
         time.sleep(2)
     if observation["status"] != "done":
         print(f"FAIL observation is {observation['status']}: {observation.get('error')}")
-        return 1
+        return False
     accepted = [r for r in observation["readings"] if r["status"] != "rejected"]
     print(f"observation done in {observation['processing_ms']} ms: {len(observation['readings'])} readings, "
           f"{len(accepted)} accepted, cities {observation['cities']}")
@@ -106,16 +122,15 @@ def main() -> int:
     ours = [p for p in prices["prices"] if (p.get("price_source") or {}).get("observation_id") == oid]
     if not ours:
         print(f"FAIL no prices from observation {oid}: {prices}")
-        return 1
+        return False
     valid_until = datetime.fromisoformat(prices["valid_until"])
     if not datetime.now(UTC) < valid_until <= datetime.now(UTC) + timedelta(days=1):
         print(f"FAIL valid_until {prices['valid_until']} isn't the next reset")
-        return 1
+        return False
     for p in ours:
         print(f"  {p['city']:<12} {p['item']:<12} {p['price']:>6} {p['price_pct']:>4}%  stock {p['current_stock']}")
     print(f"{len(ours)} prices, valid until {prices['valid_until']}")
-    print("OK")
-    return 0
+    return True
 
 
 if __name__ == "__main__":

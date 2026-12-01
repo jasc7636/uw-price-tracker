@@ -94,7 +94,7 @@ jobs:
       - run: python scripts/download_models.py
       - run: python -m pytest tests/test_worker_loop.py -rs
 
-  # Upload a screenshot to the whole Compose stack and see its prices.
+  # Upload a screenshot and a screen recording to the whole Compose stack and see their prices.
   compose-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -109,7 +109,12 @@ jobs:
           } > .env
           mkdir media && sudo chown 65532:65532 media
       - run: docker compose up -d --build --wait
-      - run: python3 deploy/smoke_test.py https://localhost --insecure
+      - name: Screen recording generated from the tracked screenshots, with the worker image
+        run: >-
+          docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/out" worker
+          python tests/videos.py /out/recording.mp4
+          tests/imgs/Screenshot_20250403-212831.png tests/imgs/Screenshot_20250403-212847.png
+      - run: python3 deploy/smoke_test.py https://localhost --insecure --video recording.mp4
       - if: always()
         run: docker compose logs
       - if: always()

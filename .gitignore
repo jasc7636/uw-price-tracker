@@ -236,3 +236,7 @@ out/
 
 # Uploaded files of a local Compose stack
 /media/
+
+# Screen recordings: generated for tests and smoke tests, never checked in
+*.mp4
+*.mov
