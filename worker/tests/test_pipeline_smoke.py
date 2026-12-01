@@ -96,6 +96,35 @@ def test_decoded_image_is_processed_like_the_same_image_from_its_file(pipeline: 
     assert from_memory.timings.load == 0 and from_memory.timings.total > 0
 
 
+def _shifted(result: ImageResult, dx: int, dy: int) -> dict[str, Any]:
+    """``result`` without file and timings, every box moved by (dx, dy)."""
+    moved = result.model_copy(deep=True)
+    targets: list[MarketCard | PricedGood] = [*moved.cards, *(good for row in moved.city_rows for good in row.goods)]
+    for target in targets:
+        if target.bbox is not None:
+            x, y, w, h = target.bbox
+            target.bbox = (x + dx, y + dy, w, h)
+    return moved.model_dump(exclude={"file", "timings"})
+
+
+@pytest.mark.parametrize("image", ["Screenshot_20250403-212831.png", "snapshot_101.jpg"])
+def test_black_bars_around_the_screen_are_ignored(pipeline: Pipeline, image: str) -> None:
+    # Screen recordings and scaled screenshots come letterboxed or pillarboxed, the bars
+    # near black with compression noise.
+    screen = read_image(IMGS / image)
+    assert screen is not None
+    height, width = screen.shape[:2]
+    noise = np.random.default_rng(7).integers(0, 30, size=(height + 50, width + 2 * 80, 3), dtype=np.uint8)
+    boxed = noise.copy()
+    boxed[50:, 80 : 80 + width] = screen
+
+    plain = pipeline.process(screen, name=image)
+    result = pipeline.process(cast(Image, boxed), name=image)
+
+    assert result.errors == []
+    assert result.model_dump(exclude={"file", "timings"}) == _shifted(plain, 80, 50)
+
+
 @pytest.mark.parametrize("image", TEST_IMAGES, ids=lambda p: p.name)
 def test_screen_matches_ground_truth(pipeline: Pipeline, image: Path) -> None:
     result = pipeline.process(image)

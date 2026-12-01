@@ -23,6 +23,7 @@ from uncharted_waters_ocr.fallback import Chosen, FallbackReader, min_confidence
 from uncharted_waters_ocr.models import MARKET_SCREENS, BBox, ImageResult, MarketCard, PopupCityRow, PricedGood
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
 from uncharted_waters_ocr.parsing import parse_stock
+from uncharted_waters_ocr.preprocess import trim_bars
 from uncharted_waters_ocr.screens.classifier import Classification, classify
 from uncharted_waters_ocr.screens.market import (
     CardRegion,
@@ -93,6 +94,7 @@ class Pipeline:
             image = _load_image(source) if isinstance(source, Path) else source
             if from_file:
                 result.timings.load = _ms_since(start)
+            image, dx, dy = trim_bars(image)
 
             stage = time.perf_counter()
             classification = classify(image, self._engine)
@@ -110,6 +112,7 @@ class Pipeline:
 
             if self._debug is not None:
                 self._debug.write(path, image, overlays, caption=f"screen: {classification.screen}")
+            _move_boxes(result, dx, dy)
         except Exception as exc:
             log.debug("failed to process %s", path, exc_info=True)
             result.errors.append(f"{type(exc).__name__}: {exc}")
@@ -284,6 +287,15 @@ def _record_read(target: MarketCard | PricedGood, chosen: Chosen[object]) -> Non
     """Note on ``target`` the engine that read each of its fields so far, and the other engine's read."""
     target.engines.update(dict.fromkeys(target.confidence, chosen.engine))
     target.warnings.extend(chosen.warnings)
+
+
+def _move_boxes(result: ImageResult, dx: int, dy: int) -> None:
+    """Move every box in ``result`` by (dx, dy): from the trimmed image back to the whole one."""
+    targets: list[MarketCard | PricedGood] = [*result.cards, *(good for row in result.city_rows for good in row.goods)]
+    for target in targets:
+        if target.bbox is not None:
+            x, y, w, h = target.bbox
+            target.bbox = (x + dx, y + dy, w, h)
 
 
 def _bbox(box: Box) -> BBox:

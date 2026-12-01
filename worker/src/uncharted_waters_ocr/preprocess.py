@@ -38,3 +38,24 @@ def rescale_and_pad(crop: Image, text_height: float) -> Image:
         crop = cast(Image, cv2.resize(crop, None, fx=scale, fy=scale, interpolation=interpolation))
     pad = round(TARGET_TEXT_HEIGHT * _PADDING)
     return cast(Image, cv2.copyMakeBorder(crop, pad, pad, pad, pad, cv2.BORDER_REPLICATE))
+
+
+BAR_MAX_GREY = 48
+"""A letterbox or pillarbox bar is near black: no pixel in its rows or columns is brighter
+than this (0-255), compression noise included."""
+
+
+def trim_bars(image: Image) -> tuple[Image, int, int]:
+    """``image`` without the near-black bars around the screen, and the bars' left and top widths.
+
+    Screen recordings and scaled screenshots come letterboxed or pillarboxed; the screen
+    layout is measured relative to the image, so the bars would shift it. An image that is
+    all bar is returned unchanged.
+    """
+    grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    columns = (grey.max(axis=0) > BAR_MAX_GREY).nonzero()[0]
+    rows = (grey.max(axis=1) > BAR_MAX_GREY).nonzero()[0]
+    if not len(columns) or not len(rows):
+        return image, 0, 0
+    left, right, top, bottom = int(columns[0]), int(columns[-1]) + 1, int(rows[0]), int(rows[-1]) + 1
+    return image[top:bottom, left:right], left, top
