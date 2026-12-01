@@ -123,3 +123,10 @@ def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:
 
     assert silk is not None and (silk.item_matched, silk.price, silk.price_pct) == ("Silk", 612, 102)
     assert leather is not None and leather.item_matched is None
+
+
+def test_goods_price_in_thousands() -> None:
+    good = priced_good_from_lines(rows("Firearms", "1.187K(108%)"))
+
+    assert good is not None
+    assert (good.item_matched, good.price, good.price_pct) == ("Firearms", 1187, 108)

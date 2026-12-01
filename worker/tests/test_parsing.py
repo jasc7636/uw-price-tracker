@@ -60,6 +60,26 @@ def test_digit_lookalikes_are_fixed_inside_numbers_only() -> None:
     assert (card.price, card.price_pct, card.weight) == (1030, 103, 100)
 
 
+@pytest.mark.parametrize(
+    ("price_line", "price"),
+    [
+        ("Price 1.084K (99%)", 1084),
+        ("Price 1.084K(99%)", 1084),
+        ("Price 1.08K (99%)", 1080),
+        ("Price 1.1K (99%)", 1100),
+        ("Price 1,084K (99%)", 1084),
+        ("Price 1.084k (99%)", 1084),
+        ("Price 1.084 K (99%)", 1084),
+    ],
+)
+def test_price_in_thousands(price_line: str, price: int) -> None:
+    # Some screens abbreviate prices of 1000 and up like stocks: "1.084K" is 1084.
+    card = market_card_from_lines(rows("Firearms", price_line, "Weight 100"))
+
+    assert card is not None
+    assert (card.price, card.price_pct, card.weight) == (price, 99, 100)
+
+
 @pytest.mark.parametrize("price_line", ["Price 1222 (102%", "Price 1222 102 %", "Price 1222 (102 %)", "Price 1222 102%)"])
 def test_malformed_percentages(price_line: str) -> None:
     card = market_card_from_lines(rows("Diamonds", price_line, "Weight 80"))

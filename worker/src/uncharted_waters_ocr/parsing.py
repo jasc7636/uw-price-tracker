@@ -382,7 +382,18 @@ def _is_profit(text: str, numbers: list[_Number]) -> bool:
     return len(numbers) == 1 and "(" not in text and _is_percentage(text, numbers[0])
 
 
+_THOUSANDS = re.compile(r"(?<![\d.,])(\d{1,3})[.,](\d{1,3})\s?[Kk](?![A-Za-z])")
+"""A price in thousands, as some screens show prices of 1000 and up ("1.084K" is 1084),
+with up to three decimals and trailing zeros dropped, like the stock."""
+
+
+def _expand_thousands(text: str) -> str:
+    """``text`` with a price in thousands ("1.084K") written out ("1084")."""
+    return _THOUSANDS.sub(lambda m: str(int(m[1]) * 1000 + int(m[2].ljust(3, "0"))), text, count=1)
+
+
 def _price_and_pct(text: str) -> tuple[int | None, int | None]:
+    text = _expand_thousands(text)
     numbers = _numbers(text)
     if not numbers:
         return None, None
