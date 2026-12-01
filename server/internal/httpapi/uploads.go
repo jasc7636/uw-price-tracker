@@ -27,6 +27,23 @@ type UploadLimits struct {
 	MaxVideo        time.Duration
 }
 
+// QueueLimits are the configured queue caps and what the Retry-After of a
+// full queue is estimated from.
+type QueueLimits struct {
+	Caps        observations.Caps
+	WorkerCount int
+}
+
+// secondsPerJob is the estimated processing time of one job, for
+// Retry-After.
+const secondsPerJob = 2
+
+// Retry-After of a full queue is kept between these, in seconds.
+const (
+	minRetryAfter = 30
+	maxRetryAfter = 600
+)
+
 // maxFilesPerUpload is the contract's limit of files per request.
 const maxFilesPerUpload = 20
 
@@ -77,6 +94,11 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 		return nil, errors.New("CreateUpload without a principal")
 	}
 	uploadedAt := s.now().UTC().Truncate(time.Microsecond) // as Postgres stores it
+
+	// Before the body is read: a full queue gets 429 at once.
+	if resp, err := s.queueFullResponse(s.observations.CheckRoom(ctx, p.AllianceID, s.queue.Caps)); resp != nil || err != nil {
+		return resp, err
+	}
 
 	var results []api.UploadedFile
 	var accepted []observations.New
@@ -132,9 +154,9 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 	if len(accepted) == 0 { // only duplicates
 		return api.CreateUpload202JSONResponse{Observations: results}, nil
 	}
-	queued, err := s.observations.Queue(ctx, p.AllianceID, uploadedAt, accepted)
+	queued, err := s.observations.Queue(ctx, p.AllianceID, uploadedAt, accepted, s.queue.Caps)
 	if err != nil {
-		return nil, err
+		return s.queueFullResponse(err) // the deferred cleanup removes the files
 	}
 	committed = true
 	for i, q := range queued {
@@ -147,6 +169,34 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 		}
 	}
 	return api.CreateUpload202JSONResponse{Observations: results}, nil
+}
+
+// queueFullResponse turns a *observations.QueueFullError into its 429
+// answer. Other errors are returned as they are; nil gives nil, nil.
+//
+// Neither the detail nor Retry-After tell anything about other alliances:
+// the detail names the alliance's own cap, or says only that the server is
+// busy. Retry-After allows 2 s for each job ahead (the alliance's own for its
+// cap, every job on the server for the server's), shared by the workers,
+// between 30 s and 10 min.
+func (s *Server) queueFullResponse(err error) (api.CreateUploadResponseObject, error) {
+	full, ok := errors.AsType[*observations.QueueFullError](err)
+	if !ok {
+		return nil, err
+	}
+	detail := fmt.Sprintf("Your alliance can have at most %d files waiting for or in processing. "+
+		"Try again once some of them are processed.", full.Cap)
+	if full.Server {
+		detail = "Server busy: too many files are waiting for processing. Try again later."
+	}
+	workers := max(s.queue.WorkerCount, 1)
+	retry := min(max((full.JobsAhead*secondsPerJob+workers-1)/workers, minRetryAfter), maxRetryAfter)
+	return api.CreateUpload429ApplicationProblemPlusJSONResponse{
+		QueueFullApplicationProblemPlusJSONResponse: api.QueueFullApplicationProblemPlusJSONResponse{
+			Body:    newProblem(http.StatusTooManyRequests, problemQueueFull, detail),
+			Headers: api.QueueFullResponseHeaders{RetryAfter: &retry},
+		},
+	}, nil
 }
 
 // setObservation fills in the observation an uploaded file ended up with.

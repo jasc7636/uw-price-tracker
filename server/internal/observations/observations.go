@@ -5,11 +5,9 @@
 package observations
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,6 +23,75 @@ const JobsChannel = "uw_jobs"
 // ErrNotFound means the alliance has no such observation.
 var ErrNotFound = errors.New("observation not found")
 
+// queueLock is the advisory lock key that serialises the commits of uploads,
+// so that two of them can't together exceed the server's queue cap.
+const queueLock int64 = 0x55570002
+
+// Caps are the queue caps: how many files (observations queued or in
+// processing, which are those with a job) one alliance, and all alliances
+// together, may have.
+type Caps struct {
+	PerAlliance int
+	Total       int
+}
+
+// QueueFullError means an alliance's or the server's queue is full, or would
+// be by accepting an upload's new files.
+type QueueFullError struct {
+	// Server is set for the server's cap, else it is the alliance's.
+	Server bool
+	// Cap is the cap that is reached.
+	Cap int
+	// JobsAhead is the number of jobs that have to be processed before
+	// there is room: the alliance's own for its cap, every job on the
+	// server for the server's. Never the refused upload's.
+	JobsAhead int
+}
+
+// Error names the cap that is reached.
+func (e *QueueFullError) Error() string {
+	if e.Server {
+		return fmt.Sprintf("the server's queue is full (cap %d)", e.Cap)
+	}
+	return fmt.Sprintf("the alliance's queue is full (cap %d)", e.Cap)
+}
+
+// jobCounts are the jobs waiting for or in processing, of one alliance and
+// of the whole server.
+type jobCounts struct {
+	alliance, total int
+}
+
+// countJobs counts the jobs of the alliance and of the whole server.
+func countJobs(ctx context.Context, q querier, allianceID string) (jobCounts, error) {
+	var c jobCounts
+	err := q.QueryRow(ctx,
+		"SELECT count(*) FILTER (WHERE alliance_id = $1), count(*) FROM jobs", allianceID,
+	).Scan(&c.alliance, &c.total)
+	if err != nil {
+		return jobCounts{}, fmt.Errorf("counting jobs: %w", err)
+	}
+	return c, nil
+}
+
+// admit returns a *QueueFullError when adding files more jobs of the
+// alliance would exceed its cap or the server's, else nil. The alliance's
+// cap is reported first.
+func (c jobCounts) admit(caps Caps, files int) error {
+	switch {
+	case c.alliance+files > caps.PerAlliance:
+		return &QueueFullError{Cap: caps.PerAlliance, JobsAhead: c.alliance}
+	case c.total+files > caps.Total:
+		return &QueueFullError{Server: true, Cap: caps.Total, JobsAhead: c.total}
+	}
+	return nil
+}
+
+// querier is a pool or a transaction.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // Store keeps observations in Postgres.
 type Store struct {
 	pool *pgxpool.Pool
@@ -33,6 +100,16 @@ type Store struct {
 // NewStore returns a store on pool.
 func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
+}
+
+// CheckRoom returns a *QueueFullError when the alliance or the server
+// already has as many files queued or in processing as its cap allows.
+func (s *Store) CheckRoom(ctx context.Context, allianceID string, caps Caps) error {
+	counts, err := countJobs(ctx, s.pool, allianceID)
+	if err != nil {
+		return err
+	}
+	return counts.admit(caps, 1)
 }
 
 // New is an uploaded file whose media is already in place.
@@ -61,24 +138,31 @@ type Queued struct {
 // jobs, all or none, and wakes the waiting workers. A file the alliance
 // already has (by its hash, also earlier in files) isn't inserted: its
 // result is the existing observation, marked as a duplicate, and the caller
-// deletes its media file. The results are in the order of files.
-func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New) ([]Queued, error) {
-	// Inserted in hash order, so that two uploads of the same files lock
-	// them in the same order and can't deadlock; stable, so that of two
-	// copies in one request the first is the new one.
-	order := make([]int, len(files))
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortStableFunc(order, func(a, b int) int { return bytes.Compare(files[a].FileHash, files[b].FileHash) })
-
+// deletes its media file. The results are in the order of files, and the
+// jobs are queued in that order.
+//
+// When the new files would take the alliance or the server over its cap,
+// nothing is committed and the error is a *QueueFullError. Duplicates don't
+// count. Commits are serialised (the alliance's row, then a server-wide
+// lock), so that concurrent uploads can't together exceed a cap, and so that
+// of concurrent uploads of the same file the later one sees the earlier one's
+// observation.
+func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New, caps Caps) ([]Queued, error) {
 	queued := make([]Queued, len(files))
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT FROM alliances WHERE id = $1 FOR UPDATE", allianceID); err != nil {
+			return fmt.Errorf("locking the alliance: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", queueLock); err != nil {
+			return fmt.Errorf("locking the queue: %w", err)
+		}
+		before, err := countJobs(ctx, tx, allianceID)
+		if err != nil {
+			return err
+		}
 		newJobs := 0
-		for _, i := range order {
-			f := files[i]
-			// Waits for a concurrent upload of the same file to commit or
-			// roll back, so that the check below sees its observation.
+		for i, f := range files {
+			// Of two copies in one request, the first is the new one.
 			tag, err := tx.Exec(ctx, `
 				INSERT INTO observations (id, alliance_id, kind, content_type, file_name, file_hash,
 				                          uploaded_at, captured_at, media_path, media_size)
@@ -112,8 +196,11 @@ func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Ti
 		if newJobs == 0 {
 			return nil
 		}
+		if err := before.admit(caps, newJobs); err != nil {
+			return err
+		}
 		// Delivered when the transaction commits.
-		_, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", JobsChannel)
+		_, err = tx.Exec(ctx, "SELECT pg_notify($1, '')", JobsChannel)
 		return err
 	})
 	if err != nil {

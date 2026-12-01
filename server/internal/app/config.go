@@ -37,8 +37,14 @@ type Config struct {
 	// required). The workers read it at the same paths.
 	MediaDir string
 	// WorkerCount is the number of OCR worker processes (WORKER_COUNT,
-	// default 1). It will feed the Retry-After estimate of a full queue.
+	// default 1). It feeds the Retry-After estimate of a full queue.
 	WorkerCount int
+	// QueueMaxPerAlliance is how many files of one alliance may wait for or
+	// be in processing (QUEUE_MAX_PER_ALLIANCE, default 30).
+	QueueMaxPerAlliance int
+	// QueueMaxTotal is how many files of all alliances together may wait for
+	// or be in processing (QUEUE_MAX_TOTAL, default 150).
+	QueueMaxTotal int
 	// UploadMaxFileBytes is the largest file accepted (UPLOAD_MAX_FILE_BYTES,
 	// default 200 MB).
 	UploadMaxFileBytes int64
@@ -102,6 +108,12 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 
 	var err error
 	if cfg.WorkerCount, err = intVar(getenv, "WORKER_COUNT", 1, 1, 1000); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.QueueMaxPerAlliance, err = intVar(getenv, "QUEUE_MAX_PER_ALLIANCE", 30, 1, 1_000_000); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.QueueMaxTotal, err = intVar(getenv, "QUEUE_MAX_TOTAL", 150, 1, 1_000_000); err != nil {
 		errs = append(errs, err)
 	}
 	maxFile, err := intVar(getenv, "UPLOAD_MAX_FILE_BYTES", 200_000_000, 1, 1<<40)

@@ -9,8 +9,10 @@ import os
 import secrets
 import shutil
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -188,3 +190,33 @@ def test_a_document_the_database_cannot_store_fails_the_job(database: Database, 
 
     status, error = _observation(database.admin_url, observation_id)
     assert status == "failed" and error, error
+
+
+class _SlowProcessor:
+    """Takes longer than the lease and checks meanwhile that no other worker can take the job."""
+
+    def __init__(self, worker_url: str, seconds: float) -> None:
+        self._worker_url = worker_url
+        self._seconds = seconds
+        self.stolen: object = None
+
+    def process(self, path: Path) -> ResultDocument:
+        time.sleep(self._seconds)
+        with psycopg.connect(self._worker_url, autocommit=True) as other:
+            self.stolen = other.execute("SELECT job_id FROM claim_job('other-worker', '1 minute')").fetchone()
+        return ResultDocument.model_validate(
+            {"processing_ms": 1, "screens": [], "cities": [], "warnings": [], "readings": []}
+        )
+
+
+def test_the_worker_extends_its_lease_while_it_processes(database: Database, tmp_path: Path) -> None:
+    media_dir = tmp_path / "media"
+    observation_id = _queue_screenshot(database.admin_url, media_dir, SCREENSHOT)
+    lease = timedelta(seconds=1)
+    slow = _SlowProcessor(database.worker_url, seconds=2.5)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, slow, media_dir, worker_id="test-worker", lease=lease).run_once() is True
+
+    assert slow.stolen is None, "another worker took over the job while it was processed"
+    assert _observation(database.admin_url, observation_id) == ("done", None)

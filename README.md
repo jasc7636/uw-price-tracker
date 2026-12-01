@@ -26,7 +26,7 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 - One Docker Compose file runs `caddy` (TLS), `server`, `worker` and `postgres` on a single VPS.
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
-- The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the three queue functions `claim_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
+- The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
 - Prices are computed when they are read, from the readings of the current price cycle.
 
 ## Running it

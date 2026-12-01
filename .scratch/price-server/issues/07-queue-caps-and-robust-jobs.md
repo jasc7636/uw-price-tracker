@@ -18,12 +18,12 @@ See the spec (stories 22–23, 25, 34–35; Implementation Decisions → Upload 
 
 **Blocked by:** 05 — Tracer bullet: screenshot upload to price
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An upload that would exceed either cap gets 429 `queue-full` with `Retry-After`, and nothing from that request is stored.
-- [ ] An alliance or server already at its cap gets 429 before the body is uploaded.
-- [ ] Two parallel uploads can't together exceed a cap.
-- [ ] With one alliance holding 20 queued jobs and another one, the second alliance's job is claimed second, not twenty-first.
-- [ ] A job whose worker died is taken over after its lease expires. The first worker's late completion is ignored.
-- [ ] A job failing three times leaves the observation `failed` with an error and no job row.
-- [ ] Seam 1 tests cover the caps, the 429 detail, `Retry-After`, fairness ordering, takeover and the attempt limit.
+- [x] An upload that would exceed either cap gets 429 `queue-full` with `Retry-After`, and nothing from that request is stored.
+- [x] An alliance or server already at its cap gets 429 before the body is uploaded.
+- [x] Two parallel uploads can't together exceed a cap.
+- [x] With one alliance holding 20 queued jobs and another one, the second alliance's job is claimed second, not twenty-first.
+- [x] A job whose worker died is taken over after its lease expires. The first worker's late completion is ignored.
+- [x] A job failing three times leaves the observation `failed` with an error and no job row.
+- [x] Seam 1 tests cover the caps, the 429 detail, `Retry-After`, fairness ordering, takeover and the attempt limit.

@@ -24,6 +24,7 @@ type Server struct {
 	media        *media.Store
 	domain       string
 	limits       UploadLimits
+	queue        QueueLimits
 	schedule     prices.Schedule
 	now          func() time.Time
 }

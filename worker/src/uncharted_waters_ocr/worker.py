@@ -1,16 +1,21 @@
 """The job loop: takes jobs from the Postgres queue and turns each into a result document.
 
-The server owns the database. The worker connects as a role that may only execute three
+The server owns the database. The worker connects as a role that may only execute four
 functions:
 
-- ``claim_job(worker_id, lease)`` takes the next waiting job (or one whose lease ran out);
+- ``claim_job(worker_id, lease)`` takes the next waiting job (or one whose lease ran out),
+  taking turns among the alliances;
+- ``extend_job(job_id, attempt, lease)`` renews the lease of a claimed job;
 - ``complete_job(job_id, attempt, result)`` stores the result document, which the database
   validates against the shared schema, and marks the observation done;
 - ``fail_job(job_id, attempt, error)`` marks the observation failed.
 
-No transaction stays open while a file is processed: each call commits on its own. The
-server notifies the ``uw_jobs`` channel when it commits new jobs; the loop also polls every
-10-30 s, because notifications aren't durable.
+No transaction stays open while a file is processed: each call commits on its own. While a
+file is processed, a background thread extends the job's lease every third of it, so that a
+long video isn't taken over; a worker that dies stops extending, and another worker takes
+the job over once the lease has run out. A job gets at most three attempts. The server
+notifies the ``uw_jobs`` channel when it commits new jobs; the loop also polls every 10-30 s,
+because notifications aren't durable.
 
 Run it with ``python -m uncharted_waters_ocr.worker``. Configuration comes from the
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
@@ -26,6 +31,8 @@ import socket
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -42,8 +49,9 @@ log = logging.getLogger("uncharted_waters_ocr.worker")
 JOBS_CHANNEL = "uw_jobs"
 """The channel the server notifies when it commits new jobs."""
 
-DEFAULT_LEASE = timedelta(minutes=10)
-"""How long a claimed job stays with this worker before another one may take it over."""
+DEFAULT_LEASE = timedelta(minutes=2)
+"""How long a claimed job stays with this worker, unless extended, before another one may take
+it over. The loop extends it every third of it while it processes the job."""
 
 POLL_SECONDS = (10.0, 30.0)
 """The loop polls at a random interval in this range when no notification arrives."""
@@ -100,7 +108,8 @@ class JobLoop:
                 log.warning("job %d: media file %s is missing", job.job_id, path)
                 self._fail(job, "The uploaded file is missing on the server.")
                 return True
-            document = self._processor.process(path)
+            with self._lease_kept(job):
+                document = self._processor.process(path)
         except ProcessingError as exc:
             log.warning("job %d: %s", job.job_id, exc)
             self._fail(job, "The file can't be read as an image.")
@@ -138,6 +147,31 @@ class JobLoop:
             for _ in self._conn.notifies(timeout=min(1.0, left), stop_after=1):
                 return
 
+    @contextmanager
+    def _lease_kept(self, job: Job) -> Iterator[None]:
+        """Extend the lease of ``job`` every third of it in a background thread while inside."""
+        done = threading.Event()
+
+        def extend() -> None:
+            interval = self._lease.total_seconds() / 3
+            while not done.wait(interval):
+                try:
+                    if not self._extend(job):
+                        log.warning("job %d attempt %d was taken over while processing", job.job_id, job.attempt)
+                        return
+                except psycopg.Error as exc:
+                    # The connection is likely gone; the loop notices once processing ends.
+                    log.warning("job %d: extending the lease failed: %s", job.job_id, exc)
+                    return
+
+        thread = threading.Thread(target=extend, name=f"lease-{job.job_id}", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+            thread.join()
+
     def _media_file(self, job: Job) -> Path:
         path = (self._media_dir / job.media_path).resolve()
         if not path.is_relative_to(self._media_dir):
@@ -150,6 +184,12 @@ class JobLoop:
             (self._worker_id, self._lease),
         ).fetchone()
         return None if row is None else Job(*row)
+
+    def _extend(self, job: Job) -> bool:
+        row = self._conn.execute(
+            "SELECT extend_job(%s, %s, %s)", (job.job_id, job.attempt, self._lease)
+        ).fetchone()
+        return bool(row and row[0])
 
     def _complete(self, job: Job, document: ResultDocument) -> bool:
         row = self._conn.execute(

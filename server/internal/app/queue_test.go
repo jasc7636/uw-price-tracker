@@ -150,7 +150,7 @@ func TestTheWorkerRoleMayOnlyExecuteTheQueueFunctions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"claim_job", "complete_job", "fail_job"}; !slices.Equal(functions, want) {
+	if want := []string{"claim_job", "complete_job", "extend_job", "fail_job"}; !slices.Equal(functions, want) {
 		t.Errorf("the worker may execute %v, want only %v", functions, want)
 	}
 

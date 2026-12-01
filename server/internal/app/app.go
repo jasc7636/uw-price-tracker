@@ -73,6 +73,10 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 			MaxDimension:    cfg.UploadMaxDimension,
 			MaxVideo:        time.Duration(cfg.UploadMaxVideoSeconds) * time.Second,
 		},
+		Queue: httpapi.QueueLimits{
+			Caps:        observations.Caps{PerAlliance: cfg.QueueMaxPerAlliance, Total: cfg.QueueMaxTotal},
+			WorkerCount: cfg.WorkerCount,
+		},
 		Schedule: cfg.PriceResets,
 		Now:      now,
 		Logger:   logger,

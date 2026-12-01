@@ -18,6 +18,7 @@ const (
 	problemValidation       = "/problems/validation"
 	problemUnsupportedMedia = "/problems/unsupported-media-type"
 	problemTooLarge         = "/problems/payload-too-large"
+	problemQueueFull        = "/problems/queue-full"
 	problemNotImplemented   = "/problems/not-implemented"
 	problemInternal         = "/problems/internal"
 )

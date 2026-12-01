@@ -255,12 +255,19 @@ type claimedJob struct {
 	MediaPath     string
 }
 
-// claim calls claim_job. ok is false when no job is waiting.
+// claim calls claim_job with a lease of 5 minutes. ok is false when no job
+// is waiting.
 func (w *worker) claim() (job claimedJob, ok bool) {
+	w.t.Helper()
+	return w.claimFor(5 * time.Minute)
+}
+
+// claimFor calls claim_job with the given lease.
+func (w *worker) claimFor(lease time.Duration) (job claimedJob, ok bool) {
 	w.t.Helper()
 	err := w.conn.QueryRow(context.Background(),
 		"SELECT job_id, attempt, observation_id, kind, content_type, media_path FROM claim_job($1, $2)",
-		"test-worker", 5*time.Minute,
+		"test-worker", lease,
 	).Scan(&job.JobID, &job.Attempt, &job.ObservationID, &job.Kind, &job.ContentType, &job.MediaPath)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return claimedJob{}, false
@@ -279,6 +286,18 @@ func (w *worker) mustClaim() claimedJob {
 		w.t.Fatal("claim_job returned no job")
 	}
 	return job
+}
+
+// extend calls extend_job, which renews the lease of a claimed job.
+func (w *worker) extend(job claimedJob, lease time.Duration) bool {
+	w.t.Helper()
+	var extended bool
+	err := w.conn.QueryRow(context.Background(), "SELECT extend_job($1, $2, $3)",
+		job.JobID, job.Attempt, lease).Scan(&extended)
+	if err != nil {
+		w.t.Fatalf("extend_job: %v", err)
+	}
+	return extended
 }
 
 // complete calls complete_job with doc. A prepared document must match the

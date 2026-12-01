@@ -27,6 +27,7 @@ type Options struct {
 	Media        *media.Store
 	Domain       string // links point to https://<Domain>/
 	Limits       UploadLimits
+	Queue        QueueLimits
 	Schedule     prices.Schedule
 	Now          func() time.Time
 	Logger       *slog.Logger
@@ -40,6 +41,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		media:        opts.Media,
 		domain:       opts.Domain,
 		limits:       opts.Limits,
+		queue:        opts.Queue,
 		schedule:     opts.Schedule,
 		now:          opts.Now,
 	}

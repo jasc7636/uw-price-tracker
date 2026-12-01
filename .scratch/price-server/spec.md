@@ -120,8 +120,8 @@ Prices are never stored. They are calculated whenever they are read, from the re
 75. As a developer, I want the rules file checked against a schema at startup, so that a typo fails loudly instead of silently turning off a check.
 76. As a developer, I want CI to fail when the API contract's city or good lists differ from the rules file, so that the two never drift apart.
 77. As a developer, I want the server's request and response types and routing generated from the API contract, so that the server can't silently differ from the documented API.
-78. As a developer, I want the server to own the database schema and the worker to use only three database functions, so that schema changes don't break the worker.
-79. As a developer, I want the worker's database user limited to those three functions, so that a compromised worker can't read tokens.
+78. As a developer, I want the server to own the database schema and the worker to use only the queue functions, so that schema changes don't break the worker.
+79. As a developer, I want the worker's database user limited to the queue functions, so that a compromised worker can't read tokens.
 80. As a developer, I want the worker's result document validated against one shared schema on both sides, so that a contract change can't silently break the other side.
 81. As a developer, I want media retention addable later without an API or schema change, so that disk space can be managed when it becomes necessary.
 
@@ -158,7 +158,7 @@ Prices are never stored. They are calculated whenever they are read, from the re
   - Checks for duplicates, then renames the file into place and commits the observation and its job together.
 - **Media store:** a small interface with put, open (seekable, used for Range responses) and delete, backed by a folder.
   - Paths are built only from the alliance id, the observation id and the extension, never from the uploaded file name.
-- **Queue (database side):** the jobs table and the three functions `claim_job`, `complete_job` and `fail_job`, created by the server's migrations.
+- **Queue (database side):** the jobs table and the four functions `claim_job`, `extend_job`, `complete_job` and `fail_job`, created by the server's migrations.
 - **Price engine:** consensus, stock, sources, conflict flags and reading statuses, calculated at read time from the current cycle.
 - **Routes and coverage:** computed from the price engine's output.
 - **Rules loader:** reads the shared rules file from the path in `RULES_FILE` and validates it against its schema at startup. Implements the plausibility checks used by `PATCH`.
@@ -227,18 +227,18 @@ Other settings, such as the database URL, the member-token encryption key, `DOMA
     2. when committing, with the alliance row locked: if accepting all new files of the request would exceed a cap, the whole request gets 429 and its stored files are deleted.
   - All-or-nothing: either all new files of a request are queued or none are.
   - The problem type is `queue-full`. The detail names the alliance's cap, or just "server busy" for the global cap, without revealing anything about other alliances.
-  - `Retry-After` = ⌈jobs ahead × 2 s ÷ `WORKER_COUNT`⌉, clamped to 30 s – 10 min.
+  - `Retry-After` = ⌈jobs ahead × 2 s ÷ `WORKER_COUNT`⌉, clamped to 30 s – 10 min. The jobs ahead are the alliance's own for its cap (so other alliances' load doesn't show) and every job on the server for the global cap.
 
 ### Queue
 
 - **Jobs table:** separate from observations. Each job has an attempt counter, a lease expiry and a worker id.
-- **`claim_job`:** picks the next job round-robin by alliance (the alliance whose oldest waiting job is the oldest goes first), using `FOR UPDATE SKIP LOCKED`. It sets a lease, increments the attempt counter and sets the observation to `processing`. Jobs whose lease has expired can be claimed again.
+- **`claim_job`:** picks the next job round-robin by alliance, using `FOR UPDATE SKIP LOCKED`: the oldest job of the waiting alliance whose last turn lies furthest back; of alliances that never had a turn, the one whose oldest waiting job is the oldest goes first. It sets a lease, increments the attempt counter and sets the observation to `processing`. Jobs whose lease has expired can be claimed again.
 - **Worker leases:** the worker never keeps a transaction open while doing OCR. It extends the lease while working on long videos.
 - **`complete_job` / `fail_job`:** take the claimed attempt number and do nothing if the job was taken over meanwhile.
   - `complete_job` validates the result document, inserts the readings, sets the observation fields (`done`, screens, cities, processing time) and deletes the job, all in one transaction.
-  - A job gets at most 3 attempts. When the third attempt fails, or its lease expires, the observation becomes `failed` with an error message and the job is deleted.
+  - A job gets at most 3 attempts. When the third attempt's lease expires, the observation becomes `failed` with an error message and the job is deleted. `fail_job` ends a job on any attempt: the worker calls it for files it can't process, which a retry wouldn't change.
 - **Wake-up:** the server sends a notification when it commits new jobs. The worker also polls every 10–30 s, because notifications aren't durable.
-- **Worker role:** the worker connects with a database role that may only execute the three functions.
+- **Worker role:** the worker connects with a database role that may only execute the four functions (`extend_job` renews a lease).
 
 ### Worker processing
 

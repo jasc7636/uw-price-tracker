@@ -17,12 +17,14 @@ import (
 )
 
 // WorkerRole is the database role the OCR workers connect as. It may only
-// execute the queue functions claim_job, complete_job and fail_job.
+// execute the queue functions claim_job, extend_job, complete_job and
+// fail_job.
 const WorkerRole = "uw_worker"
 
 // queueFunctions are the functions the worker role may execute.
 var queueFunctions = []string{
 	"claim_job(text, interval)",
+	"extend_job(bigint, integer, interval)",
 	"complete_job(bigint, integer, jsonb)",
 	"fail_job(bigint, integer, text)",
 }

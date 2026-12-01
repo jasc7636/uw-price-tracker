@@ -7,10 +7,10 @@ Responsibilities:
 - HTTP API under `/api/v1`, and the built web app from `../frontend` under `/`.
 - Capability tokens (member, admin, edit), rate limits, upload and queue limits.
 - Upload checks from file headers only (size, type, image dimensions, video duration and resolution), `captured_at` from EXIF / video metadata, media files in the host folder.
-- Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `complete_job`, `fail_job`).
+- Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules, the media cleanup, the job queue the workers take them from, `GET /observations/{oid}` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations/{oid}` and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
 
 ## Layout
 
@@ -50,6 +50,11 @@ Built so far: alliances (`POST /alliances`, `GET /alliances`), token authenticat
 - **Duplicates:** observations are unique per (alliance, SHA-256 of the file). A file the alliance already has, also earlier in the same request, returns the existing observation with `duplicate: true` and `editable: false`; nothing is stored and no job is created. The check runs when committing, so concurrent uploads of the same file also end with one observation.
 - Accepted files are renamed to `<MEDIA_DIR>/<alliance id>/<observation id>.<ext>` before their observations and jobs are committed, all files of a request in one transaction, so there is never an observation without its file. The commit notifies `uw_jobs`, which wakes waiting workers. If the request fails or is interrupted, nothing is committed and its files are removed. The files of a duplicate are removed after the commit.
 - The answer is `202` when at least one file was accepted, new or duplicate. Otherwise `415` when no file has a supported type, `413` when every file is too large, else `400`; the problem lists each file's reason under `errors`.
+- **Queue caps:** an alliance may have at most `QUEUE_MAX_PER_ALLIANCE` files waiting for or in processing (observations `queued` or `processing`), all alliances together `QUEUE_MAX_TOTAL`. A video counts as one file; duplicates and rejected files don't count. The caps are checked twice, both times answering `429` with the problem type `queue-full`:
+  1. before the body is read: when the alliance or the server is already at its cap;
+  2. when committing: when the request's new files would take the alliance or the server over its cap. The whole request is refused and its files are removed. Commits lock the alliance's row and then take a server-wide advisory lock, so concurrent uploads can't together exceed a cap.
+
+  The detail names the alliance's cap, or says only "Server busy" for the server's cap, without anything about other alliances. `Retry-After` is ⌈jobs ahead × 2 s ÷ `WORKER_COUNT`⌉, between 30 s and 10 min; the jobs ahead are the alliance's own for its cap, so other alliances' load doesn't show, and every job on the server for the server's cap.
 - Videos are stored and queued like images; the worker doesn't process them yet.
 
 ## Media cleanup
@@ -58,16 +63,19 @@ Every 15 minutes (and at startup) the server removes files over an hour old from
 
 ## Queue
 
-The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`):
+The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`, `0004_fair_queue.sql`):
 
 | Function | What it does |
 | --- | --- |
-| `claim_job(worker_id text, lease interval)` | Takes the oldest waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path` (relative to the media folder), or no row. |
+| `claim_job(worker_id text, lease interval)` | Takes the next waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path` (relative to the media folder), or no row. |
+| `extend_job(job_id bigint, attempt int, lease interval)` | Renews the lease of a claimed job, to expire `lease` from now. `false` when the job is gone or was claimed again since. |
 | `complete_job(job_id bigint, attempt int, result jsonb)` | Validates `result` against the result-document schema (`SQLSTATE 22023` with the problems if it doesn't match), inserts its readings, marks the observation `done` and deletes the job, in one transaction. `false` when the job is gone or was claimed again since. |
 | `fail_job(job_id bigint, attempt int, error text)` | Marks the observation `failed` with the error and deletes the job. `false` when the job is gone or was claimed again since. |
 
+- **Turns:** alliances take turns. `claim_job` takes the oldest job of the waiting alliance whose last turn lies furthest back (`queue_turns`); of alliances that never had a turn, the one whose oldest waiting job is the oldest goes first. So one alliance's batch of 20 doesn't hold up another alliance's single file. It uses `FOR UPDATE SKIP LOCKED`, so workers never wait for each other's claims.
+- **Leases and attempts:** the worker extends its lease while it works. When a lease expires, the job is waiting again and the next claim takes it over as a new attempt; the earlier attempt's `complete_job`, `fail_job` and `extend_job` then do nothing. A job gets at most 3 attempts: when the lease of the third expires, the next `claim_job` marks the observation `failed` with an error message and deletes the job. `fail_job` ends a job at once, on any attempt: the worker calls it for files it can't process, which a retry wouldn't change.
 - The result-document schema is the shared [`../api/result-document.schema.json`](../api/result-document.schema.json). The server embeds a copy (`internal/db/result-document.schema.json`; a test fails while the copies differ, and the image copies the shared file over it) and writes it to the `json_schemas` table at every start. `jsonschema_errors` in the migration validates against it in plain PL/pgSQL; it supports the keywords the schema uses and raises on any other, so a schema change that needs a new keyword fails loudly.
-- The workers connect as the role `uw_worker`. At every start the server creates it if needed, sets its password from `WORKER_DB_PASSWORD` (sent as a SCRAM verifier, never in plain text) and grants it `EXECUTE` on the three functions and nothing else. The functions run as their owner (`SECURITY DEFINER`, fixed `search_path`); the migrations' other functions aren't executable by `PUBLIC`.
+- The workers connect as the role `uw_worker`. At every start the server creates it if needed, sets its password from `WORKER_DB_PASSWORD` (sent as a SCRAM verifier, never in plain text) and grants it `EXECUTE` on the four functions and nothing else. The functions run as their owner (`SECURITY DEFINER`, fixed `search_path`); the migrations' other functions aren't executable by `PUBLIC`.
 - `server migrate` runs only the migrations and the role setup, then exits; it needs `DATABASE_URL` (or the libpq variables) and `WORKER_DB_PASSWORD`. The worker's integration test uses it.
 
 ## Prices
@@ -91,7 +99,9 @@ Environment variables:
 | `DATABASE_URL`     | empty   | Postgres connection string. When empty, the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`, …) are used; Compose sets those. The user must be allowed to create roles. |
 | `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
 | `MEDIA_DIR`        | required | Folder for uploaded files. |
-| `WORKER_COUNT`     | `1`     | Number of OCR worker processes. Read but not used yet; it will feed the waiting-time estimate (`Retry-After`) when the queue is full. |
+| `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue. |
+| `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |
+| `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_REQUEST_BYTES` | `500000000` | Largest upload request body, all files together; a larger request gets `413`. |
 | `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
@@ -103,7 +113,7 @@ For Compose, the variables go into `../.env`; see [`../.env.example`](../.env.ex
 
 ## Tests
 
-The tests run the whole server in-process and send it HTTP requests (Seam 1). They need a real Postgres; each test creates its own database and drops it afterwards. Nothing is mocked. The worker is replaced by calling `claim_job`, `complete_job` and `fail_job` directly, connected as the worker role, with prepared result documents; each prepared document is first checked against the shared schema with an independent JSON Schema implementation (Seam 3). The server's clock is a test clock that starts at 2026-11-30 12:34 UTC.
+The tests run the whole server in-process and send it HTTP requests (Seam 1). They need a real Postgres; each test creates its own database and drops it afterwards. Nothing is mocked. The worker is replaced by calling `claim_job`, `extend_job`, `complete_job` and `fail_job` directly, connected as the worker role, with prepared result documents; each prepared document is first checked against the shared schema with an independent JSON Schema implementation (Seam 3). The server's clock is a test clock that starts at 2026-11-30 12:34 UTC.
 
 ```sh
 docker run -d --rm --name uw-test-pg -p 55432:5432 -e POSTGRES_PASSWORD=test postgres:18.7-alpine
