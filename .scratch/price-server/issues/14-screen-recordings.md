@@ -22,12 +22,23 @@ See the spec (stories 29–30, 33; Implementation Decisions → Worker processin
 
 **Blocked by:** 06 — Complete upload rules; 13 — OCR engine fallback
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] HEVC and H.264 recordings decode in the worker image, or the decoder is switched and documented.
-- [ ] Only stable, new frames get OCR. A generated video with two pauses yields exactly two OCR frames.
-- [ ] The frame cap applies, with a warning.
-- [ ] A good visible in several frames produces one reading with the voted price, the latest stock and the winning frame's `frame_ms`.
-- [ ] Cards without a readable city in their own frame are rejected, even if neighbouring frames show the city.
-- [ ] A video uploaded end to end ends `done` with readings, and its prices appear in `GET /prices`.
-- [ ] Seam 2 tests with generated videos cover selection, merging, the city rule and schema validity of the result document.
+- [x] HEVC and H.264 recordings decode in the worker image, or the decoder is switched and documented.
+- [x] Only stable, new frames get OCR. A generated video with two pauses yields exactly two OCR frames.
+- [x] The frame cap applies, with a warning.
+- [x] A good visible in several frames produces one reading with the voted price, the latest stock and the winning frame's `frame_ms`.
+- [x] Cards without a readable city in their own frame are rejected, even if neighbouring frames show the city.
+- [x] A video uploaded end to end ends `done` with readings, and its prices appear in `GET /prices`.
+- [x] Seam 2 tests with generated videos cover selection, merging, the city rule and schema validity of the result document.
+
+## Comments
+
+- Decoding: OpenCV 5.1's bundled FFmpeg in the worker image decodes HEVC `.mov` (`hvc1`, 8- and 10-bit) and H.264 `.mp4`, and applies rotation metadata with the same pixels as FFmpeg's own decoder. The decoder stays OpenCV; no PyAV. Test files were made with FFmpeg 8.1 in a throwaway container and not checked in.
+- Phones record screens at a variable frame rate and may hold one frame through a still moment, so a sample is the frame shown at the sample time (the latest at or before it), not the next one. Checked in the image with a VFR H.264 file holding each still as one frame for 3 s. The generated test videos are constant-rate (OpenCV can't write VFR), so no automated test covers this path.
+- Frames are compared on 96-pixel-wide grayscale thumbnails by the share of pixels whose grey level changed by more than 24: stable below 1 %, new above 1.5 %. A plain mean difference couldn't tell a list scrolled by one row (whose cards look alike at thumbnail size) from a ticking timer. The thresholds come from the tracked screenshots and generated videos; they're worth checking against real recordings, especially of animated screens.
+- The video is decoded twice (choose frames on thumbnails, then read the chosen ones), so at most one full-size frame is in memory at a time.
+- Rejected readings aren't merged, so a cut-off card rejected as `no_price` stays as its own rejected reading even when another frame shows the card in full.
+- A merged reading's price and percentage take the highest confidence among agreeing frames separately, so their raw text may come from a different frame than the location.
+- Leases were already extended for every job (issue 07).
+- End to end: the Compose smoke test uploads a generated recording with `--video` (locally and in CI): `done`, 15 Boston readings, all prices in `GET /prices`.
