@@ -74,15 +74,46 @@ func (s *Server) GetAlliance(ctx context.Context, _ api.GetAllianceRequestObject
 	if err != nil {
 		return nil, err
 	}
+	stats, err := s.allianceStats(ctx, p.AllianceID)
+	if err != nil {
+		return nil, err
+	}
 	return api.GetAlliance200JSONResponse{
 		Id:        a.ID,
 		Name:      a.Name,
 		CreatedAt: a.CreatedAt,
 		Role:      api.AllianceRole(p.Role),
 		MemberUrl: s.link(a.MemberToken),
-		// Stats stay zero until observations and prices exist.
-		Stats: api.AllianceStats{},
+		Stats:     stats,
 	}, nil
+}
+
+// allianceStats are the alliance's prices and observations of the current
+// cycle, and its latest upload.
+func (s *Server) allianceStats(ctx context.Context, allianceID string) (api.AllianceStats, error) {
+	cycle, err := s.currentCycle(ctx, allianceID)
+	if err != nil {
+		return api.AllianceStats{}, err
+	}
+	activity, err := s.observations.Activity(ctx, allianceID, cycle.Start, cycle.End)
+	if err != nil {
+		return api.AllianceStats{}, err
+	}
+	stats := api.AllianceStats{
+		Prices:                 len(cycle.Prices),
+		Observations:           activity.Captured,
+		ObservationsProcessing: activity.Processing,
+		LastUploadAt:           activity.LastUploadAt,
+	}
+	cities := map[string]bool{}
+	for _, c := range cycle.Prices {
+		cities[c.City] = true
+		if c.Conflict {
+			stats.Conflicts++
+		}
+	}
+	stats.CitiesWithPrices = len(cities)
+	return stats, nil
 }
 
 // link is the web app URL that carries token in its fragment.

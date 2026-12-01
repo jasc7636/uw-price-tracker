@@ -265,14 +265,14 @@ func (s *Store) Existing(ctx context.Context, ids []string) (map[string]bool, er
 	return exist, nil
 }
 
-// CycleReadings returns the alliance's readings that vote for prices: not
+// CycleReadings returns the alliance's readings that count for prices: not
 // rejected, with a city, good, price and percentage, from observations
-// captured in [start, end).
+// captured in [start, end), with their edit state.
 func (s *Store) CycleReadings(ctx context.Context, allianceID string, start, end time.Time) ([]prices.Reading, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.observation_id, r.id, r.city, r.item, r.price, r.price_pct,
 		       least(coalesce(r.price_confidence, 0), coalesce(r.price_pct_confidence, 0)),
-		       o.captured_at, r.stock
+		       o.captured_at, r.stock, r.edited_by, r.edited_at
 		FROM readings r JOIN observations o ON o.id = r.observation_id
 		WHERE o.alliance_id = $1 AND o.captured_at >= $2 AND o.captured_at < $3
 		  AND NOT r.rejected
@@ -284,10 +284,43 @@ func (s *Store) CycleReadings(ctx context.Context, allianceID string, start, end
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (prices.Reading, error) {
 		var r prices.Reading
 		var conf float32
+		var editedAt *time.Time
 		err := row.Scan(&r.Ref.ObservationID, &r.Ref.ReadingID, &r.City, &r.Item, &r.Price, &r.PricePct,
-			&conf, &r.CapturedAt, &r.Stock)
+			&conf, &r.CapturedAt, &r.Stock, &r.EditedBy, &editedAt)
 		r.Confidence = float64(conf)
 		r.CapturedAt = r.CapturedAt.UTC()
+		if editedAt != nil {
+			r.EditedAt = editedAt.UTC()
+		}
 		return r, err
 	})
+}
+
+// Activity is how much the alliance uploads: its observations captured in
+// [start, end), how many of those are waiting for or in processing, and its
+// latest upload of any cycle (nil before the first).
+type Activity struct {
+	Captured, Processing int
+	LastUploadAt         *time.Time
+}
+
+// Activity returns the alliance's upload activity for the cycle [start, end).
+func (s *Store) Activity(ctx context.Context, allianceID string, start, end time.Time) (Activity, error) {
+	var a Activity
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE captured_at >= $2 AND captured_at < $3),
+		       count(*) FILTER (WHERE captured_at >= $2 AND captured_at < $3
+		                          AND status IN ('queued', 'processing')),
+		       max(uploaded_at)
+		FROM observations WHERE alliance_id = $1`,
+		allianceID, start, end,
+	).Scan(&a.Captured, &a.Processing, &a.LastUploadAt)
+	if err != nil {
+		return Activity{}, fmt.Errorf("counting observations: %w", err)
+	}
+	if a.LastUploadAt != nil {
+		t := a.LastUploadAt.UTC()
+		a.LastUploadAt = &t
+	}
+	return a, nil
 }

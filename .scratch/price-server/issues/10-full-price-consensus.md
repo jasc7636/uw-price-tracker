@@ -21,13 +21,13 @@ See the spec (stories 51–62, 63; Implementation Decisions → Price calculatio
 
 **Blocked by:** 08 — Reviewing observations; 09 — Correcting and deleting observations
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An admin edit beats an uploader edit beats any number of OCR readings. The newest edit wins within a level.
-- [ ] The OCR vote follows the confidence weighting and tie rule.
-- [ ] `current_stock` follows the newest captured reading even when an older reading was edited. `max_stock` uses edited values.
-- [ ] All three sources point to the correct observation and reading, and are null when there's nothing to point to.
-- [ ] Prices disappear at a reset without any write. The 20:00 cycle runs until 08:00 the next day.
-- [ ] CSV output matches the contract.
-- [ ] Alliance stats match the current cycle.
-- [ ] Seam 1 tests use a controllable clock and prepared result documents to cover every rule above.
+- [x] An admin edit beats an uploader edit beats any number of OCR readings. The newest edit wins within a level.
+- [x] The OCR vote follows the confidence weighting and tie rule.
+- [x] `current_stock` follows the newest captured reading even when an older reading was edited. `max_stock` uses edited values.
+- [x] All three sources point to the correct observation and reading, and are null when there's nothing to point to.
+- [x] Prices disappear at a reset without any write. The 20:00 cycle runs until 08:00 the next day.
+- [x] CSV output matches the contract.
+- [x] Alliance stats match the current cycle.
+- [x] Seam 1 tests use a controllable clock and prepared result documents to cover every rule above.

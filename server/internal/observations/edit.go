@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"uncharted-waters/server/internal/prices"
 	"uncharted-waters/server/internal/rules"
 )
 
@@ -21,8 +22,8 @@ var (
 
 // Editors of a reading.
 const (
-	EditorAdmin    = "admin"
-	EditorUploader = "uploader"
+	EditorAdmin    = prices.EditorAdmin
+	EditorUploader = prices.EditorUploader
 )
 
 // Change is a PATCH of an observation: a new capture time and changes to

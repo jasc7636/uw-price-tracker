@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, and `GET /prices` (JSON). Every other operation, and the price CSV, answers `501` as a problem.
+Built so far: alliances (`POST /alliances`, `GET /alliances`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, and `GET /prices` (JSON and CSV) with the full consensus. `GET /alliances` carries the current cycle's stats. Every other operation answers `501` as a problem.
 
 ## Layout
 
@@ -83,12 +83,21 @@ The jobs table and the functions the workers call are created by the migrations 
 
 ## Prices
 
-`GET /prices` is calculated from the readings when it is read; prices are never stored.
+`GET /prices` is calculated from the readings when it is read; prices are never stored (`internal/prices`).
 
-- The current price cycle runs from the latest reset in `PRICE_RESET_TIMES_UTC` to the next one (the 20:00 cycle until 08:00 the next day). `valid_until` is the next reset.
+- The current price cycle runs from the latest reset in `PRICE_RESET_TIMES_UTC` to the next one (the 20:00 cycle until 08:00 the next day). `valid_until` is the next reset. At the reset the earlier readings stop counting, without any write.
 - Readings that count: not rejected, from observations captured in the current cycle.
-- Per (city, good) the OCR readings vote on the (price, percentage) pair, each weighted by the lower of its price and percentage confidences; a tie goes to the pair captured most recently. `conflict` is set when a reading disagrees.
-- `current_stock` is the stock of the newest captured reading that has one, `max_stock` the highest; the `*_source` fields point to those readings and to the most confident agreeing reading.
+- **Price and percentage** per (city, good):
+  1. the admin-edited reading edited most recently;
+  2. else the uploader-edited reading edited most recently;
+  3. else the OCR readings vote on the (price, percentage) pair, each weighted by the lower of its price and percentage confidences. A tie goes to the pair captured most recently. Sums of weights closer than 10⁻⁶ tie, as confidences are stored in single precision.
+
+  `edited_by` names the editor when an edited reading wins. `conflict` is set when a reading disagrees with the winner. `captured_at` is the newest capture of the readings that agree, `readings` counts all that count.
+- **Stock:** `current_stock` is the stock of the newest captured reading that has one, edited or not (an edit changes only its own reading); `max_stock` is the highest, using edited values. Sold out is `0`, and counts as a stock.
+- **Sources:** `price_source` is the winning edited reading, or else the agreeing OCR reading with the highest confidence. `current_stock_source` and `max_stock_source` are the readings that set those values, null when no reading has a stock. Ties (same capture, confidence or stock) go to the newest capture; equal captures are ordered by observation and reading id, so the answer never changes between requests.
+- CSV (`?format=csv`, or `Accept: text/csv`) has the `Price` fields as columns, the sources as `*_source_observation_id` columns holding the observation id, empty when null. `city` and `item` filter both formats.
+
+**Alliance stats** in `GET /alliances` count the current cycle: cities with a price, prices, prices in conflict, observations captured in the cycle and, of those, the ones `queued` or `processing`. `last_upload_at` is the alliance's latest upload, of any cycle.
 
 ## Observations
 
