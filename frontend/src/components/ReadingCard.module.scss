@@ -1,0 +1,25 @@
+@use '@/styles' as *;
+
+.card {
+  @include surface;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  min-width: 0;
+  padding: $space-3 $space-4;
+}
+
+.selected {
+  background: $color-row-selected;
+  border-color: $color-accent;
+  box-shadow: inset $border-width-strong 0 0 $color-accent;
+}
+
+.title {
+  @include button-reset;
+  @include focusable;
+  @include text-display($font-size-lg);
+  color: $color-text-heading;
+  text-align: left;
+}

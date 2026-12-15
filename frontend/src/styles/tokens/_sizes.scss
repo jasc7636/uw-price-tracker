@@ -27,6 +27,10 @@ $row-padding: token('row-padding');
 
 // Layout
 $content-max-width: 76rem;
+// Space kept free at the top for the header, which stays in view.
+// On a phone the header has three rows.
+$header-clearance-phone: 10.75rem;
+$header-clearance: 5rem;
 $text-max-width: 40em;
 $viewport-width: 100vw;
 $sheet-width: 36rem;
@@ -34,6 +38,7 @@ $dialog-width: 28rem;
 $popover-min-width: 12rem;
 $popover-max-height: 20rem;
 $media-max-height: 62vh;
+$media-max-height-phone: 45vh;
 $meter-width: 5rem;
 $meter-height: 0.375rem;
 $pct-value-width: 3.2em;
@@ -46,6 +51,7 @@ $icon-md: 1.125rem;
 $icon-lg: 1.5rem;
 $hairline: 1px;
 $overlay-stroke: 3px;
+$overlay-stroke-thin: 1.5px;
 $overlay-dash: 4 4;
 
 // Breakpoints (min-width)

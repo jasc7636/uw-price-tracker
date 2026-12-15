@@ -1,0 +1,46 @@
+@use '@/styles' as *;
+
+.strip {
+  display: flex;
+  gap: $space-2;
+  overflow-x: auto;
+  // Room for the focus ring, which the scrolling would cut off.
+  padding: $space-1;
+  position: relative;
+  scrollbar-color: $color-border-strong transparent;
+  scrollbar-width: thin;
+}
+
+.frame {
+  @include button-reset;
+  @include focusable;
+  background: $color-surface;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  color: $color-text;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: $control-height;
+  padding: $space-1 $space-3;
+
+  &:hover {
+    border-color: $color-accent;
+  }
+
+  &[aria-current='true'] {
+    background: $color-row-selected;
+    border-color: $color-accent;
+    box-shadow: inset 0 0 0 $border-width $color-accent;
+  }
+}
+
+.time {
+  @include text-data($font-size-sm, $weight-bold);
+}
+
+.count {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+  white-space: nowrap;
+}

@@ -12,15 +12,23 @@
     @include text-label;
     border-bottom: $border-width solid $color-border;
     color: $color-text-muted;
-    padding: $space-2;
+    padding: $space-2 $space-1;
     text-align: left;
     white-space: nowrap;
   }
 
   td {
     border-bottom: $border-width solid $color-divider;
-    padding: $space-2;
+    padding: $space-2 $space-1;
     vertical-align: middle;
+  }
+
+  // On a phone every bit of width counts.
+  @include bp-up('sm') {
+    th,
+    td {
+      padding: $space-2;
+    }
   }
 }
 
@@ -64,4 +72,21 @@
   @include text-body($font-size-xs);
   color: $color-text-muted;
   white-space: nowrap;
+}
+
+.short {
+  @include bp-up('sm') {
+    display: none;
+  }
+}
+
+.long {
+  @include visually-hidden;
+
+  @include bp-up('sm') {
+    clip-path: none;
+    height: auto;
+    position: static;
+    width: auto;
+  }
 }

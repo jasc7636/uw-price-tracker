@@ -12,6 +12,8 @@
 .title {
   @include text-display($font-size-2xl);
   color: $color-page-heading;
+  // It may be a file name, without a space.
+  overflow-wrap: anywhere;
   text-shadow: $heading-shadow;
 }
 

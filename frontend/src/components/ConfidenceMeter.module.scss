@@ -10,9 +10,15 @@
   background: $color-surface-sunken;
   border-radius: $radius-pill;
   box-shadow: $shadow-inset;
+  // A phone has no room for it next to the other columns.
+  display: none;
   height: $meter-height;
   overflow: hidden;
   width: $meter-width;
+
+  @include bp-up('sm') {
+    display: block;
+  }
 }
 
 .fill {

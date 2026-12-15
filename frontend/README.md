@@ -5,7 +5,8 @@ Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
 So far it has the access to an alliance (links, stored alliances, the landing
-page), the market page, and uploading with the lists of uploads. The other pages are placeholders; the tickets in
+page), the market page, uploading with the lists of uploads, and the page of one
+upload, read-only. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -98,6 +99,27 @@ the user navigates. Pages use it through `useUploads()`.
 - **`mayEditAs(id)`** tells whether this device may change an upload: as its
   uploader ("Yours"), or else as an admin ("Editable").
 
+## Upload detail
+
+`/uploads/:id` shows an upload's media next to its readings. `useUpload()`
+loads it.
+
+- **The selected reading** is `?reading=` in the address. Opening such a link
+  scrolls to the reading. Selecting another one replaces the address, so Back
+  leaves the page.
+- **Selecting** a reading in the list boxes it on the media, and tapping a box
+  selects its reading and scrolls to it. On a phone the media is above the list,
+  so selecting in the list scrolls back up to it. From `lg` it stays in view.
+- **A recording** shows the frame the selected reading was taken from
+  (`frame_ms`), or else the first one with readings. The video is loaded once,
+  and asked for one frame after another. `frame_ms` is rounded, so it seeks a
+  millisecond later: otherwise it would often show the frame before.
+- **A reading without a location** was added by hand. It has no box.
+- **An upload that isn't finished** is loaded again when this device's uploads
+  tell that its status changed. Others have "Check again".
+- `MediaFrame` draws the picture with its boxes, here and in the source sheet.
+  `src/lib/readings.ts` has what both need to know about a reading.
+
 ## Commands
 
 ```sh
@@ -123,7 +145,9 @@ npm run gen:api       # regenerate src/api/schema.d.ts from ../api/openapi.yaml
 
 - **`npm run dev:mock`** runs the fake backend in the browser (a Mock Service
   Worker). The browser console prints a member link and an admin link of the
-  seeded alliance, and a member link of a second one without uploads.
+  seeded alliance, and a member link of a second one without uploads. Recordings
+  always show their first frame there: a `<video>` can't seek in what a service
+  worker answers. Use `npm run dev` to see the others.
 
 CI runs the typecheck, the style check, the tests and the build. It fails
 when `src/api/schema.d.ts` differs from a fresh `npm run gen:api`, so run it
@@ -135,10 +159,10 @@ and commit the result after changing the contract.
   boundary.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
-- `src/lib/`: formatting, sorting and game-rule helpers, the URL state of
-  the market and uploads pages, and hooks for loading data.
-- `src/uploads/`: sending files, following this device's uploads, what the
-  tabs tell each other about them, and how each status is shown.
+- `src/lib/`: formatting, sorting, game-rule and reading helpers, the URL state
+  of the market and uploads pages, and hooks for loading data.
+- `src/uploads/`: sending files, following this device's uploads, loading one,
+  what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
@@ -176,6 +200,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   after another as the clock moves on. A file with "fail" in its name fails.
   `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`
   makes files that pass the checks.
+- jsdom loads no images and no videos. `loadImages()` and `loadVideos()` in
+  `src/test/` let them load, so that a test can see the picture or the frame.
 - `src/fake/backend.test.ts` checks the fake itself against the contract, over
   `fetch` and XHR only, so that app tests can trust its answers. Extend it
   with each new endpoint.

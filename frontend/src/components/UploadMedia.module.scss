@@ -1,0 +1,30 @@
+@use '@/styles' as *;
+
+.media {
+  --media-max-height: #{$media-max-height-phone};
+
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+  scroll-margin-top: $header-clearance-phone;
+
+  @include bp-up('md') {
+    scroll-margin-top: $header-clearance;
+  }
+
+  // Kept in view while the readings scroll.
+  @include bp-up('lg') {
+    --media-max-height: #{$media-max-height};
+
+    position: sticky;
+    top: $header-clearance;
+  }
+}
+
+.missing {
+  @include surface(sunken);
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+  padding: $space-4;
+}

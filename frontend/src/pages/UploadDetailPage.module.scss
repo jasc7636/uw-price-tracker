@@ -1,0 +1,71 @@
+@use '@/styles' as *;
+
+.about {
+  @include text-body($font-size-sm);
+  color: $color-page-text-muted;
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.cities {
+  color: $color-page-text;
+  font-weight: $weight-bold;
+}
+
+.columns {
+  align-items: start;
+  display: grid;
+  gap: $space-5;
+  grid-template-columns: minmax(0, 1fr);
+
+  @include bp-up('lg') {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+.groups,
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+}
+
+.groups {
+  gap: $space-6;
+}
+
+.groupTitle {
+  @include text-display($font-size-lg);
+  color: $color-page-heading;
+}
+
+.readings {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.note {
+  @include surface;
+  @include text-body($font-size-sm);
+  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  padding: $space-4;
+}
+
+.problem {
+  color: $color-conflict;
+}

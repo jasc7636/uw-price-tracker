@@ -1,0 +1,409 @@
+// The page of one upload: its media next to the readings taken from it.
+import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createFakeBackend } from './fake/backend'
+import { SEED_MEDIA } from './fake/seed'
+import { loadImages } from './test/images'
+import { openAsMember } from './test/member'
+import { storeUploads } from './test/storedUploads'
+import { passSeconds, startAt } from './test/time'
+import { loadVideos } from './test/videos'
+
+/** Boston's Purchase tab, twice. The second one misreads Pearls and has cards that are cut off. */
+const [BOSTON, BOSTON_LATER] = SEED_MEDIA
+/** A tour of several cities, read from 36 of its frames. */
+const RECORDING = SEED_MEDIA[5]
+
+/** What was scrolled to, in order: jsdom has no layout. */
+let scrolledTo: Element[] = []
+beforeEach(() => {
+  scrolledTo = []
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+    scrolledTo.push(this)
+  })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+/** The card of a reading, once the upload is loaded. */
+const card = async (name: string) => within(await screen.findByRole('listitem', { name }))
+
+// ---- The upload and its readings ----
+
+test('an upload shows its file, kind, status, times, cities and screens', async () => {
+  openAsMember(`/uploads/${BOSTON.id}`)
+
+  expect(await screen.findByRole('heading', { level: 1, name: BOSTON.file })).toBeInTheDocument()
+  const about = within(screen.getByRole('region', { name: 'About this upload' }))
+  expect(about.getByText('Screenshot')).toBeInTheDocument()
+  expect(about.getByText('Done')).toBeInTheDocument()
+  expect(about.getByText(/^uploaded \d+ \w+.* · captured \d+ \w+/)).toBeInTheDocument()
+  expect(about.getByText('Boston')).toBeInTheDocument()
+  expect(about.getByText('Purchase tab')).toBeInTheDocument()
+})
+
+test('a reading shows its values, with what the OCR read and how sure it was', async () => {
+  openAsMember(`/uploads/${BOSTON.id}`)
+
+  const diamonds = await card('Diamonds in Boston')
+  expect(diamonds.getByRole('row', { name: 'City Boston Boston 97%' })).toBeInTheDocument()
+  expect(diamonds.getByRole('row', { name: 'Good Diamonds Diamonds | 72%' })).toBeInTheDocument()
+  expect(diamonds.getByRole('row', { name: 'Price 1,222 1222 (102%) 96%' })).toBeInTheDocument()
+  expect(diamonds.getByRole('row', { name: 'Percent 102% 1222 (102%) 96%' })).toBeInTheDocument()
+  expect(diamonds.getByRole('row', { name: 'Stock 598 598 100%' })).toBeInTheDocument()
+  expect(diamonds.getByText('Agrees with the price')).toBeInTheDocument()
+  expect(diamonds.getByText(/^engines disagree: tessdata_fast read/)).toBeInTheDocument()
+})
+
+test('an upload the alliance does not have says so, and leads to the list', async () => {
+  openAsMember('/uploads/01JF0000000000000000000000')
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Upload not found' })).toBeInTheDocument()
+  expect(screen.getByText(/deleted/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'All uploads' })).toHaveAttribute('href', '/uploads?tab=all')
+})
+
+test('a card that was cut off, and rejected readings with their reason, are marked', async () => {
+  openAsMember(`/uploads/${BOSTON_LATER.id}`)
+
+  const tin = await card('Tin in Boston')
+  expect(tin.getByText('Rejected: no price read')).toBeInTheDocument()
+  expect(tin.getByText('Card cut off')).toBeInTheDocument()
+  expect(screen.getAllByText('Rejected: good not recognised')).toHaveLength(3)
+  expect((await card('Pearls in Boston')).getByText('Disagrees with the price')).toBeInTheDocument()
+})
+
+test('readings of an earlier cycle say so, and so does the upload', async () => {
+  const backend = createFakeBackend()
+  backend.state.observations[0]!.captured_at = '2026-01-01T12:00:00Z'
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect((await card('Diamonds in Boston')).getByText('From an earlier cycle')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'About this upload' })).getByText('From an earlier cycle')).toBeInTheDocument()
+})
+
+test('a stock of zero is sold out, and a missing one unknown', async () => {
+  const backend = createFakeBackend()
+  const [diamonds, bananas] = backend.state.observations[0]!.readings
+  diamonds!.stock = { value: 0, raw: null, confidence: null, engine: null }
+  bananas!.stock = null
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect((await card('Diamonds in Boston')).getByRole('row', { name: /^Stock Sold out by colour/ })).toBeInTheDocument()
+  expect((await card('Bananas in Boston')).getByRole('row', { name: /^Stock Unknown nothing read/ })).toBeInTheDocument()
+})
+
+test('a value that was not read by the OCR says where it is from', async () => {
+  const backend = createFakeBackend()
+  const [diamonds, bananas] = backend.state.observations[0]!.readings
+  const soldOut = { value: 0, raw: null, confidence: null, engine: null }
+  Object.assign(diamonds!, { location: null, screen: null, edited_by: 'uploader', stock: soldOut })
+  Object.assign(bananas!, { edited_by: 'admin', stock: soldOut })
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect((await card('Diamonds in Boston')).getByRole('row', { name: /^Stock Sold out set by hand/ })).toBeInTheDocument()
+  // The API doesn't tell which field was corrected.
+  expect((await card('Bananas in Boston')).getByRole('row', { name: /^Stock Sold out by colour or by hand/ })).toBeInTheDocument()
+})
+
+test('a correction says who made it, and keeps what the OCR read', async () => {
+  const backend = createFakeBackend()
+  const [diamonds, bananas] = backend.state.observations[0]!.readings
+  Object.assign(diamonds!, { edited_by: 'uploader', edited_at: new Date().toISOString() })
+  diamonds!.price!.value = 1300
+  Object.assign(bananas!, { edited_by: 'admin', edited_at: new Date().toISOString() })
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  const corrected = await card('Diamonds in Boston')
+  expect(corrected.getByText('Corrected by uploader')).toBeInTheDocument()
+  expect(corrected.getByRole('row', { name: 'Price 1,300 1222 (102%) 96%' })).toBeInTheDocument()
+  expect((await card('Bananas in Boston')).getByText('Corrected by admin')).toBeInTheDocument()
+})
+
+// ---- Selecting ----
+
+const media = async () => within(await screen.findByRole('region', { name: 'Media' }))
+const marked = async () => (await media()).findByRole('img', { name: 'Source with the reading marked' })
+const box = async (name: string) => (await media()).findByRole('button', { name: `Select ${name}` })
+/** The readings selected in the list and on the media. */
+const selected = () => screen.queryAllByRole('button', { current: true }).map((b) => b.textContent || b.getAttribute('aria-label'))
+
+test('selecting a reading boxes it on the image and dims the rest', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`)
+  expect(await (await media()).findByRole('img', { name: 'Source' })).toBeInTheDocument()
+  expect(selected()).toEqual([])
+
+  await user.click((await card('Pearls in Boston')).getByRole('button', { name: 'Pearls in Boston' }))
+
+  expect(await marked()).toBeInTheDocument()
+  expect(selected()).toEqual(['Select Pearls in Boston', 'Pearls in Boston'])
+  expect((await media()).getByText('Pearls in Boston · 108% (813) · stock 7,465')).toBeInTheDocument()
+  // On a phone the media is above the list.
+  expect(scrolledTo).toEqual([screen.getByRole('region', { name: 'Media' })])
+  expect(location.search).toBe('?reading=r_05')
+})
+
+test('the label of a box has only the values that were read', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  const [diamonds, bananas] = backend.state.observations[0]!.readings
+  Object.assign(diamonds!, { price: null, rejected: true, reason: 'no_price' })
+  Object.assign(bananas!, { price_pct: null, stock: null, rejected: true, reason: 'no_price' })
+  bananas!.price!.value = 50
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  await user.click(await box('Diamonds in Boston'))
+  expect((await media()).getByText('Diamonds in Boston · 102% · stock 598')).toBeInTheDocument()
+
+  await user.click(await box('Bananas in Boston'))
+  expect((await media()).getByText('Bananas in Boston · price 50')).toBeInTheDocument()
+})
+
+test('tapping a box selects its reading and scrolls to it', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`)
+
+  await user.click(await box('Agate in Boston'))
+
+  expect(selected()).toEqual(['Select Agate in Boston', 'Agate in Boston'])
+  expect(await marked()).toBeInTheDocument()
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Agate in Boston' })])
+
+  // Also when it is selected already: on a phone the list may be out of sight.
+  await user.click(await box('Agate in Boston'))
+  expect(scrolledTo).toHaveLength(2)
+})
+
+test('boxes can be tapped at full size too', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`)
+
+  await user.click(await (await media()).findByRole('button', { name: 'Open at full size' }))
+  const fullSize = within(await screen.findByRole('dialog', { name: 'Source at full size' }))
+  await user.click(fullSize.getByRole('button', { name: 'Select Agate in Boston' }))
+
+  expect(fullSize.getByText(/^Agate in Boston · /)).toBeInTheDocument()
+  await user.click(fullSize.getByRole('button', { name: 'Close' }))
+  expect(selected()).toEqual(['Select Agate in Boston', 'Agate in Boston'])
+})
+
+test('?reading= selects a reading and scrolls to it', async () => {
+  loadImages()
+  openAsMember(`/uploads/${BOSTON.id}?reading=r_05`)
+
+  expect(await marked()).toBeInTheDocument()
+  expect(selected()).toEqual(['Select Pearls in Boston', 'Pearls in Boston'])
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Pearls in Boston' })])
+})
+
+test('a ?reading= the upload does not have is ignored', async () => {
+  loadImages()
+  openAsMember(`/uploads/${BOSTON.id}?reading=r_99`)
+
+  expect(await (await media()).findByRole('img', { name: 'Source' })).toBeInTheDocument()
+  expect(selected()).toEqual([])
+})
+
+test('a reading added by hand is marked as added, and has no box', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  Object.assign(backend.state.observations[0]!.readings[0]!, { location: null, screen: null, edited_by: 'uploader' })
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  const added = await card('Diamonds in Boston')
+  expect(added.getByText('Added by hand')).toBeInTheDocument()
+  expect(await box('Bananas in Boston')).toBeInTheDocument()
+  expect((await media()).queryByRole('button', { name: 'Select Diamonds in Boston' })).not.toBeInTheDocument()
+
+  await user.click(added.getByRole('button', { name: 'Diamonds in Boston' }))
+  expect(selected()).toEqual(['Diamonds in Boston'])
+  expect((await media()).getByRole('img', { name: 'Source' })).toBeInTheDocument()
+})
+
+// ---- Recordings ----
+
+/** The frame the media shows; undefined while it is looked for. */
+const shownFrame = async () => (await media()).queryByRole('img')?.querySelector('image')?.getAttribute('href')
+const frames = async () => within((await media()).getByRole('group', { name: 'Frames' }))
+const currentFrame = async () => (await frames()).getByRole('button', { current: true }).textContent
+
+test('a recording shows its first frame with readings, and follows the selected reading to its frame', async () => {
+  const loads = loadVideos()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-2733'))
+  expect(await currentFrame()).toBe('0:02.7 2 readings')
+  expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(2)
+  expect(selected()).toEqual(['0:02.7 2 readings'])
+
+  await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
+
+  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-11500'))
+  expect(await marked()).toBeInTheDocument()
+  expect(await currentFrame()).toBe('0:11.5 2 readings')
+  expect((await media()).getAllByRole('button', { name: /^Select / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Select Diamonds in Basrah',
+    'Select Fish in Basrah',
+  ])
+  // Long recordings are large: the one loaded is asked for another frame.
+  expect(loads.count).toBe(1)
+})
+
+test('?reading= opens a recording at the frame of the reading', async () => {
+  loadVideos()
+  openAsMember(`/uploads/${RECORDING.id}?reading=r_006`)
+
+  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-42000'))
+  expect(await marked()).toBeInTheDocument()
+  expect(await currentFrame()).toBe('0:42.0 1 reading')
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Firearms in Basrah' })])
+})
+
+test('the readings of a recording are grouped by frame, in the order of the recording', async () => {
+  loadVideos()
+  openAsMember(`/uploads/${RECORDING.id}`)
+  await card('Diamonds in Basrah')
+
+  const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  expect(headings.slice(0, 3)).toEqual(['Frame at 0:02.7', 'Frame at 0:11.5', 'Frame at 0:16.5'])
+  expect(headings).toHaveLength((await frames()).getAllByRole('button').length)
+  const group = within(screen.getByRole('region', { name: 'Frame at 0:11.5' }))
+  expect(group.getByRole('listitem', { name: 'Diamonds in Basrah' })).toBeInTheDocument()
+  expect(group.getByRole('listitem', { name: 'Fish in Basrah' })).toBeInTheDocument()
+})
+
+test('choosing a frame selects its first reading', async () => {
+  loadVideos()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  await card('Diamonds in Basrah')
+
+  await user.click((await frames()).getByRole('button', { name: '0:11.5 2 readings' }))
+
+  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-11500'))
+  expect(location.search).toMatch(/^\?reading=r_\d+$/)
+  expect(screen.getByRole('button', { name: 'Diamonds in Basrah' })).toHaveAttribute('aria-current', 'true')
+  // To the reading, and back to the media where a phone has it above the list.
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Diamonds in Basrah' }), screen.getByRole('region', { name: 'Media' })])
+})
+
+test('readings added by hand to a recording have a group of their own, and no frame', async () => {
+  loadVideos()
+  const backend = createFakeBackend()
+  const reading = backend.state.observations[5]!.readings[0]!
+  Object.assign(reading, { location: null, screen: null, edited_by: 'admin' })
+  openAsMember(`/uploads/${RECORDING.id}`, { backend })
+
+  const added = within(await screen.findByRole('region', { name: 'Added by hand' }))
+  expect(added.getAllByRole('listitem', { name: 'Carpets in Basrah' })).toHaveLength(1)
+  expect((await frames()).getByRole('button', { name: '0:02.7 1 reading' })).toBeInTheDocument()
+})
+
+// ---- Details ----
+
+test('how long the upload took, and which engine read each field, are in a section that starts collapsed', async () => {
+  const backend = createFakeBackend()
+  const [upload] = backend.state.observations
+  upload!.processing_ms = 4210
+  upload!.readings[0]!.stock = { value: 0, raw: null, confidence: null, engine: null }
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`, { backend })
+  await card('Diamonds in Boston')
+  const time = screen.getByText('Read in 4.2 s')
+  expect(time).not.toBeVisible()
+
+  await user.click(screen.getByText('Details'))
+
+  expect(time).toBeVisible()
+  const engines = within(screen.getByRole('table', { name: 'OCR engine of each field' }))
+  expect(engines.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Reading', 'City', 'Good', 'Price', 'Percent', 'Stock'])
+  expect(engines.getByRole('row', { name: 'Diamonds in Boston tessdata_fast tessdata_fast tessdata_fast tessdata_fast —' })).toBeInTheDocument()
+})
+
+// ---- Unusual states ----
+
+/** A backend whose Boston screenshot is not read yet, or could not be. */
+function backendWith(change: Partial<ReturnType<typeof createFakeBackend>['state']['observations'][number]>) {
+  const backend = createFakeBackend()
+  Object.assign(backend.state.observations[0]!, { readings: [], cities: [], screens: [], processing_ms: null }, change)
+  return backend
+}
+
+test.each([
+  ['queued', 'Waiting', /It is waiting to be read/],
+  ['processing', 'Processing', /It is being read now/],
+] as const)('an upload that is %s says so next to its picture, and can be checked again', async (status, label, message) => {
+  loadImages()
+  const backend = backendWith({ status })
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect(await screen.findByText(message)).toBeInTheDocument()
+  expect(screen.getByText(label)).toBeInTheDocument()
+  expect(await (await media()).findByRole('img', { name: 'Source' })).toBeInTheDocument()
+
+  Object.assign(backend.state.observations[0]!, { status: 'done', readings: createFakeBackend().state.observations[0]!.readings })
+  await user.click(screen.getByRole('button', { name: 'Check again' }))
+
+  expect(await card('Diamonds in Boston')).toBeTruthy()
+  expect(screen.queryByText(message)).not.toBeInTheDocument()
+})
+
+test("this device's upload shows its readings by itself once it was read", async () => {
+  startAt('2026-12-01T18:00:00Z')
+  const backend = backendWith({ status: 'queued' })
+  storeUploads({ token: 'uwe_x', ids: [BOSTON.id] })
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+  expect(await screen.findByText(/It is waiting to be read/)).toBeInTheDocument()
+
+  backend.state.observations[0]!.status = 'processing'
+  await passSeconds(3)
+  expect(await screen.findByText(/It is being read now/)).toBeInTheDocument()
+
+  Object.assign(backend.state.observations[0]!, { status: 'done', readings: createFakeBackend().state.observations[0]!.readings })
+  await passSeconds(3)
+  expect(await card('Diamonds in Boston')).toBeTruthy()
+})
+
+test('a failed upload gives its reason', async () => {
+  openAsMember(`/uploads/${BOSTON.id}`, { backend: backendWith({ status: 'failed', error: 'The image is cut off.' }) })
+
+  expect(await screen.findByText('The image is cut off.')).toBeInTheDocument()
+  expect(screen.getByText('Failed')).toBeInTheDocument()
+})
+
+test('an upload in which nothing was found says so', async () => {
+  openAsMember(`/uploads/${BOSTON.id}`, { backend: backendWith({ status: 'done' }) })
+
+  expect(await screen.findByText('No readings were found in this file.')).toBeInTheDocument()
+})
+
+test('an upload whose file is gone says so, and keeps its readings', async () => {
+  const backend = createFakeBackend()
+  backend.state.observations[0]!.media = null
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect(await (await media()).findByText('The file is no longer available.')).toBeInTheDocument()
+  expect(await card('Diamonds in Boston')).toBeTruthy()
+})
+
+test('a file that can not be loaded says so', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  backend.handlers.unshift(http.get('/api/v1/observations/:oid/media', () => new HttpResponse(null, { status: 404 })))
+  openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect(await (await media()).findByText('The file is not available.')).toBeInTheDocument()
+})
+
+test('an upload that could not be loaded can be tried again', async () => {
+  const backend = createFakeBackend()
+  backend.handlers.unshift(http.get('/api/v1/observations/:oid', () => HttpResponse.error(), { once: true }))
+  const { user } = openAsMember(`/uploads/${BOSTON.id}`, { backend })
+
+  expect(await screen.findByText('This upload could not be loaded.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+  expect(await card('Diamonds in Boston')).toBeTruthy()
+})

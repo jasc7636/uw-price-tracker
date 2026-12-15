@@ -5,17 +5,21 @@
   background: $color-surface-sunken;
   border: $border-width solid $color-border-strong;
   border-radius: $radius-md;
+  isolation: isolate;
   margin: 0 auto;
   overflow: hidden;
   position: relative;
-  width: min(100%, calc(#{$media-max-height} * var(--aspect)));
+  // The parent may cap the height lower.
+  width: min(100%, calc(var(--media-max-height, #{$media-max-height}) * var(--aspect)));
 }
 
-.zoomable {
+// Covers the frame, under the boxes.
+.zoom {
   @include button-reset;
   @include focusable;
   cursor: zoom-in;
-  display: block;
+  inset: 0;
+  position: absolute;
 
   &:hover .hint {
     background: $color-accent;
@@ -40,6 +44,8 @@
   transition:
     background $duration-fast $easing,
     color $duration-fast $easing;
+  // Over the boxes, which may be at the bottom of the frame too.
+  z-index: 1;
 }
 
 .lightbox {
@@ -93,11 +99,31 @@
   vector-effect: non-scaling-stroke;
 }
 
+// While none is marked: on the undimmed picture.
+.plain {
+  fill: none;
+  stroke: $color-overlay-box;
+  stroke-width: $overlay-stroke-thin;
+  vector-effect: non-scaling-stroke;
+}
+
 .focus {
   fill: none;
   stroke: $color-overlay-box;
   stroke-width: $overlay-stroke;
   vector-effect: non-scaling-stroke;
+}
+
+// On top of a drawn box, to tap it.
+.box {
+  @include button-reset;
+  @include focusable;
+  border-radius: $radius-sm;
+  position: absolute;
+
+  &:hover {
+    background: $color-overlay-hover;
+  }
 }
 
 .label {
@@ -107,20 +133,22 @@
   box-shadow: $shadow-raised;
   color: $color-overlay-label-text;
   margin: $space-1 0;
-  max-width: 100%;
   padding: $space-1 $space-2;
+  // The boxes below it can still be tapped.
+  pointer-events: none;
   position: absolute;
-  white-space: nowrap;
+  width: max-content;
 }
 
 .placeholder {
   @include text-body($font-size-sm);
   align-items: center;
-  aspect-ratio: 1 / 1;
   color: $color-text-muted;
   display: flex;
   gap: $space-2;
+  inset: 0;
   justify-content: center;
+  position: absolute;
 }
 
 .spin {

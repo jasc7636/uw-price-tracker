@@ -1,0 +1,57 @@
+@use '@/styles' as *;
+
+.details {
+  @include surface;
+  min-width: 0;
+  padding: $space-3 $space-4;
+}
+
+.summary {
+  @include text-display($font-size-md);
+  @include focusable;
+  color: $color-text-heading;
+  cursor: pointer;
+}
+
+.content {
+  @include text-body($font-size-sm);
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  padding-top: $space-3;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  @include text-body($font-size-xs);
+  border-collapse: collapse;
+  width: 100%;
+
+  th {
+    @include text-label;
+    border-bottom: $border-width solid $color-border;
+    color: $color-text-muted;
+    padding: $space-2;
+    text-align: left;
+  }
+
+  td {
+    border-bottom: $border-width solid $color-divider;
+    padding: $space-1 $space-2;
+    white-space: nowrap;
+  }
+}
+
+.caption {
+  @include text-label;
+  color: $color-text-muted;
+  padding: $space-2;
+  text-align: left;
+}
+
+.reading {
+  font-weight: $weight-bold;
+}
