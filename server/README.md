@@ -10,14 +10,14 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built: alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
+Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
 
 ## Layout
 
 | Package             | What it does |
 | ------------------- | ------------ |
 | `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. |
-| `internal/app`      | Assembles the server: database pool, migrations, HTTP handler, the periodic media cleanup. Its tests are the Seam 1 tests. |
+| `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
@@ -27,9 +27,21 @@ Built: alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELE
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
 | `internal/coverage` | Which cities and goods have no price yet, from the prices. |
 | `internal/routes`   | The most profitable trade routes, from the prices and the goods' weights. |
+| `internal/webapp`   | Serves the built web app: its files, and its `index.html` for every other path outside `/api/` except under `/assets/`. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
+
+## Web app
+
+The image builds the web app from [`../frontend`](../frontend) in a Node stage (`npm run build`, as in CI) and copies its `dist` folder to `/web`; `WEB_DIR=/web` makes the server serve it (`internal/webapp`). The files are read into memory at startup, so a deploy is a new image. A `WEB_DIR` without `index.html` stops the server; without `WEB_DIR` (`go run` on its own) it serves the API only.
+
+- Paths under `/api/` are the API's. One that matches no operation is a `problem+json` `404`, never the app.
+- Any other path is the file of that name in the build, or else the app's `index.html`, so the app's own routes (`/uploads`, `/market`, …) load and reload. Only `GET` and `HEAD`; other methods get `405`.
+- A missing file under `assets/` is a plain `404` (`no-cache`), not the index: it belongs to another build, and a tab still running an old build after a deploy then gets a clear error instead of HTML in place of a script.
+- Content types come from the file extension, from a fixed table for the files Vite writes (`.js`, `.css`, `.svg`, `.woff2`, …), not from the host's MIME database. Every file gets `X-Content-Type-Options: nosniff` and a strong `ETag` (its SHA-256).
+- **Caching:** files under `assets/` have a hash of their content in their name, so they get `Cache-Control: public, max-age=31536000, immutable`. Everything else, `index.html` included, gets `no-cache`: browsers check it with its `ETag` (`304` when unchanged) before each use, so a deploy takes effect on the next load.
+- The access log covers the API only; Caddy's access log has every request.
 
 ## Access
 
@@ -171,6 +183,7 @@ Environment variables:
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |
 | `RULES_FILE`       | built-in copy | Path of the shared rules file; see "Rules file". |
 | `LISTEN_ADDR`      | `:8080` | HTTP listen address. TLS is Caddy's job. |
+| `WEB_DIR`          | empty; `/web` in the image | Folder of the built web app (`frontend/dist`), served at `/`; see "Web app". Empty serves the API only. |
 
 For Compose, the variables go into `../.env`; see [`../.env.example`](../.env.example).
 

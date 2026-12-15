@@ -69,6 +69,10 @@ type Config struct {
 	// RulesFile is the shared rules file (RULES_FILE); empty means the copy
 	// built into the server. It is checked against its schema at startup.
 	RulesFile string
+	// WebDir is the folder of the built web app (WEB_DIR), served at / on
+	// the same origin as the API. Empty means the API only. The image sets
+	// it.
+	WebDir string
 
 	// Now is the clock; nil means time.Now. Not read from the environment.
 	Now func() time.Time
@@ -81,6 +85,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		DatabaseURL: getenv("DATABASE_URL"),
 		Domain:      strings.TrimSpace(getenv("DOMAIN")),
 		RulesFile:   strings.TrimSpace(getenv("RULES_FILE")),
+		WebDir:      strings.TrimSpace(getenv("WEB_DIR")),
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = ":8080"

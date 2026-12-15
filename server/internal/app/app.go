@@ -1,5 +1,6 @@
 // Package app assembles the server: it connects to Postgres, runs the
-// migrations and builds the HTTP handler.
+// migrations and builds the HTTP handler, which serves the API under /api/
+// and the web app everywhere else.
 package app
 
 import (
@@ -7,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +19,7 @@ import (
 	"uncharted-waters/server/internal/media"
 	"uncharted-waters/server/internal/observations"
 	"uncharted-waters/server/internal/rules"
+	"uncharted-waters/server/internal/webapp"
 )
 
 // App is a started server: migrated database, ready handler.
@@ -37,13 +40,19 @@ const (
 	cleanupInterval = 15 * time.Minute
 )
 
-// New loads the rules file, connects to the database, runs the migrations
-// and builds the handler. A rules file that doesn't match its schema stops
-// it.
+// New loads the rules file and the web app, connects to the database, runs
+// the migrations and builds the handler. A rules file that doesn't match its
+// schema stops it, and so does a web app folder without index.html.
 func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	gameRules, err := rules.Load(cfg.RulesFile)
 	if err != nil {
 		return nil, err
+	}
+	var web http.Handler
+	if cfg.WebDir != "" {
+		if web, err = webapp.New(cfg.WebDir); err != nil {
+			return nil, err
+		}
 	}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -69,7 +78,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	obsStore := observations.NewStore(pool, gameRules)
-	handler, err := httpapi.NewHandler(httpapi.Options{
+	apiHandler, err := httpapi.NewHandler(httpapi.Options{
 		Store:        store,
 		Observations: obsStore,
 		Media:        mediaStore,
@@ -94,9 +103,26 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		pool.Close()
 		return nil, err
 	}
+	handler := apiHandler
+	if web != nil {
+		handler = apiOrWebApp(apiHandler, web)
+	}
 	return &App{
 		pool: pool, handler: handler, media: mediaStore, observations: obsStore, now: now, logger: logger,
 	}, nil
+}
+
+// apiOrWebApp serves the API under /api/ and the web app everywhere else. A path
+// under /api/ that matches no operation is the API's: it answers a
+// problem+json 404, never the app's index.
+func apiOrWebApp(api, web http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Path; p == "/api" || strings.HasPrefix(p, "/api/") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		web.ServeHTTP(w, r)
+	})
 }
 
 // CleanUpMedia removes media files left over by interrupted uploads and

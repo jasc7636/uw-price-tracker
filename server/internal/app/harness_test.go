@@ -53,6 +53,23 @@ func newHarness(t *testing.T, env ...string) *harness {
 // key, value pairs.
 func startServer(t *testing.T, dbURL string, env ...string) *harness {
 	t.Helper()
+	cfg := testConfig(t, dbURL, env...)
+	clock := &testClock{now: startTime}
+	cfg.Now = clock.Now
+	logs := &syncBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	a, err := app.New(context.Background(), cfg, logger)
+	if err != nil {
+		t.Fatalf("starting the server: %v", err)
+	}
+	t.Cleanup(a.Close)
+	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a}
+}
+
+// testConfig is a test server's configuration, on the database at dbURL.
+// env holds extra environment variables as key, value pairs.
+func testConfig(t *testing.T, dbURL string, env ...string) app.Config {
+	t.Helper()
 	vars := map[string]string{
 		"DATABASE_URL":       dbURL,
 		"DOMAIN":             "uw.example",
@@ -67,16 +84,19 @@ func startServer(t *testing.T, dbURL string, env ...string) *harness {
 	if err != nil {
 		t.Fatalf("config: %v", err)
 	}
-	clock := &testClock{now: startTime}
-	cfg.Now = clock.Now
-	logs := &syncBuffer{}
-	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	a, err := app.New(context.Background(), cfg, logger)
-	if err != nil {
-		t.Fatalf("starting the server: %v", err)
+	return cfg
+}
+
+// tryStart starts a server on a new database with the extra environment
+// variables in env (key, value pairs), stops it again and returns the error
+// starting it gave, if any.
+func tryStart(t *testing.T, env ...string) error {
+	t.Helper()
+	a, err := app.New(context.Background(), testConfig(t, dbtest.New(t), env...), slog.New(slog.DiscardHandler))
+	if err == nil {
+		a.Close()
 	}
-	t.Cleanup(a.Close)
-	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a}
+	return err
 }
 
 // testClock is the server's clock in tests. It stands still until set.

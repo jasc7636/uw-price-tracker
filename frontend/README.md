@@ -5,10 +5,13 @@ Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
 So far it is the shell: the AppBar, the routes and a placeholder for every
-page. Planned (see the tickets in `.scratch/frontend/issues/`):
+page. The Go server serves the built files from `/`, on the same origin as
+the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
+and every route of the app can be loaded directly. How, and how it is
+cached: "Web app" in [`../server/README.md`](../server/README.md).
 
-- The Go server serves the built files from `/`, on the same origin as the
-  API (`/api/v1`).
+Planned (see the tickets in `.scratch/frontend/issues/`):
+
 - The app reads the capability token from `location.hash`, removes it from
   the address bar, and sends it as `Authorization: Bearer …` on every API
   call.

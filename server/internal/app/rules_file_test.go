@@ -1,17 +1,12 @@
 package app_test
 
 import (
-	"context"
 	"encoding/json"
-	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"uncharted-waters/server/internal/app"
-	"uncharted-waters/server/internal/dbtest"
 )
 
 // startWithRules starts a server with a rules file of the given content and
@@ -22,23 +17,7 @@ func startWithRules(t *testing.T, content string) error {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	vars := map[string]string{
-		"DATABASE_URL":       dbtest.New(t),
-		"DOMAIN":             "uw.example",
-		"MEMBER_TOKEN_KEY":   testMemberTokenKey,
-		"MEDIA_DIR":          t.TempDir(),
-		"WORKER_DB_PASSWORD": testWorkerPassword,
-		"RULES_FILE":         path,
-	}
-	cfg, err := app.LoadConfig(func(key string) string { return vars[key] })
-	if err != nil {
-		t.Fatalf("config: %v", err)
-	}
-	a, err := app.New(context.Background(), cfg, slog.New(slog.DiscardHandler))
-	if err == nil {
-		a.Close()
-	}
-	return err
+	return tryStart(t, "RULES_FILE", path)
 }
 
 // sharedRules returns the shared rules file with top-level keys replaced.

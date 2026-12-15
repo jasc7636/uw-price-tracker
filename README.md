@@ -8,9 +8,9 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | ----------- | ---------------------------------------------------------------------------------------------- |
 | `api/`      | The HTTP API contract (`openapi.yaml`), and the JSON Schema of the result document the worker hands to the database (`result-document.schema.json`). |
 | `rules/`    | Shared game data (`rules.json`: cities, goods, weights, base prices, plausibility limits) and its JSON Schema. Read by the server and the worker. |
-| `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. |
+| `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
-| `frontend/` | Web app (React, Vite), to be served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
+| `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
 | `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile`), and the end-to-end smoke test (`smoke_test.py`). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
@@ -28,6 +28,7 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
 - Prices are computed when they are read, from the readings of the current price cycle.
+- The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any path outside `/api/` without a file gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).
 
 ## Running it
 
@@ -37,6 +38,7 @@ On a host with Docker, with DNS for your domain pointing to it and ports 80 and 
 cp .env.example .env     # fill in DOMAIN, POSTGRES_PASSWORD, MEMBER_TOKEN_KEY, WORKER_DB_PASSWORD
 mkdir -p media           # uploaded files; on Linux: sudo chown 65532:65532 media
 docker compose up -d --build
+# then open https://<DOMAIN>/ for the web app; alliances are created through the API so far:
 curl -X POST https://<DOMAIN>/api/v1/alliances -H 'Content-Type: application/json' -d '{"name":"My Alliance"}'
 ```
 
