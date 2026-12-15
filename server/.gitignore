@@ -1,0 +1,20 @@
+# Binaries built with `go build`
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/server
+
+# Test binaries built with `go test -c`
+*.test
+
+# Coverage and profiling output
+*.out
+coverage.html
+*.coverprofile
+profile.cov
+
+# Go workspace files
+go.work
+go.work.sum
