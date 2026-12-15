@@ -3,13 +3,10 @@
 // and roles, problem+json errors, cycles and consensus. It starts with the
 // endpoints the pages use so far; later work extends it.
 import { http, HttpResponse, type HttpHandler } from 'msw'
-import type { components } from '../api/schema'
-import type { PriceList } from '../api/types'
+import type { PriceList, Problem } from '../api/types'
 import { createClock, cycleAt, type Clock } from './clock'
 import { seed } from './seed'
 import { API, allianceView, consensus, observationView, type Principal, type Role, type State } from './state'
-
-type Problem = components['schemas']['Problem']
 
 export interface FakeBackendOptions {
   /** The backend's time. Defaults to the system time. */

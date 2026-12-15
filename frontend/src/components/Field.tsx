@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import * as RadixSelect from '@radix-ui/react-select'
 import * as ToggleGroup from '@radix-ui/react-toggle-group'
 import styles from './Field.module.scss'
@@ -9,6 +10,48 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
       <Icon name="search" />
       <input type="search" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
     </label>
+  )
+}
+
+/** A labelled text input. `error` marks it invalid and says why below it. */
+export function TextField({
+  value,
+  onChange,
+  label,
+  placeholder,
+  error,
+}: {
+  value: string
+  onChange: (v: string) => void
+  label: string
+  placeholder?: string
+  error?: string | null
+}) {
+  const id = useId()
+  return (
+    <div className={styles.field}>
+      <label htmlFor={id} className={styles.label}>
+        {label}
+      </label>
+      <input
+        id={id}
+        className={styles.input}
+        type="text"
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        value={value}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {error && (
+        <p id={`${id}-error`} className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
 

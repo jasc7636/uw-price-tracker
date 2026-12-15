@@ -2,6 +2,7 @@ import type { components } from './schema'
 
 type S = components['schemas']
 
+export type Problem = S['Problem']
 export type City = S['City']
 export type Item = S['Item']
 export type Alliance = S['Alliance']

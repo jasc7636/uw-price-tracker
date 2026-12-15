@@ -25,6 +25,11 @@ export async function startFakeBackend() {
   })
   await setupWorker(...backend.handlers).start({ onUnhandledFrame: 'bypass' })
   console.info(
-    `Fake backend running.\nMember link: ${location.origin}/#${SEED.memberToken}\nAdmin link: ${location.origin}/#${SEED.adminToken}`,
+    [
+      'Fake backend running.',
+      `Member link: ${location.origin}/#${SEED.memberToken}`,
+      `Admin link: ${location.origin}/#${SEED.adminToken}`,
+      `Member link of a second, empty alliance: ${location.origin}/#${SEED.secondMemberToken}`,
+    ].join('\n'),
   )
 }

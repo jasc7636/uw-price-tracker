@@ -85,7 +85,7 @@ function SourceView({ source }: { source: Source }) {
       </div>
 
       <MediaFrame
-        src={obs.media_url}
+        src={api.mediaUrl(obs.media_url)}
         kind={obs.kind}
         frameMs={frameMs}
         focus={reading.location.bbox as BBox}

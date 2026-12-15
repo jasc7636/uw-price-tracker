@@ -1,0 +1,23 @@
+@use '@/styles' as *;
+
+.notice {
+  align-items: center;
+  background: $bg-surface, $color-surface-raised;
+  border-bottom: $border-width-strong solid $color-conflict;
+  color: $color-text;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-3;
+  justify-content: center;
+  padding: $space-2 $space-4;
+}
+
+.icon {
+  color: $color-conflict;
+  flex: none;
+  font-size: $icon-md;
+}
+
+.text {
+  @include text-body($font-size-sm);
+}

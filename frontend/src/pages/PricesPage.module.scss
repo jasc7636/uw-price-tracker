@@ -1,0 +1,52 @@
+@use '@/styles' as *;
+
+.filters {
+  display: grid;
+  gap: $space-2;
+  grid-template-columns: 1fr 1fr;
+
+  > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  @include bp-up('lg') {
+    display: flex;
+
+    > :first-child {
+      flex: 1;
+    }
+  }
+}
+
+.listHead {
+  align-items: center;
+  display: flex;
+  gap: $space-3;
+  justify-content: space-between;
+}
+
+// Narrow screens show cards instead of a table, so sorting needs its own control.
+.sortMenu {
+  flex: 1;
+  max-width: $popover-min-width * 1.4;
+
+  @include bp-up('md') {
+    display: none;
+  }
+}
+
+.count {
+  @include text-body($font-size-xs);
+  color: $color-page-text-muted;
+}
+
+.state {
+  @include text-body;
+  color: $color-page-text-muted;
+  padding: $space-12 0;
+  text-align: center;
+}

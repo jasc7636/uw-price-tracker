@@ -1,5 +1,6 @@
 import { Button } from './Button'
 import { Icon } from './Icon'
+import { Steps } from './Steps'
 import styles from './Welcome.module.scss'
 
 export function Welcome({ onDismiss }: { onDismiss: () => void }) {
@@ -14,17 +15,7 @@ export function Welcome({ onDismiss }: { onDismiss: () => void }) {
         </p>
       </div>
       <Button variant="ghost" size="sm" icon="close" aria-label="Dismiss" onClick={onDismiss} onPage />
-      <ol className={styles.steps}>
-        <li className={styles.step}>
-          <span className={styles.number}>1</span> Screenshot a market in the game
-        </li>
-        <li className={styles.step}>
-          <span className={styles.number}>2</span> Upload it here
-        </li>
-        <li className={styles.step}>
-          <span className={styles.number}>3</span> Prices appear for everyone within a minute
-        </li>
-      </ol>
+      <Steps className={styles.steps} />
     </aside>
   )
 }

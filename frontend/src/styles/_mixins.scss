@@ -37,6 +37,14 @@
   }
 }
 
+// Behind a dialog, over the page.
+@mixin scrim {
+  background: $color-scrim;
+  inset: 0;
+  position: fixed;
+  z-index: $z-dialog;
+}
+
 @mixin visually-hidden {
   position: absolute;
   width: $space-px;

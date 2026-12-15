@@ -1,6 +1,7 @@
-// The fake backend's starting data: one alliance with the worker's real OCR
+// The fake backend's starting data: an alliance with the worker's real OCR
 // results for the tracked test media (fixtures/result-documents.json, written
-// by fixtures/generate_fixtures.py), captured during the current cycle.
+// by fixtures/generate_fixtures.py), captured during the current cycle, and a
+// second alliance without uploads.
 import type { BBox, City, Reading, Screen } from '../api/types'
 import { cycleAt } from './clock'
 import documents from './fixtures/result-documents.json'
@@ -35,6 +36,10 @@ export const SEED = {
   alliance: { id: '01JEZZ0000N0RTHERNTRADERS0', name: 'Northern Traders', created_at: '2026-11-02T18:20:00Z' },
   memberToken: 'uwm_fakeNorthernTradersMemberToken0000000',
   adminToken: 'uwa_fakeNorthernTradersAdminToken00000000',
+  /** An alliance without uploads, for a device that has links of two. */
+  secondAlliance: { id: '01JEZZ0000S0VTHERNCR0SS000', name: 'Southern Cross', created_at: '2026-11-20T09:05:00Z' },
+  secondMemberToken: 'uwm_fakeSouthernCrossMemberToken000000000',
+  secondAdminToken: 'uwa_fakeSouthernCrossAdminToken0000000000',
 } as const
 
 /** The tracked test media, and when in the current cycle each was captured (0 = at the reset, 1 = now). */
@@ -113,10 +118,12 @@ export function seed(now: Date): State {
   }
 
   return {
-    alliances: [{ ...SEED.alliance }],
+    alliances: [{ ...SEED.alliance }, { ...SEED.secondAlliance }],
     tokens: new Map([
       [SEED.memberToken, { allianceId: SEED.alliance.id, role: 'member' }],
       [SEED.adminToken, { allianceId: SEED.alliance.id, role: 'admin' }],
+      [SEED.secondMemberToken, { allianceId: SEED.secondAlliance.id, role: 'member' }],
+      [SEED.secondAdminToken, { allianceId: SEED.secondAlliance.id, role: 'admin' }],
     ]),
     observations,
   }

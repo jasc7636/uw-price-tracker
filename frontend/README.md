@@ -4,17 +4,34 @@ The web app for alliance members: React 19, Vite, TypeScript, SCSS modules,
 Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
-So far it is the shell: the AppBar, the routes and a placeholder for every
-page. The Go server serves the built files from `/`, on the same origin as
+So far it has the access to an alliance (links, stored alliances, the landing
+page) and the prices page. The other pages are placeholders; the tickets in
+`.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
 cached: "Web app" in [`../server/README.md`](../server/README.md).
 
-Planned (see the tickets in `.scratch/frontend/issues/`):
+## Access
 
-- The app reads the capability token from `location.hash`, removes it from
-  the address bar, and sends it as `Authorization: Bearer …` on every API
-  call.
+There are no accounts: an alliance's link carries its token in the fragment
+(`/#uwm_…` for members, `/#uwa_…` for admins).
+
+- **Opening a link:** the app removes the token from the address bar at once,
+  asks `GET /alliances` which alliance and role it has, and stores it. A
+  member link replaces a stored admin link only after the user confirms.
+  Pasting a link on the landing page does the same.
+- **Local storage** holds the alliances (`uw.alliances`: ID, name, role, token,
+  invalid) and the active one's ID (`uw.activeAlliance`). Only
+  `src/access/tokenStore.ts` touches them. Other tabs follow through the
+  `storage` event.
+- **A 401** marks the alliance invalid. It stays stored, and the landing page
+  tells the user to ask for the new link.
+- **Without an alliance whose link works**, every page except `/new` leads to
+  the landing page (`/`). With one, `/` leads to `/prices`.
+- **The API client** (`src/api/client.ts`) sends the token as
+  `Authorization: Bearer …`. Only the media URLs for `<img>` and `<video>`
+  carry it as `?token=`, through `api.mediaUrl()`. Error answers become an
+  `ApiError`.
 
 ## Commands
 
@@ -41,7 +58,7 @@ npm run gen:api       # regenerate src/api/schema.d.ts from ../api/openapi.yaml
 
 - **`npm run dev:mock`** runs the fake backend in the browser (a Mock Service
   Worker). The browser console prints a member link and an admin link of the
-  seeded alliance.
+  seeded alliance, and a member link of a second one without uploads.
 
 CI runs the typecheck, the style check, the tests and the build. It fails
 when `src/api/schema.d.ts` differs from a fresh `npm run gen:api`, so run it
@@ -54,7 +71,8 @@ and commit the result after changing the contract.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting and game-rule helpers.
-- `src/api/`: the `Api` interface and the types generated from the contract.
+- `src/access/`: alliance links, the token store, and `useAccess()`.
+- `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
 - `src/test/`: the test setup and `renderApp()`.
 
@@ -71,8 +89,8 @@ intercepts `fetch` and `XMLHttpRequest`, and the handlers answer from
 in-memory state that follows `api/openapi.yaml`: tokens and roles, problem+json
 errors, cycles and consensus. A request no handler answers fails the test.
 
-- It is seeded with one alliance (`SEED` in `src/fake/seed.ts` has its tokens)
-  and the worker's real OCR results for the tracked test media in
+- It is seeded with two alliances (`SEED` in `src/fake/seed.ts` has their
+  tokens). The first has the worker's real OCR results for the tracked test media in
   `worker/tests/imgs`. `src/fake/fixtures/generate_fixtures.py` writes them.
 - It has a controllable clock: `backend.clock.set(…)` and
   `backend.clock.advance(ms)`. It also follows the system time, so
@@ -81,6 +99,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   `backend.state` directly before it acts (e.g. remove a token, as a rotation
   would). Tests never read it to check results: they check the page, local
   storage and the requests.
+- For a network failure or a delayed answer, which the state can't express, a
+  test puts its own handler in front of `backend.handlers`.
 - It starts with the endpoints the prototype used (alliance, prices, one
   observation, media). Each new page extends it.
 - `src/fake/backend.test.ts` checks the fake itself against the contract, over

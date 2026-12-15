@@ -1,6 +1,9 @@
-import { Route, Switch, useLocation } from 'wouter'
+import { Redirect, Route, Switch, useLocation } from 'wouter'
+import { AccessProvider, useAccess } from './access/AccessProvider'
+import { LinkMessages } from './access/LinkMessages'
 import { AppBar } from './components/AppBar'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { Page } from './components/Page'
 import { TooltipProvider } from './components/Tooltip'
 import { AlliancePage } from './pages/AlliancePage'
 import { LandingPage } from './pages/LandingPage'
@@ -14,20 +17,31 @@ import { UploadsPage } from './pages/UploadsPage'
 
 export function App() {
   return (
-    <TooltipProvider>
-      <AppBar />
-      <PageOutlet />
-    </TooltipProvider>
+    <AccessProvider>
+      <TooltipProvider>
+        <AppBar />
+        <LinkMessages />
+        <PageOutlet />
+      </TooltipProvider>
+    </AccessProvider>
   )
 }
 
 function PageOutlet() {
   const [location] = useLocation()
+  const { alliance, link } = useAccess()
+  if (link.step === 'checking') return <Page title="Opening your alliance…" />
   return (
-    <ErrorBoundary resetKey={location}>
+    // A page's filters and open dialogs belong to one alliance: another one starts it afresh.
+    <ErrorBoundary key={alliance?.allianceId} resetKey={location}>
       <Switch>
-        <Route path="/" component={LandingPage} />
+        <Route path="/">{alliance ? <Redirect to="/prices" replace /> : <LandingPage />}</Route>
         <Route path="/new" component={NewAlliancePage} />
+        {!alliance && (
+          <Route>
+            <Redirect to="/" replace />
+          </Route>
+        )}
         <Route path="/prices" component={PricesPage} />
         <Route path="/uploads" component={UploadsPage} />
         <Route path="/uploads/:id" component={UploadDetailPage} />

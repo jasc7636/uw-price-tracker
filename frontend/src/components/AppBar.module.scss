@@ -48,6 +48,17 @@
   white-space: nowrap;
 }
 
+.switcher {
+  min-width: 0;
+  order: 2;
+  width: 100%;
+
+  @include bp-up('md') {
+    order: 0;
+    width: auto;
+  }
+}
+
 .nav {
   display: flex;
   gap: $space-1;

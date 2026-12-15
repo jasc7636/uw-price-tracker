@@ -29,30 +29,5 @@
 }
 
 .steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2 $space-5;
   grid-column: 2 / -1;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.step {
-  @include text-body($font-size-sm);
-  align-items: center;
-  display: flex;
-  gap: $space-2;
-}
-
-.number {
-  @include text-data($font-size-xs, $weight-bold);
-  align-items: center;
-  background: $color-accent;
-  border-radius: $radius-pill;
-  color: $color-on-accent;
-  display: inline-flex;
-  height: $icon-lg;
-  justify-content: center;
-  width: $icon-lg;
 }

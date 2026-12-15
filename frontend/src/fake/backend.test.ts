@@ -32,6 +32,16 @@ describe('tokens', () => {
     expect(admin.role).toBe('admin')
   })
 
+  test("a token sees only its own alliance's data", async () => {
+    const second = (await (await get('/alliances', SEED.secondMemberToken)).json()) as Alliance
+    expect(second).toMatchObject({ id: SEED.secondAlliance.id, name: 'Southern Cross', role: 'member' })
+    expect(second.stats).toMatchObject({ prices: 0, observations: 0, last_upload_at: null })
+
+    const list = (await (await get('/prices', SEED.secondMemberToken)).json()) as PriceList
+    expect(list.prices).toEqual([])
+    expect((await get(`/observations/${seededId(0)}`, SEED.secondMemberToken)).status).toBe(404)
+  })
+
   test.each([
     ['no token', null],
     ['an unknown token', 'uwm_unknown'],

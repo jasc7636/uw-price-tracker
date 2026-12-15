@@ -1,0 +1,56 @@
+@use '@/styles' as *;
+
+.panel {
+  @include surface;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+  padding: $space-5;
+}
+
+.ways {
+  display: grid;
+  gap: $space-5;
+
+  @include bp-up('md') {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.heading {
+  @include text-display($font-size-lg);
+  color: $color-text-heading;
+}
+
+.text {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+}
+
+.broken {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.brokenItem {
+  align-items: center;
+  border-top: $border-width solid $color-divider;
+  display: flex;
+  gap: $space-3;
+  justify-content: space-between;
+  padding: $space-2 0;
+}
+
+.name {
+  @include text-body;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

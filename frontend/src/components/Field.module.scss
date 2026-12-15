@@ -48,6 +48,35 @@
   }
 }
 
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  min-width: 0;
+}
+
+.label {
+  @include text-label;
+  color: $color-text-muted;
+}
+
+.input {
+  @extend %control;
+
+  &::placeholder {
+    color: $color-text-subtle;
+  }
+
+  &[aria-invalid] {
+    border-color: $color-conflict;
+  }
+}
+
+.error {
+  @include text-body($font-size-sm);
+  color: $color-conflict;
+}
+
 .trigger {
   @extend %control;
   cursor: pointer;

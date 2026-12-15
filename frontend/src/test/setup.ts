@@ -3,6 +3,16 @@ import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { server } from './server'
 
+// Browser features the Radix components need and jsdom doesn't have.
+window.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+Element.prototype.hasPointerCapture ??= () => false
+Element.prototype.releasePointerCapture ??= () => {}
+Element.prototype.scrollIntoView ??= () => {}
+
 // A request no handler answers fails the test: the app must only call the API.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 

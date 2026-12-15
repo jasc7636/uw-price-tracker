@@ -1,6 +1,8 @@
 import { Link, useLocation } from 'wouter'
+import { useAccess } from '../access/AccessProvider'
 import styles from './AppBar.module.scss'
 import { ButtonLink } from './Button'
+import { Select } from './Field'
 import { Icon } from './Icon'
 
 const NAV = [
@@ -14,8 +16,11 @@ const NAV = [
 /** A nav entry is current on its own page and on the pages below it (/uploads/:id). */
 const isCurrent = (location: string, href: string) => location === href || location.startsWith(`${href}/`)
 
-export function AppBar({ alliance = null }: { alliance?: string | null }) {
+/** The app's header. Its links need an alliance, so they show only with one. */
+export function AppBar() {
+  const { alliance, alliances, activeId, activate } = useAccess()
   const [location] = useLocation()
+  const switcher = alliances.length > 1
   return (
     <header className={styles.bar}>
       <div className={styles.inner}>
@@ -23,19 +28,33 @@ export function AppBar({ alliance = null }: { alliance?: string | null }) {
           <Icon name="compass" className={styles.mark} />
           <div>
             <div className={styles.title}>Market Ledger</div>
-            <div className={styles.alliance}>{alliance ? `${alliance} · Uncharted Waters` : 'Uncharted Waters'}</div>
+            <div className={styles.alliance}>{alliance && !switcher ? `${alliance.name} · Uncharted Waters` : 'Uncharted Waters'}</div>
           </div>
         </div>
-        <nav className={styles.nav} aria-label="Main">
-          {NAV.map(({ label, href }) => (
-            <Link key={href} className={styles.link} href={href} aria-current={isCurrent(location, href) ? 'page' : undefined}>
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <ButtonLink href="/uploads" variant="primary" icon="upload" aria-label="Upload screenshots">
-          <span className={styles.uploadLabel}>Upload</span>
-        </ButtonLink>
+        {switcher && (
+          <div className={styles.switcher}>
+            <Select
+              label="Alliance"
+              value={activeId}
+              onChange={(id) => id && activate(id)}
+              options={alliances.map((a) => ({ value: a.allianceId, label: a.invalid ? `${a.name} (link no longer works)` : a.name }))}
+            />
+          </div>
+        )}
+        {alliance && (
+          <>
+            <nav className={styles.nav} aria-label="Main">
+              {NAV.map(({ label, href }) => (
+                <Link key={href} className={styles.link} href={href} aria-current={isCurrent(location, href) ? 'page' : undefined}>
+                  {label}
+                </Link>
+              ))}
+            </nav>
+            <ButtonLink href="/uploads" variant="primary" icon="upload" aria-label="Upload screenshots">
+              <span className={styles.uploadLabel}>Upload</span>
+            </ButtonLink>
+          </>
+        )}
       </div>
     </header>
   )

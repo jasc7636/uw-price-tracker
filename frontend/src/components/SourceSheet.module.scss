@@ -1,10 +1,7 @@
 @use '@/styles' as *;
 
 .scrim {
-  background: $color-scrim;
-  inset: 0;
-  position: fixed;
-  z-index: $z-dialog;
+  @include scrim;
 }
 
 .sheet {
