@@ -31,3 +31,5 @@ export const SORT_OPTIONS: { value: string; label: string; sort: Sort }[] = [
   { value: 'item-asc', label: 'Good A–Z', sort: { key: 'item', dir: 'asc' } },
   { value: 'item-desc', label: 'Good Z–A', sort: { key: 'item', dir: 'desc' } },
 ]
+
+export const sortOption = ({ key, dir }: Sort) => SORT_OPTIONS.find((o) => o.sort.key === key && o.sort.dir === dir)!

@@ -1,0 +1,54 @@
+@use '@/styles' as *;
+
+.note {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+}
+
+.uploads {
+  border-top: $border-width solid $color-divider;
+  list-style: none;
+  margin: $space-3 0;
+  padding: 0;
+}
+
+.upload {
+  border-bottom: $border-width solid $color-divider;
+
+  > section:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: $space-6;
+    padding: $space-2 0 $space-5;
+  }
+}
+
+.toggle {
+  @include button-reset;
+  @include focusable;
+  align-items: center;
+  display: flex;
+  gap: $space-2;
+  justify-content: space-between;
+  min-height: $control-height;
+  padding: $space-2 0;
+  text-align: left;
+  width: 100%;
+
+  > svg {
+    color: $color-accent;
+    flex: none;
+    font-size: $icon-md;
+  }
+}
+
+.reading {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+}
+
+.value {
+  @include text-display($font-size-lg);
+  color: $color-text-heading;
+}

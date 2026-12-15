@@ -1,19 +1,21 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useApi } from '../api/context'
-import type { BBox, Price, ReadingRef } from '../api/types'
-import { formatDateTime, formatFrameTime, formatNumber, formatStock, formatWeight, SCREEN_LABEL } from '../lib/format'
+import type { Price, ReadingRef } from '../api/types'
+import { formatNumber, formatStock, formatWeight } from '../lib/format'
 import { stockWeight } from '../lib/rules'
 import { useAsync } from '../lib/useAsync'
+import { AllReadings } from './AllReadings'
 import { Badge } from './Badge'
 import { Button } from './Button'
 import { Icon } from './Icon'
-import { MediaFrame } from './MediaFrame'
 import { PctMeter } from './PctMeter'
-import { ReadingFacts, type ReadingField } from './ReadingFacts'
+import { ReadingSource, type ReadingAspect } from './ReadingSource'
 import styles from './SourceSheet.module.scss'
 
 type Role = 'price' | 'current stock' | 'max stock'
+const ASPECT: Record<Role, ReadingAspect> = { price: 'price', 'current stock': 'stock', 'max stock': 'stock' }
+
 type Source = { ref: ReadingRef; roles: Role[] }
 
 /** The readings a price points to, one entry per distinct reading. */
@@ -38,106 +40,16 @@ const sentence = (roles: Role[]) => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-const REASON: Record<string, string> = {
-  city_unmatched: 'city not recognised',
-  item_unmatched: 'good not recognised',
-  no_price: 'no price read',
-  implausible: 'implausible values',
-}
-
 function SourceView({ source }: { source: Source }) {
   const api = useApi()
-  const state = useAsync(() => api.getObservation(source.ref.observation_id), [source.ref.observation_id])
+  const { observation_id, reading_id } = source.ref
+  const state = useAsync(() => api.getObservation(observation_id), [api, observation_id])
   if (state.status === 'loading') return <p className={styles.loading}>Loading the upload…</p>
   if (state.status === 'error') return <p className={styles.loading}>This upload could not be loaded.</p>
-  const obs = state.value
-  const reading = obs.readings.find((r) => r.id === source.ref.reading_id)
-  if (!reading || !reading.location || !obs.media_url) return <p className={styles.loading}>The reading is no longer there.</p>
-
-  const frameMs = reading.location.frame_ms ?? null
-  const others = obs.readings
-    .filter((r) => r.id !== reading.id && r.location && (r.location.frame_ms ?? null) === frameMs)
-    .map((r) => r.location!.bbox as BBox)
-  const highlight: ReadingField[] = [
-    ...(source.roles.includes('price') ? (['price', 'price_pct'] as const) : []),
-    ...(source.roles.some((r) => r.includes('stock')) ? (['stock'] as const) : []),
-  ]
-  const label = [
-    source.roles.includes('price') && reading.price_pct?.value != null && `${reading.price_pct.value}% (${formatNumber(reading.price?.value ?? 0)})`,
-    source.roles.some((r) => r.includes('stock')) && `stock ${formatStock(reading.stock?.value)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
-  return (
-    <div className={styles.source}>
-      <div className={styles.fileLine}>
-        <div className={styles.file}>
-          <Icon name={obs.kind === 'video' ? 'film' : 'image'} />
-          <div>
-            <div className={styles.fileName}>{obs.file_name}</div>
-            <div className={styles.fileMeta}>
-              {reading.screen ? SCREEN_LABEL[reading.screen] : 'Added by hand'} · captured {formatDateTime(obs.captured_at)}
-              {frameMs != null && ` · frame at ${formatFrameTime(frameMs)}`}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <MediaFrame
-        src={api.mediaUrl(obs.media_url)}
-        kind={obs.kind}
-        frameMs={frameMs}
-        focus={reading.location.bbox as BBox}
-        others={others}
-        label={label}
-      />
-
-      <div className={styles.status}>
-        {reading.status === 'current' && (
-          <Badge tone="ok" icon="check">
-            Agrees with the price
-          </Badge>
-        )}
-        {reading.status === 'conflict' && (
-          <Badge tone="conflict" icon="alert">
-            Disagrees with the price
-          </Badge>
-        )}
-        {reading.status === 'rejected' && <Badge tone="neutral">Rejected: {REASON[reading.reason ?? ''] ?? 'unknown'}</Badge>}
-        {reading.status === 'expired' && <Badge tone="neutral">From an earlier cycle</Badge>}
-        {reading.edited_by && (
-          <Badge tone="edited" icon="pencil">
-            Corrected by {reading.edited_by}
-          </Badge>
-        )}
-        {reading.partial && (
-          <Badge tone="warning" icon="alert">
-            Card cut off
-          </Badge>
-        )}
-      </div>
-
-      <ReadingFacts reading={reading} highlight={highlight} />
-
-      {reading.warnings.length > 0 && (
-        <ul className={styles.warnings}>
-          {reading.warnings.map((w) => (
-            <li key={w} className={styles.warning}>
-              <Icon name="alert" /> {w}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className={styles.foot}>
-        <span className={styles.hint}>Read wrong? The uploader or an admin can correct it in the upload.</span>
-        <Button variant="secondary" size="sm" iconAfter="arrowRight">
-          Open upload
-        </Button>
-      </div>
-    </div>
-  )
+  const reading = state.value.readings.find((r) => r.id === reading_id)
+  if (!reading) return <p className={styles.loading}>The reading is no longer there.</p>
+  const aspects = [...new Set(source.roles.map((role) => ASPECT[role]))]
+  return <ReadingSource observation={state.value} reading={reading} aspects={aspects} />
 }
 
 export function SourceSheet({ price, onClose }: { price: Price | null; onClose: () => void }) {
@@ -187,8 +99,9 @@ export function SourceSheet({ price, onClose }: { price: Price | null; onClose: 
                       : `${price.readings} readings this cycle, all agreeing.`}
                 </p>
               </header>
-              <div className={styles.body}>
-                {sources.length > 1 ? (
+              {/* A price that changed loads its readings again: whether they agree may have changed too. */}
+              <div key={JSON.stringify(price)} className={styles.body}>
+                {sources.length > 1 || price.conflict ? (
                   <Tabs.Root defaultValue="0">
                     <Tabs.List className={styles.tabs} aria-label="Sources">
                       {sources.map((s, i) => (
@@ -196,12 +109,22 @@ export function SourceSheet({ price, onClose }: { price: Price | null; onClose: 
                           {sentence(s.roles)}
                         </Tabs.Trigger>
                       ))}
+                      {price.conflict && (
+                        <Tabs.Trigger value="all" className={styles.tab}>
+                          All readings ({price.readings})
+                        </Tabs.Trigger>
+                      )}
                     </Tabs.List>
                     {sources.map((s, i) => (
                       <Tabs.Content key={i} value={String(i)} className={styles.tabPanel}>
                         <SourceView source={s} />
                       </Tabs.Content>
                     ))}
+                    {price.conflict && (
+                      <Tabs.Content value="all" className={styles.tabPanel}>
+                        <AllReadings price={price} />
+                      </Tabs.Content>
+                    )}
                   </Tabs.Root>
                 ) : (
                   sources[0] && <SourceView source={sources[0]} />

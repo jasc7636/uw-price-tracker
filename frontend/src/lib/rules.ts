@@ -1,8 +1,13 @@
-import type { Item } from '../api/types'
+import type { City, Item } from '../api/types'
 // The shared game data, bundled at build time (the server reads the same file).
 import rules from '../../../rules/rules.json'
 
 const WEIGHTS = new Map<string, number | null>(rules.items.map((i) => [i.name, i.weight]))
+
+const CITIES = new Set(rules.cities)
+
+export const isCity = (name: string | null): name is City => name != null && CITIES.has(name)
+export const isItem = (name: string | null): name is Item => name != null && WEIGHTS.has(name)
 
 /** Weight of one unit of a good; null while it isn't known. */
 export function unitWeight(item: Item): number | null {

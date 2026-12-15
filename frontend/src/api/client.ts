@@ -1,9 +1,13 @@
-import type { Alliance, Observation, PriceList, Problem } from './types'
+import type { Alliance, City, Item, Observation, ObservationList, PriceList, Problem } from './types'
 
 /** What the pages need from the API (/api/v1). Grows with the pages. */
 export interface Api {
   getAlliance(): Promise<Alliance>
   listPrices(): Promise<PriceList>
+  /** The current prices as a CSV file. */
+  getPricesCsv(): Promise<Blob>
+  /** The newest uploads of this cycle with a reading of the city and one of the good, not necessarily the same one. */
+  listCurrentUploads(city: City, item: Item): Promise<ObservationList>
   getObservation(id: string): Promise<Observation>
   /** The address `<img>` and `<video>` load an observation's `media_url` from. The only place a token is in a URL. */
   mediaUrl(path: string): string
@@ -46,16 +50,20 @@ const BASE = '/api/v1'
  * ApiError; when the server can't be reached, fetch's own error comes through.
  */
 export function createApi(token: string, { onUnauthorized }: { onUnauthorized?: () => void } = {}): Api {
-  async function get<T>(path: string): Promise<T> {
+  async function request(path: string): Promise<Response> {
     const response = await fetch(new URL(`${BASE}${path}`, location.origin), { headers: { Authorization: `Bearer ${token}` } })
     if (response.status === 401) onUnauthorized?.()
     if (!response.ok) throw await errorFrom(response)
-    return (await response.json()) as T
+    return response
   }
+  const get = async <T>(path: string) => (await (await request(path)).json()) as T
 
   return {
     getAlliance: () => get<Alliance>('/alliances'),
     listPrices: () => get<PriceList>('/prices'),
+    getPricesCsv: async () => (await request('/prices?format=csv')).blob(),
+    listCurrentUploads: (city, item) =>
+      get<ObservationList>(`/observations?${new URLSearchParams({ city, item, cycle: 'current', limit: '200' })}`),
     getObservation: (id) => get<Observation>(`/observations/${encodeURIComponent(id)}`),
     mediaUrl: (path) => {
       const url = new URL(path, location.origin)

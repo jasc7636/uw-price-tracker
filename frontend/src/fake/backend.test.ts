@@ -1,7 +1,7 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, Observation, PriceList } from '../api/types'
+import type { Alliance, Observation, ObservationList, PriceList } from '../api/types'
 import { server } from '../test/server'
 import { appUrl } from '../test/url'
 import { createFakeBackend, type FakeBackend } from './backend'
@@ -79,9 +79,35 @@ describe('prices', () => {
     expect(list.prices.filter((p) => p.edited_by === 'uploader')).toHaveLength(1)
   })
 
+  test('were seen when the newest reading that agrees was captured', async () => {
+    const seen = async (item: string) =>
+      ((await (await get(`/prices?city=Boston&item=${item}`)).json()) as PriceList).prices[0]!.captured_at
+    const [first, second] = await Promise.all(
+      [0, 1].map(async (i) => ((await (await get(`/observations/${seededId(i)}`)).json()) as Observation).captured_at),
+    )
+    expect(await seen('Agate')).toBe(second)
+    expect(await seen('Pearls')).toBe(first) // the second one misread it
+  })
+
   test('filter by city and good', async () => {
     const list = (await (await get('/prices?city=Boston&item=Pearls')).json()) as PriceList
     expect(list.prices).toEqual([expect.objectContaining({ city: 'Boston', item: 'Pearls', readings: 2 })])
+  })
+
+  test('come as CSV with format=csv, with the observation IDs of their sources', async () => {
+    const response = await get('/prices?format=csv&city=Boston&item=Pearls')
+    expect(response.headers.get('Content-Type')).toBe('text/csv')
+    expect((await response.text()).split('\n')).toEqual([
+      'city,item,price,price_pct,max_stock,current_stock,captured_at,readings,conflict,edited_by,price_source_observation_id,current_stock_source_observation_id,max_stock_source_observation_id',
+      expect.stringMatching(/^Boston,Pearls,813,108,\d*,\d*,2026-12-01T1[12]:\d\d:\d\dZ,2,true,,01JF0B8R4QK7N2V9W3X5Y6Z7A1,\w*,\w*$/),
+      '',
+    ])
+  })
+
+  test.each(['city=Atlantis', 'item=Moonstone', 'format=xml'])('refuse %s', async (query) => {
+    const response = await get(`/prices?${query}`)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ type: '/problems/bad-request' })
   })
 
   test('are gone after the next reset, and their readings expire', async () => {
@@ -116,6 +142,41 @@ describe('observations', () => {
     const pearls = obs.readings.find((r) => r.item?.value === 'Pearls')
     expect(pearls).toMatchObject({ status: 'conflict', price: expect.objectContaining({ value: 818 }) })
     expect(obs.summary.conflict).toBe(1)
+  })
+
+  const list = async (query = '') => (await (await get(`/observations${query}`)).json()) as ObservationList
+  const ids = (page: ObservationList) => page.observations.map((o) => o.id)
+
+  test('the list has every observation without its readings, newest upload first', async () => {
+    const page = await list()
+    expect(ids(page)).toEqual([5, 4, 3, 2, 1, 0].map(seededId))
+    expect(page.next_cursor ?? null).toBeNull()
+    expect(page.observations[4]).toMatchObject({ file_name: 'Screenshot_20250403-214939.png', summary: { conflict: 1 } })
+    expect(page.observations[4]).not.toHaveProperty('readings')
+  })
+
+  test('the list filters by city and good', async () => {
+    expect(ids(await list('?city=Boston&item=Pearls'))).toEqual([seededId(1), seededId(0)])
+    expect(ids(await list('?city=Edo'))).toEqual([])
+  })
+
+  test('the list filters by cycle', async () => {
+    expect(ids(await list('?cycle=current'))).toHaveLength(6)
+    backend.clock.set('2026-12-01T14:00:00Z')
+    expect(ids(await list('?cycle=current'))).toEqual([])
+    expect(ids(await list('?cycle=all'))).toHaveLength(6)
+  })
+
+  test('the list is paged', async () => {
+    const first = await list('?limit=4')
+    expect(ids(first)).toEqual([5, 4, 3, 2].map(seededId))
+    const second = await list(`?limit=4&cursor=${first.next_cursor}`)
+    expect(ids(second)).toEqual([1, 0].map(seededId))
+    expect(second.next_cursor ?? null).toBeNull()
+  })
+
+  test.each(['city=Atlantis', 'item=Moonstone', 'cycle=last', 'limit=0', 'limit=201', 'cursor=x'])('the list refuses %s', async (query) => {
+    expect((await get(`/observations?${query}`)).status).toBe(400)
   })
 
   test('an unknown observation is a 404', async () => {

@@ -1,0 +1,14 @@
+@use '@/styles' as *;
+
+.download {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-3;
+  justify-content: flex-end;
+}
+
+.error {
+  @include text-body($font-size-xs);
+  color: $color-page-text;
+}

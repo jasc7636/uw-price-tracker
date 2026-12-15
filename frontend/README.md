@@ -5,7 +5,7 @@ Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
 So far it has the access to an alliance (links, stored alliances, the landing
-page) and the prices page. The other pages are placeholders; the tickets in
+page) and the market page. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -32,6 +32,27 @@ There are no accounts: an alliance's link carries its token in the fragment
   `Authorization: Bearer …`. Only the media URLs for `<img>` and `<video>`
   carry it as `?token=`, through `api.mediaUrl()`. Error answers become an
   `ApiError`.
+
+## Market page
+
+- **Filters and sort** live in the query string (`q`, `city`, `item`,
+  `pct=95-105`, `sort=city-asc`), read and written only by
+  `src/lib/marketView.ts`. The address follows a moment after the last change,
+  because Safari limits how often a page may change it. Defaults are left out, and values that mean nothing
+  are ignored.
+- **Fresh data:** `useCycleData()` loads data of the current price cycle, and
+  again when the cycle ends, when an upload of the alliance finished, and when
+  the tab becomes visible with data older than a minute. A reload that fails is
+  tried again every 30 seconds. Use it for every page
+  that shows current prices.
+- **"Upload finished"** is a message on the `uw.uploads` BroadcastChannel
+  (`src/uploads/uploadEvents.ts`). Nothing sends it yet.
+- **The CSV file** is fetched with the bearer header and then saved, so no link
+  holds a token.
+- **The source sheet** follows its price when the prices are reloaded, and
+  closes when the price is gone after a reset.
+- **Local storage:** `uw.welcomeDismissed` is set once the Welcome panel was
+  dismissed.
 
 ## Commands
 
@@ -70,7 +91,9 @@ and commit the result after changing the contract.
   boundary.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
-- `src/lib/`: formatting, sorting and game-rule helpers.
+- `src/lib/`: formatting, sorting and game-rule helpers, the market page's URL
+  state, and hooks for loading data.
+- `src/uploads/`: what the tabs tell each other about uploads.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
@@ -101,8 +124,9 @@ errors, cycles and consensus. A request no handler answers fails the test.
   storage and the requests.
 - For a network failure or a delayed answer, which the state can't express, a
   test puts its own handler in front of `backend.handlers`.
-- It starts with the endpoints the prototype used (alliance, prices, one
-  observation, media). Each new page extends it.
+- It has the endpoints the pages use so far: alliance, prices (also as CSV),
+  the observations list (filters `city`, `item` and `cycle`, and paging), one
+  observation, and media. Each new page extends it.
 - `src/fake/backend.test.ts` checks the fake itself against the contract, over
   `fetch` and XHR only, so that app tests can trust its answers. Extend it
   with each new endpoint.

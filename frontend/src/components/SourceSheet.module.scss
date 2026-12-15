@@ -90,9 +90,8 @@
 .tabs {
   border-bottom: $border-width solid $color-border;
   display: flex;
+  flex-wrap: wrap;
   gap: $space-1;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .tab {
@@ -112,94 +111,6 @@
     border-bottom-color: $color-accent;
     color: $color-accent-text;
   }
-}
-
-.source {
-  display: flex;
-  flex-direction: column;
-  gap: $space-4;
-}
-
-.fileLine {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2 $space-3;
-  justify-content: space-between;
-}
-
-.file {
-  align-items: center;
-  display: flex;
-  gap: $space-2;
-  min-width: 0;
-
-  svg {
-    color: $color-accent;
-    flex: none;
-    font-size: $icon-lg;
-  }
-}
-
-.fileName {
-  @include text-data($font-size-sm);
-  color: $color-text-heading;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fileMeta {
-  @include text-body($font-size-xs);
-  color: $color-text-muted;
-}
-
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2;
-}
-
-.warnings {
-  display: flex;
-  flex-direction: column;
-  gap: $space-2;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.warning {
-  @include text-body($font-size-xs);
-  align-items: start;
-  background: $color-warning-soft;
-  border-left: $border-width-strong solid $color-warning;
-  border-radius: $radius-sm;
-  display: flex;
-  gap: $space-2;
-  padding: $space-2 $space-3;
-
-  svg {
-    color: $color-warning;
-    flex: none;
-    font-size: $icon-sm;
-    margin-top: $space-1;
-  }
-}
-
-.foot {
-  align-items: center;
-  border-top: $border-width solid $color-divider;
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2 $space-4;
-  justify-content: space-between;
-  padding-top: $space-3;
-}
-
-.hint {
-  @include text-body($font-size-xs);
-  color: $color-text-muted;
 }
 
 .loading {

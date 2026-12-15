@@ -1,5 +1,5 @@
 import type { Price } from '../api/types'
-import { formatAgo, formatNumber, formatWeight } from '../lib/format'
+import { formatAgo, formatNumber, formatStock, formatWeight } from '../lib/format'
 import { stockWeight } from '../lib/rules'
 import type { Sort, SortKey } from '../lib/sort'
 import { Badge } from './Badge'
@@ -35,8 +35,8 @@ function Flags({ price }: { price: Price }) {
 
 /** Units in stock and what they weigh together. */
 function Stock({ price, inline }: { price: Price; inline?: boolean }) {
-  if (price.current_stock === 0) return <span className={styles.soldOut}>Sold out</span>
-  if (price.current_stock == null) return <span className={styles.unknown}>stock unknown</span>
+  if (price.current_stock === 0) return <span className={styles.soldOut}>{formatStock(0)}</span>
+  if (price.current_stock == null) return <span className={styles.unknown}>{formatStock(null)}</span>
   const weight = stockWeight(price.item, price.current_stock)
   return (
     <span className={inline ? styles.stockInline : styles.stockStacked}>

@@ -1,7 +1,7 @@
 // The fake backend's in-memory state, and the API views derived from it the
 // way the API contract describes them (consensus, cycles, counts).
 import type { components } from '../api/schema'
-import type { Alliance, City, Editor, Item, Observation, Price, Reading, ReadingStatus, Screen } from '../api/types'
+import type { Alliance, City, Editor, Item, Observation, ObservationSummary, Price, Reading, ReadingStatus, Screen } from '../api/types'
 import { cycleAt } from './clock'
 
 type S = components['schemas']
@@ -49,6 +49,13 @@ export interface State {
   observations: StoredObservation[]
 }
 
+export interface ObservationFilter {
+  city: string | null
+  item: string | null
+  /** Only captured in the current cycle. */
+  currentCycle: boolean
+}
+
 const readingKey = (observationId: string, readingId: string) => `${observationId}/${readingId}`
 
 function inCycle(at: string, now: Date): boolean {
@@ -68,7 +75,7 @@ interface Entry {
   item: Item
   price: number
   pct: number
-  /** Capture time of the reading: the observation's, plus the frame position in a video. */
+  /** Capture time of the observation. */
   time: number
 }
 
@@ -83,7 +90,7 @@ export function consensus(state: State, allianceId: string, now: Date) {
       const price = reading.price?.value
       const pct = reading.price_pct?.value
       if (reading.rejected || city == null || item == null || price == null || pct == null) continue
-      const time = new Date(obs.captured_at).getTime() + (reading.location?.frame_ms ?? 0)
+      const time = new Date(obs.captured_at).getTime()
       const key = `${city}|${item}`
       groups.set(key, [...(groups.get(key) ?? []), { obs, reading, city, item, price, pct, time }])
     }
@@ -91,7 +98,9 @@ export function consensus(state: State, allianceId: string, now: Date) {
 
   const statusOf = new Map<string, ReadingStatus>()
   const prices: Price[] = []
-  for (const entries of groups.values()) {
+  for (const group of groups.values()) {
+    // Newest first, so that the sorts below let the newest win a tie.
+    const entries = group.sort((a, b) => b.time - a.time || b.obs.id.localeCompare(a.obs.id) || b.reading.id.localeCompare(a.reading.id))
     const pair = (e: Entry) => `${e.price}|${e.pct}`
     const newestEdit = (editor: Editor) =>
       entries
@@ -125,7 +134,7 @@ export function consensus(state: State, allianceId: string, now: Date) {
       price_pct: source.pct,
       current_stock: current?.reading.stock?.value ?? null,
       max_stock: max?.reading.stock?.value ?? null,
-      captured_at: new Date(Math.max(...entries.map((e) => e.time))).toISOString(),
+      captured_at: new Date(Math.max(...agreeing.map((e) => e.time))).toISOString(),
       readings: entries.length,
       conflict: entries.some((e) => pair(e) !== winner),
       edited_by: source.reading.edited_by ?? null,
@@ -145,7 +154,7 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
     let status: ReadingStatus
     if (rejected) status = 'rejected'
     else if (!current) status = 'expired'
-    else status = statusOf.get(readingKey(obs.id, reading.id)) ?? 'current'
+    else status = statusOf.get(readingKey(obs.id, reading.id)) ?? 'conflict'
     return { ...structuredClone(reading), status }
   })
   const count = (status: ReadingStatus) => readings.filter((r) => r.status === status).length
@@ -174,6 +183,53 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
     processing_ms: obs.processing_ms,
     readings,
   }
+}
+
+/** The alliance's observations that pass the filter, newest upload first. City and good may be of different readings. */
+export function listObservations(state: State, allianceId: string, filter: ObservationFilter, now: Date): StoredObservation[] {
+  return state.observations
+    .filter(
+      (o) =>
+        o.allianceId === allianceId &&
+        (!filter.city || o.readings.some((r) => r.city?.value === filter.city)) &&
+        (!filter.item || o.readings.some((r) => r.item?.value === filter.item)) &&
+        (!filter.currentCycle || inCycle(o.captured_at, now)),
+    )
+    .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at) || b.id.localeCompare(a.id))
+}
+
+/** An observation as the list shows it: without its readings. */
+export function summaryView(state: State, obs: StoredObservation, now: Date): ObservationSummary {
+  const { readings: _readings, error: _error, processing_ms: _ms, ...summary } = observationView(state, obs, now)
+  return summary
+}
+
+const PRICE_COLUMNS = [
+  'city',
+  'item',
+  'price',
+  'price_pct',
+  'max_stock',
+  'current_stock',
+  'captured_at',
+  'readings',
+  'conflict',
+  'edited_by',
+] as const
+const SOURCE_COLUMNS = ['price_source', 'current_stock_source', 'max_stock_source'] as const
+
+/** Prices as CSV: the Price fields, with each source as the ID of its observation. */
+export function pricesCsv(prices: Price[]): string {
+  const cell = (value: string | number | boolean | null | undefined) => {
+    const text = String(value ?? '')
+    return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+  }
+  const rows = prices.map((p) => [
+    ...PRICE_COLUMNS.map((column) => (column === 'captured_at' ? p.captured_at.replace(/\.\d+Z$/, 'Z') : p[column])),
+    ...SOURCE_COLUMNS.map((column) => p[column]?.observation_id),
+  ])
+  const header = [...PRICE_COLUMNS, ...SOURCE_COLUMNS.map((column) => `${column}_observation_id`)]
+  return [header, ...rows].map((row) => `${row.map(cell).join(',')}\n`).join('')
 }
 
 export function allianceView(state: State, principal: Principal, origin: string, now: Date): Alliance {

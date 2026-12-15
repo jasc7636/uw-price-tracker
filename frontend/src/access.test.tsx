@@ -8,6 +8,7 @@ import { SEED } from './fake/seed'
 import { loadImages } from './test/images'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
+import { storeAlliances } from './test/storedAlliances'
 
 // The page titles are in a <header> too, which Testing Library counts as a banner. The app's comes first.
 const appBar = () => screen.getAllByRole('banner')[0]!
@@ -118,14 +119,8 @@ const southern: StoredAlliance = {
   invalid: false,
 }
 
-/** Puts alliances into local storage, as an earlier visit left them. The first one is active. */
-function store(...alliances: StoredAlliance[]) {
-  localStorage.setItem('uw.alliances', JSON.stringify(alliances))
-  localStorage.setItem('uw.activeAlliance', alliances[0]!.allianceId)
-}
-
 test('a link of a second alliance is added and made active', async () => {
-  store(northern)
+  storeAlliances(northern)
   renderApp(`/#${SEED.secondMemberToken}`)
 
   await pricesPage()
@@ -133,7 +128,7 @@ test('a link of a second alliance is added and made active', async () => {
 })
 
 test('an admin link replaces the stored member link of its alliance', async () => {
-  store(northern)
+  storeAlliances(northern)
   renderApp(`/#${SEED.adminToken}`)
 
   await pricesPage()
@@ -141,7 +136,7 @@ test('an admin link replaces the stored member link of its alliance', async () =
 })
 
 test('a member link replaces a stored admin link only after a confirm', async () => {
-  store(northernAdmin)
+  storeAlliances(northernAdmin)
   const { user } = renderApp(`/#${SEED.memberToken}`)
 
   const dialog = await screen.findByRole('alertdialog', { name: 'Give up admin rights on this device?' })
@@ -155,7 +150,7 @@ test('a member link replaces a stored admin link only after a confirm', async ()
 })
 
 test('declining keeps the admin link, and opens its alliance', async () => {
-  store(southern, northernAdmin)
+  storeAlliances(southern, northernAdmin)
   const { user } = renderApp(`/#${SEED.memberToken}`)
 
   await user.click(await screen.findByRole('button', { name: 'Stay admin' }))
@@ -165,7 +160,7 @@ test('declining keeps the admin link, and opens its alliance', async () => {
 })
 
 test('a link opened in a tab that already shows the app is read too', async () => {
-  store(northern)
+  storeAlliances(northern)
   renderApp('/uploads')
 
   act(() => {
@@ -178,7 +173,7 @@ test('a link opened in a tab that already shows the app is read too', async () =
 })
 
 test("a link that doesn't work says so, and leaves the stored alliances alone", async () => {
-  store(northern)
+  storeAlliances(northern)
   const { user } = renderApp('/#uwm_replacedLongAgo')
 
   expect(await screen.findByRole('alert')).toHaveTextContent("This link doesn't work. Ask your admin for the new link.")
@@ -216,7 +211,7 @@ const answered = (path: string, status: number) =>
 const rotate = (backend: FakeBackend, token: string) => backend.state.tokens.delete(token)
 
 test('a 401 marks the active alliance invalid, and the landing page says what to do', async () => {
-  store(northern)
+  storeAlliances(northern)
   const backend = createFakeBackend()
   rotate(backend, SEED.memberToken)
   renderApp('/prices', { backend })
@@ -230,7 +225,7 @@ test('a 401 marks the active alliance invalid, and the landing page says what to
 })
 
 test('the new link makes an invalid alliance work again', async () => {
-  store({ ...northern, token: 'uwm_replaced', invalid: true })
+  storeAlliances({ ...northern, token: 'uwm_replaced', invalid: true })
   renderApp(`/#${SEED.memberToken}`)
 
   await pricesPage()
@@ -238,7 +233,7 @@ test('the new link makes an invalid alliance work again', async () => {
 })
 
 test('opening a stored link that no longer works marks its alliance invalid', async () => {
-  store(southern, northern)
+  storeAlliances(southern, northern)
   const backend = createFakeBackend()
   rotate(backend, SEED.memberToken)
   renderApp(`/#${SEED.memberToken}`, { backend })
@@ -248,7 +243,7 @@ test('opening a stored link that no longer works marks its alliance invalid', as
 })
 
 test('a 401 for a token that another tab has replaced since leaves the new one alone', async () => {
-  store(northern)
+  storeAlliances(northern)
   const late: Promise<unknown>[] = []
   let answer = () => {}
   const replaced = new Promise<void>((resolve) => {
@@ -276,7 +271,7 @@ test('a 401 for a token that another tab has replaced since leaves the new one a
 })
 
 test('an alliance is forgotten after a confirm', async () => {
-  store({ ...northern, invalid: true })
+  storeAlliances({ ...northern, invalid: true })
   const { user } = renderApp('/')
 
   await user.click(await screen.findByRole('button', { name: 'Forget Northern Traders' }))
@@ -293,7 +288,7 @@ test('an alliance is forgotten after a confirm', async () => {
 })
 
 test('forgetting the active alliance moves on to one whose link works', async () => {
-  store({ ...northern, invalid: true }, southern)
+  storeAlliances({ ...northern, invalid: true }, southern)
   const { user } = renderApp('/')
 
   await user.click(await screen.findByRole('button', { name: 'Forget Northern Traders' }))
@@ -306,7 +301,7 @@ test('forgetting the active alliance moves on to one whose link works', async ()
 
 test('after forgetting, a link that stops working is reported instead of switching to yet another alliance', async () => {
   const eastern: StoredAlliance = { ...southern, allianceId: '01JEZZ0000EASTERN0000000000', name: 'Eastern', token: 'uwm_eastern' }
-  store({ ...eastern, invalid: true }, northern, southern)
+  storeAlliances({ ...eastern, invalid: true }, northern, southern)
   const { user, backend, unmount } = renderApp('/')
   await user.click(await screen.findByRole('button', { name: 'Forget Eastern' }))
   await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Forget' }))
@@ -320,7 +315,7 @@ test('after forgetting, a link that stops working is reported instead of switchi
 })
 
 test('with two alliances stored, the header switches between them', async () => {
-  store(northern, southern)
+  storeAlliances(northern, southern)
   const { user, requests } = renderApp('/prices')
   expect(await screen.findAllByText('Pearls')).not.toHaveLength(0)
 
@@ -335,7 +330,7 @@ test('with two alliances stored, the header switches between them', async () => 
 })
 
 test('with one alliance stored, there is no switcher', async () => {
-  store(northern)
+  storeAlliances(northern)
   renderApp('/uploads')
 
   expect(appBar()).toHaveTextContent('Northern Traders')
@@ -354,7 +349,7 @@ function inAnotherTab(change: () => void) {
 }
 
 test('a switch in another tab is followed', async () => {
-  store(northern, southern)
+  storeAlliances(northern, southern)
   renderApp('/prices')
   expect(await screen.findAllByText('Pearls')).not.toHaveLength(0)
 
@@ -365,7 +360,7 @@ test('a switch in another tab is followed', async () => {
 })
 
 test('a token replaced in another tab is used from then on', async () => {
-  store(northern)
+  storeAlliances(northern)
   const { requests } = renderApp('/prices')
   await screen.findAllByText('Pearls')
   const before = requests.length
@@ -377,7 +372,7 @@ test('a token replaced in another tab is used from then on', async () => {
 })
 
 test('an alliance forgotten in another tab is gone here too', async () => {
-  store(northern)
+  storeAlliances(northern)
   renderApp('/uploads')
 
   inAnotherTab(() => localStorage.clear())
@@ -390,7 +385,7 @@ test('an alliance forgotten in another tab is gone here too', async () => {
 
 test('a source loads its screenshot with ?token=, and everything else with a bearer header', async () => {
   loadImages()
-  store(northern)
+  storeAlliances(northern)
   const { user, requests } = renderApp('/prices')
 
   await user.click((await screen.findAllByRole('button', { name: /reading/ }))[0]!)

@@ -1,11 +1,7 @@
 import * as Slider from '@radix-ui/react-slider'
 import { useEffect, useState } from 'react'
-import { PCT_CEIL, PCT_FLOOR } from '../lib/format'
+import { PCT_CEIL, PCT_FLOOR, type PctRangeValue } from '../lib/format'
 import styles from './PctRange.module.scss'
-
-export type PctRangeValue = [number, number]
-
-export const FULL_RANGE: PctRangeValue = [PCT_FLOOR, PCT_CEIL]
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 

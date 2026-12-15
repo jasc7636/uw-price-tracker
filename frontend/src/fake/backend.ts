@@ -3,10 +3,22 @@
 // and roles, problem+json errors, cycles and consensus. It starts with the
 // endpoints the pages use so far; later work extends it.
 import { http, HttpResponse, type HttpHandler } from 'msw'
-import type { PriceList, Problem } from '../api/types'
+import rules from '../../../rules/rules.json'
+import type { ObservationList, PriceList, Problem } from '../api/types'
 import { createClock, cycleAt, type Clock } from './clock'
 import { seed } from './seed'
-import { API, allianceView, consensus, observationView, type Principal, type Role, type State } from './state'
+import {
+  API,
+  allianceView,
+  consensus,
+  listObservations,
+  observationView,
+  pricesCsv,
+  summaryView,
+  type Principal,
+  type Role,
+  type State,
+} from './state'
 
 export interface FakeBackendOptions {
   /** The backend's time. Defaults to the system time. */
@@ -21,7 +33,6 @@ export interface FakeBackend {
   state: State
   handlers: HttpHandler[]
 }
-
 
 function problem(status: number, type: string, detail?: string, init?: { headers?: Record<string, string> }) {
   const body: Problem = { type: `/problems/${type}`, title: STATUS_TEXT[status] ?? 'Error', status }
@@ -56,6 +67,23 @@ function mediaResponse(file: ArrayBuffer, contentType: string, range: string | n
     status: 206,
     headers: { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${size}` },
   })
+}
+
+/** The values a query parameter may have, where they are limited. */
+const QUERY_VALUES: Record<string, string[]> = {
+  city: rules.cities,
+  item: rules.items.map((i) => i.name),
+  format: ['json', 'csv'],
+  cycle: ['current', 'all'],
+}
+
+/** A 400 when a query parameter has a value the contract doesn't know. */
+function badQuery(params: URLSearchParams): Response | null {
+  for (const [name, values] of Object.entries(QUERY_VALUES)) {
+    const value = params.get(name)
+    if (value != null && !values.includes(value)) return problem(400, 'bad-request', `Unknown ${name} "${value}".`)
+  }
+  return null
 }
 
 const unauthorized = () =>
@@ -108,12 +136,39 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
       allow(readers, ({ request, principal }) => {
         const now = clock.now()
         const params = new URL(request.url).searchParams
+        const refused = badQuery(params)
+        if (refused) return refused
         const city = params.get('city')
         const item = params.get('item')
         const prices = consensus(state, principal.allianceId, now).prices.filter(
           (p) => (!city || p.city === city) && (!item || p.item === item),
         )
+        if (params.get('format') === 'csv') return new HttpResponse(pricesCsv(prices), { headers: { 'Content-Type': 'text/csv' } })
         const body: PriceList = { valid_until: cycleAt(now).end.toISOString(), prices }
+        return HttpResponse.json(body)
+      }),
+    ),
+
+    http.get(
+      `${API}/observations`,
+      allow(readers, ({ request, principal }) => {
+        const now = clock.now()
+        const params = new URL(request.url).searchParams
+        const refused = badQuery(params)
+        if (refused) return refused
+        const limit = Number(params.get('limit') ?? 50)
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200) return problem(400, 'bad-request', 'limit must be between 1 and 200.')
+        const filter = { city: params.get('city'), item: params.get('item'), currentCycle: params.get('cycle') === 'current' }
+        const all = listObservations(state, principal.allianceId, filter, now)
+        // The cursor is the ID of the last observation of the page before.
+        const cursor = params.get('cursor')
+        const start = cursor == null ? 0 : all.findIndex((o) => o.id === cursor) + 1
+        if (cursor != null && start === 0) return problem(400, 'bad-request', 'The cursor is invalid; use a next_cursor from an earlier page.')
+        const page = all.slice(start, start + limit)
+        const body: ObservationList = {
+          observations: page.map((o) => summaryView(state, o, now)),
+          next_cursor: start + limit < all.length ? page.at(-1)!.id : null,
+        }
         return HttpResponse.json(body)
       }),
     ),

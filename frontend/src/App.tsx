@@ -32,7 +32,7 @@ function PageOutlet() {
   const { alliance, link } = useAccess()
   if (link.step === 'checking') return <Page title="Opening your alliance…" />
   return (
-    // A page's filters and open dialogs belong to one alliance: another one starts it afresh.
+    // A page's data and open dialogs belong to one alliance: another one starts it afresh. Filters in the URL stay.
     <ErrorBoundary key={alliance?.allianceId} resetKey={location}>
       <Switch>
         <Route path="/">{alliance ? <Redirect to="/prices" replace /> : <LandingPage />}</Route>

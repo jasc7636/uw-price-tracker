@@ -1,0 +1,62 @@
+@use '@/styles' as *;
+
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.warnings {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.warning {
+  @include text-body($font-size-xs);
+  align-items: start;
+  background: $color-warning-soft;
+  border-left: $border-width-strong solid $color-warning;
+  border-radius: $radius-sm;
+  display: flex;
+  gap: $space-2;
+  padding: $space-2 $space-3;
+
+  svg {
+    color: $color-warning;
+    flex: none;
+    font-size: $icon-sm;
+    margin-top: $space-1;
+  }
+}
+
+.foot {
+  align-items: center;
+  border-top: $border-width solid $color-divider;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-4;
+  justify-content: space-between;
+  padding-top: $space-3;
+}
+
+.hint {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+}
+
+.noFrame {
+  @include surface(sunken);
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+  padding: $space-4;
+}

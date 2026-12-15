@@ -2,8 +2,9 @@ const integer = new Intl.NumberFormat('en-US')
 
 export const formatNumber = (n: number) => integer.format(n)
 
+/** A stock in words. Unknown is not the same as none: the good may not be sold in the city. */
 export function formatStock(n: number | null | undefined): string {
-  if (n == null) return '—'
+  if (n == null) return 'stock unknown'
   if (n === 0) return 'Sold out'
   return integer.format(n)
 }
@@ -14,6 +15,12 @@ export function formatClock(iso: string): string {
 
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+/** A local date and time for file names: 2026-12-01-1405. */
+export function formatFileTime(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`
 }
 
 export function formatAgo(iso: string, now = Date.now()): string {
@@ -42,6 +49,10 @@ export type PriceLevel = 'buy' | 'neutral' | 'sell'
 /** The game keeps prices between 85 % and 110 % of the base price. */
 export const PCT_FLOOR = 85
 export const PCT_CEIL = 110
+
+export type PctRangeValue = [number, number]
+export const FULL_RANGE: PctRangeValue = [PCT_FLOOR, PCT_CEIL]
+
 export const CHEAP_MAX_PCT = 95
 export const DEAR_MIN_PCT = 105
 

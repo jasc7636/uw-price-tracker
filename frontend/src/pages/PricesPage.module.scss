@@ -25,14 +25,15 @@
 .listHead {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: $space-3;
   justify-content: space-between;
 }
 
-// Narrow screens show cards instead of a table, so sorting needs its own control.
+// Narrow screens show cards instead of a table, so sorting needs its own control, on a row of its own.
 .sortMenu {
-  flex: 1;
-  max-width: $popover-min-width * 1.4;
+  flex: 1 0 100%;
+  order: 1;
 
   @include bp-up('md') {
     display: none;
@@ -49,4 +50,8 @@
   color: $color-page-text-muted;
   padding: $space-12 0;
   text-align: center;
+
+  button {
+    margin-top: $space-4;
+  }
 }

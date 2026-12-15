@@ -1,0 +1,33 @@
+@use '@/styles' as *;
+
+.file {
+  align-items: center;
+  display: flex;
+  gap: $space-2;
+  min-width: 0;
+
+  svg {
+    color: $color-accent;
+    flex: none;
+    font-size: $icon-lg;
+  }
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  @include text-data($font-size-sm);
+  color: $color-text-heading;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+}

@@ -1,9 +1,19 @@
+import { useState } from 'react'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import { Steps } from './Steps'
 import styles from './Welcome.module.scss'
 
-export function Welcome({ onDismiss }: { onDismiss: () => void }) {
+const DISMISSED_KEY = 'uw.welcomeDismissed'
+
+/** Explains to a new member where the prices come from. Once dismissed, it never shows again on this device. */
+export function Welcome() {
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISSED_KEY) !== null)
+  if (dismissed) return null
+  const dismiss = () => {
+    localStorage.setItem(DISMISSED_KEY, 'true')
+    setDismissed(true)
+  }
   return (
     <aside className={styles.welcome} aria-label="How this works">
       <Icon name="info" className={styles.icon} />
@@ -14,7 +24,7 @@ export function Welcome({ onDismiss }: { onDismiss: () => void }) {
           it came from.
         </p>
       </div>
-      <Button variant="ghost" size="sm" icon="close" aria-label="Dismiss" onClick={onDismiss} onPage />
+      <Button variant="ghost" size="sm" icon="close" aria-label="Dismiss" onClick={dismiss} onPage />
       <Steps className={styles.steps} />
     </aside>
   )

@@ -1,31 +1,42 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApi } from '../api/context'
-import type { Price } from '../api/types'
+import type { City, Item, Price } from '../api/types'
+import { Button } from '../components/Button'
+import { CsvDownload } from '../components/CsvDownload'
 import { CycleBar } from '../components/CycleBar'
 import { SearchField, Select } from '../components/Field'
 import { Page } from '../components/Page'
-import { PctRange, FULL_RANGE, type PctRangeValue } from '../components/PctRange'
+import { PctRange } from '../components/PctRange'
 import { PriceTable } from '../components/PriceTable'
 import { SourceSheet } from '../components/SourceSheet'
 import { Welcome } from '../components/Welcome'
-import { nextSort, SORT_OPTIONS, sortPrices, type Sort } from '../lib/sort'
-import { useAsync } from '../lib/useAsync'
+import { useMarketView } from '../lib/marketView'
+import { nextSort, SORT_OPTIONS, sortOption, sortPrices } from '../lib/sort'
+import { useCycleData } from '../lib/useCycleData'
 import styles from './PricesPage.module.scss'
+
+/** The names a filter offers: those with a price, and the chosen one, which a link may bring without any. */
+const choices = (names: string[], chosen: string | null) => [...new Set(chosen ? [...names, chosen] : names)].sort()
 
 export function PricesPage() {
   const api = useApi()
-  const data = useAsync(() => Promise.all([api.getAlliance(), api.listPrices()]), [api])
-  const [welcome, setWelcome] = useState(true)
-  const [query, setQuery] = useState('')
-  const [city, setCity] = useState<string | null>(null)
-  const [item, setItem] = useState<string | null>(null)
-  const [range, setRange] = useState<PctRangeValue>(FULL_RANGE)
-  const [openPrice, setOpenPrice] = useState<Price | null>(null)
-  const [sort, setSort] = useState<Sort>({ key: 'pct', dir: 'desc' })
+  const load = useCallback(async () => {
+    const [alliance, list] = await Promise.all([api.getAlliance(), api.listPrices()])
+    return { stats: alliance.stats, ...list }
+  }, [api])
+  const { data, tryAgain } = useCycleData(load, (market) => market.valid_until)
+  const [{ query, city, item, range, sort }, changeView] = useMarketView()
+  const [opened, setOpened] = useState<Price | null>(null)
 
-  const prices = data.status === 'done' ? data.value[1].prices : []
-  const cities = useMemo(() => [...new Set(prices.map((p) => p.city))].sort(), [prices])
-  const items = useMemo(() => [...new Set(prices.map((p) => p.item))].sort(), [prices])
+  const prices = data.status === 'done' ? data.value.prices : []
+  // The open source follows its price, and closes when the price is gone, so that a later one doesn't open it again.
+  const openPrice = prices.find((p) => p.city === opened?.city && p.item === opened.item) ?? null
+  useEffect(() => {
+    if (!openPrice) setOpened(null)
+  }, [openPrice])
+
+  const cities = useMemo(() => choices(prices.map((p) => p.city), city), [prices, city])
+  const items = useMemo(() => choices(prices.map((p) => p.item), item), [prices, item])
   const filtered = prices.filter((p) => {
     const q = query.trim().toLowerCase()
     return (
@@ -37,25 +48,31 @@ export function PricesPage() {
     )
   })
   const shown = sortPrices(filtered, sort)
-  const sortValue = SORT_OPTIONS.find((o) => o.sort.key === sort.key && o.sort.dir === sort.dir)?.value ?? null
 
   return (
     <>
       <Page
         title="Market prices"
         subtitle="This cycle's prices from your alliance's uploads."
-        before={welcome && <Welcome onDismiss={() => setWelcome(false)} />}
+        before={<Welcome />}
       >
         {data.status === 'loading' && <p className={styles.state}>Loading prices…</p>}
-        {data.status === 'error' && <p className={styles.state}>Prices could not be loaded.</p>}
+        {data.status === 'error' && (
+          <div className={styles.state}>
+            <p>Prices could not be loaded.</p>
+            <Button onClick={tryAgain} onPage>
+              Try again
+            </Button>
+          </div>
+        )}
         {data.status === 'done' && (
           <>
-            <CycleBar validUntil={data.value[1].valid_until} stats={data.value[0].stats} />
+            <CycleBar validUntil={data.value.valid_until} stats={data.value.stats} />
             <div className={styles.filters}>
-              <SearchField value={query} onChange={setQuery} placeholder="Search a city or good" />
-              <Select label="City" value={city} onChange={setCity} options={cities} allLabel="All cities" />
-              <Select label="Good" value={item} onChange={setItem} options={items} allLabel="All goods" />
-              <PctRange value={range} onChange={setRange} />
+              <SearchField value={query} onChange={(query) => changeView({ query })} placeholder="Search a city or good" />
+              <Select label="City" value={city} onChange={(city) => changeView({ city: city as City | null })} options={cities} allLabel="All cities" />
+              <Select label="Good" value={item} onChange={(item) => changeView({ item: item as Item | null })} options={items} allLabel="All goods" />
+              <PctRange value={range} onChange={(range) => changeView({ range })} />
             </div>
             <div className={styles.listHead}>
               <p className={styles.count}>
@@ -64,20 +81,21 @@ export function PricesPage() {
               <div className={styles.sortMenu}>
                 <Select
                   label="Sort by"
-                  value={sortValue}
+                  value={sortOption(sort).value}
                   onChange={(v) => {
                     const option = SORT_OPTIONS.find((o) => o.value === v)
-                    if (option) setSort(option.sort)
+                    if (option) changeView({ sort: option.sort })
                   }}
                   options={SORT_OPTIONS}
                 />
               </div>
+              <CsvDownload />
             </div>
-            <PriceTable prices={shown} sort={sort} onSort={(key) => setSort(nextSort(sort, key))} onOpen={setOpenPrice} />
+            <PriceTable prices={shown} sort={sort} onSort={(key) => changeView({ sort: nextSort(sort, key) })} onOpen={setOpened} />
           </>
         )}
       </Page>
-      <SourceSheet price={openPrice} onClose={() => setOpenPrice(null)} />
+      <SourceSheet price={openPrice} onClose={() => setOpened(null)} />
     </>
   )
 }
