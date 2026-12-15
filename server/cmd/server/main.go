@@ -5,6 +5,10 @@
 // and exits; it needs just DATABASE_URL (or the libpq variables) and
 // WORKER_DB_PASSWORD.
 //
+// `server new-admin-link <alliance-id>` gives the alliance a new admin link,
+// prints it and exits; the old admin link stops working. It reads the
+// server's configuration and needs the database, not a running server.
+//
 // Configuration comes from environment variables; see .env.example in the
 // repository root.
 package main
@@ -12,10 +16,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,8 +40,11 @@ func main() {
 		logger.Info("database migrated")
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "new-admin-link" {
+		os.Exit(newAdminLink(os.Args[2:]))
+	}
 	if len(os.Args) > 1 {
-		logger.Error("usage: server [migrate]")
+		logger.Error("usage: server [migrate | new-admin-link <alliance-id>]")
 		os.Exit(2)
 	}
 	if err := run(logger); err != nil {
@@ -103,4 +112,33 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// newAdminLink runs `server new-admin-link <alliance-id>`: it prints the new
+// admin link on stdout, problems on stderr, and returns the exit code.
+func newAdminLink(args []string) int {
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
+		fmt.Fprintln(os.Stderr, "usage: server new-admin-link <alliance-id>")
+		return 2
+	}
+	cfg, err := app.LoadConfig(os.Getenv)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "new-admin-link: configuration: %v\n", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	id := strings.TrimSpace(args[0])
+	link, err := app.NewAdminLink(ctx, cfg, id)
+	if errors.Is(err, app.ErrUnknownAlliance) {
+		fmt.Fprintf(os.Stderr, "new-admin-link: no alliance has the ID %q\n", id)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "new-admin-link: %v\n", err)
+		return 1
+	}
+	fmt.Println(link)
+	fmt.Fprintln(os.Stderr, "The alliance's old admin link no longer works. Its member link and edit tokens are unchanged.")
+	return 0
 }

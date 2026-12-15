@@ -39,6 +39,8 @@ type harness struct {
 	mediaDir string
 	clock    *testClock
 	app      *app.App
+	// cfg is the server's configuration, for the operator commands.
+	cfg app.Config
 	// alliances counts the alliances createAlliance made.
 	alliances int
 }
@@ -63,7 +65,7 @@ func startServer(t *testing.T, dbURL string, env ...string) *harness {
 		t.Fatalf("starting the server: %v", err)
 	}
 	t.Cleanup(a.Close)
-	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a}
+	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a, cfg: cfg}
 }
 
 // testConfig is a test server's configuration, on the database at dbURL.

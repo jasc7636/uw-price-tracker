@@ -165,6 +165,23 @@ func (s *Store) RotateLinks(ctx context.Context, allianceID string) (Links, erro
 	return l, nil
 }
 
+// ReplaceAdminToken replaces the admin token of the alliance with a fresh
+// one and returns it; the old one is unknown from then on. The member token
+// and edit tokens stay. It is the operator's way to recover a lost admin
+// link.
+func (s *Store) ReplaceAdminToken(ctx context.Context, allianceID string) (string, error) {
+	token := newToken(adminPrefix)
+	h := hash(token)
+	tag, err := s.pool.Exec(ctx, "UPDATE alliances SET admin_token_hash = $2 WHERE id = $1", allianceID, h[:])
+	if err != nil {
+		return "", fmt.Errorf("replacing the admin token of alliance %s: %w", allianceID, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return "", fmt.Errorf("replacing the admin token of alliance %s: %w", allianceID, ErrUnknownAlliance)
+	}
+	return token, nil
+}
+
 // DeleteAlliance deletes the alliance with everything stored about it: its
 // observations with their readings and jobs, its edit tokens and its turn in
 // the queue. Its media files are the caller's to remove, after this returns.

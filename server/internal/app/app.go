@@ -164,6 +164,32 @@ func Migrate(ctx context.Context, databaseURL, workerPassword string) error {
 	return db.Migrate(ctx, pool, workerPassword)
 }
 
+// ErrUnknownAlliance means no alliance has the given ID; NewAdminLink's
+// error wraps it.
+var ErrUnknownAlliance = access.ErrUnknownAlliance
+
+// NewAdminLink replaces the admin token of the alliance with a fresh one,
+// storing only its hash, and returns the new admin link for cfg.Domain. The
+// old admin link stops working; the member link and edit tokens stay. It
+// needs the database, but no running server and no migrations: it is how
+// the operator recovers an alliance whose admin link was lost.
+func NewAdminLink(ctx context.Context, cfg Config, allianceID string) (string, error) {
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return "", fmt.Errorf("database: %w", err)
+	}
+	defer pool.Close()
+	store, err := access.NewStore(pool, cfg.MemberTokenKey, time.Now)
+	if err != nil {
+		return "", err
+	}
+	token, err := store.ReplaceAdminToken(ctx, allianceID)
+	if err != nil {
+		return "", err
+	}
+	return httpapi.Link(cfg.Domain, token), nil
+}
+
 // Handler serves the whole site.
 func (a *App) Handler() http.Handler { return a.handler }
 

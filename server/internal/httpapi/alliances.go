@@ -174,6 +174,9 @@ func (s *Server) allianceStats(ctx context.Context, allianceID string) (api.Alli
 }
 
 // link is the web app URL that carries token in its fragment.
-func (s *Server) link(token string) string {
-	return "https://" + s.domain + "/#" + token
+func (s *Server) link(token string) string { return Link(s.domain, token) }
+
+// Link is the web app URL on domain that carries token in its fragment.
+func Link(domain, token string) string {
+	return "https://" + domain + "/#" + token
 }

@@ -16,7 +16,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 
 | Package             | What it does |
 | ------------------- | ------------ |
-| `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. |
+| `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. Also the subcommands `migrate` and `new-admin-link`. |
 | `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
@@ -161,6 +161,29 @@ The jobs table and the functions the workers call are created by the migrations 
 ## Rules file
 
 The game data comes from the shared rules file [`../rules/rules.json`](../rules/rules.json). The server builds in a copy of it and of its schema (`internal/rules/`; a test fails while the copies differ, and the image copies the shared files over them). `RULES_FILE` names another rules file. At startup the file is checked against the built-in schema, and for what the schema can't express (each good listed once, ranges in order); a file that fails stops the server with the problems.
+
+## Operator commands
+
+### New admin link
+
+When an alliance's admin link is lost, for example because the answer to `POST /alliances/links:rotate` never arrived, the operator gives the alliance a new one:
+
+```sh
+server new-admin-link <alliance-id>
+```
+
+It replaces the alliance's admin token with a new one, stores only its hash, and prints the new admin link `https://<DOMAIN>/#uwa_…` on stdout. The old admin link gets `401` from then on. The member link, edit tokens, observations and prices stay. Hand the link to the alliance's admin over a private channel: it is shown only this once.
+
+- It reads the same configuration as the server (the variables in "Configuration", including `DATABASE_URL` or the libpq variables and `DOMAIN`). It connects to the database directly, so it doesn't need a running server, and it doesn't run the migrations.
+- An unknown alliance ID prints `no alliance has the ID "…"` on stderr and exits with `1`; missing configuration or an unreachable database also exit with `1`, a missing argument with `2`.
+- The alliance ID is the `id` that `GET /alliances` answers with the member link, or can be looked up by name in the database: `docker compose exec postgres psql -U uw -d uw -c 'SELECT id, name, created_at FROM alliances'`.
+
+In the Compose stack, from the repository root:
+
+```sh
+docker compose exec server /server new-admin-link <alliance-id>   # while the server runs
+docker compose run --rm server new-admin-link <alliance-id>       # while it is stopped; starts Postgres if needed
+```
 
 ## Configuration
 
