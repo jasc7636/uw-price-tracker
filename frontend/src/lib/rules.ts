@@ -4,9 +4,10 @@ import rules from '../../../rules/rules.json'
 
 const WEIGHTS = new Map<string, number | null>(rules.items.map((i) => [i.name, i.weight]))
 
-const CITIES = new Set(rules.cities)
+/** Every city, A–Z. */
+export const CITIES = [...rules.cities].sort() as City[]
 
-export const isCity = (name: string | null): name is City => name != null && CITIES.has(name)
+export const isCity = (name: string | null): name is City => name != null && (CITIES as string[]).includes(name)
 export const isItem = (name: string | null): name is Item => name != null && WEIGHTS.has(name)
 
 /** Weight of one unit of a good; null while it isn't known. */

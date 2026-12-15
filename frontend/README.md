@@ -5,7 +5,7 @@ Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
 So far it has the access to an alliance (links, stored alliances, the landing
-page), the market page, and uploading with the list of one's own uploads. The other pages are placeholders; the tickets in
+page), the market page, and uploading with the lists of uploads. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -79,10 +79,24 @@ the user navigates. Pages use it through `useUploads()`.
   the browser gives the lock to another. A tab that becomes visible takes the
   lock, because phones suspend tabs in the background. Web Locks exist only on
   https and localhost; elsewhere every tab asks for itself.
-- **Cancel** deletes the upload, with the edit token that covers it or else the
-  admin token.
+- **Deleting** an upload, also to cancel it, is done with the edit token that
+  covers it, or else the admin token.
 - **Why an upload failed** isn't in the list's answer, so a failed row loads its
   upload.
+- **The lists** are tabs: `?tab=all` and, for admins, `?tab=review`; without
+  `tab` it is "My uploads". `src/lib/uploadsView.ts` reads and writes the query
+  string, with the filters of "All uploads" (`city`, `status`,
+  `cycle=current`). Changing the tab adds a history entry, changing a filter
+  doesn't.
+- **"All uploads" and "Needs review"** (`AllianceUploads`) load a page of 50 at
+  a time. Only this device's uploads are followed in them. They are loaded again,
+  with as many rows as before (at most 200), when files were uploaded here or an
+  upload of this device finished. What other members do shows when a list is
+  opened again.
+- **Cancel** asks for the upload's status first: a list may be out of date, and
+  deleting a finished upload would delete its readings.
+- **`mayEditAs(id)`** tells whether this device may change an upload: as its
+  uploader ("Yours"), or else as an admin ("Editable").
 
 ## Commands
 
@@ -121,10 +135,10 @@ and commit the result after changing the contract.
   boundary.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
-- `src/lib/`: formatting, sorting and game-rule helpers, the market page's URL
-  state, and hooks for loading data.
-- `src/uploads/`: sending files, following this device's uploads, and what the
-  tabs tell each other about them.
+- `src/lib/`: formatting, sorting and game-rule helpers, the URL state of
+  the market and uploads pages, and hooks for loading data.
+- `src/uploads/`: sending files, following this device's uploads, what the
+  tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
@@ -156,8 +170,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
 - For a network failure or a delayed answer, which the state can't express, a
   test puts its own handler in front of `backend.handlers`.
 - It has the endpoints the pages use so far: alliance, prices (also as CSV),
-  uploads, the observations list (filters `id`, `city`, `item` and `cycle`, and
-  paging), one observation, deleting one, and media. Each new page extends it.
+  uploads, the observations list (filters `id`, `city`, `item`, `status`,
+  `cycle` and `needs_review`, and paging), one observation, deleting one, and media. Each new page extends it.
 - Uploaded files are checked by their bytes, as on the server, and read one
   after another as the clock moves on. A file with "fail" in its name fails.
   `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`

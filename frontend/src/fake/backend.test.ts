@@ -176,7 +176,33 @@ describe('observations', () => {
     expect(second.next_cursor ?? null).toBeNull()
   })
 
-  test.each(['city=Atlantis', 'item=Moonstone', 'cycle=last', 'limit=0', 'limit=201', 'cursor=x'])('the list refuses %s', async (query) => {
+  test('a cursor still leads to the next page when the upload it came from is gone', async () => {
+    const { next_cursor } = await list('?limit=4')
+    await get(`/observations/${seededId(2)}`, SEED.adminToken, { method: 'DELETE' })
+    expect(ids(await list(`?limit=4&cursor=${next_cursor}`))).toEqual([1, 0].map(seededId))
+  })
+
+  test('the list filters by status', async () => {
+    backend.state.observations[2]!.status = 'failed'
+    expect(ids(await list('?status=failed'))).toEqual([seededId(2)])
+    expect(ids(await list('?status=done'))).toEqual([5, 4, 3, 1, 0].map(seededId))
+    expect(ids(await list('?status=queued'))).toEqual([])
+  })
+
+  test('the list filters by what needs review: a rejected, disputed, or unedited and warned reading', async () => {
+    const observations = backend.state.observations
+    for (const o of observations) o.readings = o.readings.filter((r) => !r.rejected).map((r) => ({ ...r, warnings: [] }))
+    observations[0]!.readings[0]!.warnings = ['low confidence']
+    Object.assign(observations[2]!.readings[0]!, { warnings: ['low confidence'], edited_by: 'admin' })
+    observations[4]!.readings[0]!.rejected = true
+
+    // The second one has the disputed price of Pearls.
+    expect(ids(await list('?needs_review=true'))).toEqual([4, 1, 0].map(seededId))
+    expect(ids(await list('?needs_review=false'))).toEqual([5, 3, 2].map(seededId))
+  })
+
+  const REFUSED = ['city=Atlantis', 'item=Moonstone', 'cycle=last', 'status=lost', 'needs_review=maybe', 'limit=0', 'limit=201', 'cursor=x']
+  test.each(REFUSED)('the list refuses %s', async (query) => {
     expect((await get(`/observations?${query}`)).status).toBe(400)
   })
 

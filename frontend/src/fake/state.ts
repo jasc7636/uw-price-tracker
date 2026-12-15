@@ -69,9 +69,15 @@ export interface ObservationFilter {
   ids: string[]
   city: string | null
   item: string | null
+  status: string | null
   /** Only captured in the current cycle. */
   currentCycle: boolean
+  /** Only those with (true) or without (false) a reading that is rejected, disputed, or unedited with warnings. */
+  needsReview: boolean | null
 }
+
+/** A place in the list: after the upload with this time and ID, whether or not it still exists. */
+export type Cursor = Pick<StoredObservation, 'uploaded_at' | 'id'>
 
 const readingKey = (observationId: string, readingId: string) => `${observationId}/${readingId}`
 
@@ -202,6 +208,29 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
   }
 }
 
+export const writeCursor = ({ uploaded_at, id }: Cursor) => btoa(`${uploaded_at}|${id}`)
+
+/** The place a cursor stands for; null when writeCursor() didn't make it. */
+export function readCursor(text: string): Cursor | null {
+  try {
+    const [uploaded_at, id] = atob(text).split('|')
+    return uploaded_at && id ? { uploaded_at, id } : null
+  } catch {
+    return null
+  }
+}
+
+const newestFirst = (a: Cursor, b: Cursor) => b.uploaded_at.localeCompare(a.uploaded_at) || b.id.localeCompare(a.id)
+
+/** The part of a list, newest first, that comes after the cursor; all of it without one. */
+export const listAfter = (list: StoredObservation[], cursor: Cursor | null) =>
+  cursor ? list.filter((o) => newestFirst(o, cursor) > 0) : list
+
+const needsReview = (state: State, obs: StoredObservation, now: Date) =>
+  observationView(state, obs, now).readings.some(
+    (r) => r.status === 'rejected' || r.status === 'conflict' || (r.warnings.length > 0 && !r.edited_by),
+  )
+
 /** The alliance's observations that pass the filter, newest upload first. City and good may be of different readings. */
 export function listObservations(state: State, allianceId: string, filter: ObservationFilter, now: Date): StoredObservation[] {
   return state.observations
@@ -211,9 +240,11 @@ export function listObservations(state: State, allianceId: string, filter: Obser
         (filter.ids.length === 0 || filter.ids.includes(o.id)) &&
         (!filter.city || o.readings.some((r) => r.city?.value === filter.city)) &&
         (!filter.item || o.readings.some((r) => r.item?.value === filter.item)) &&
-        (!filter.currentCycle || inCycle(o.captured_at, now)),
+        (!filter.status || o.status === filter.status) &&
+        (!filter.currentCycle || inCycle(o.captured_at, now)) &&
+        (filter.needsReview == null || needsReview(state, o, now) === filter.needsReview),
     )
-    .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at) || b.id.localeCompare(a.id))
+    .sort(newestFirst)
 }
 
 /** An observation as the list shows it: without its readings. */

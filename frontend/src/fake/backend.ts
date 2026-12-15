@@ -11,10 +11,13 @@ import {
   API,
   allianceView,
   consensus,
+  listAfter,
   listObservations,
   observationView,
   pricesCsv,
+  readCursor,
   summaryView,
+  writeCursor,
   type Principal,
   type Role,
   type State,
@@ -80,6 +83,8 @@ const QUERY_VALUES: Record<string, string[]> = {
   item: rules.items.map((i) => i.name),
   format: ['json', 'csv'],
   cycle: ['current', 'all'],
+  status: ['queued', 'processing', 'done', 'failed'],
+  needs_review: ['true', 'false'],
 }
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/
@@ -168,16 +173,23 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) return problem(400, 'bad-request', 'limit must be between 1 and 200.')
         const ids = params.getAll('id')
         if (ids.length > 200 || ids.some((id) => !ULID.test(id))) return problem(400, 'bad-request', 'id must be up to 200 observation IDs.')
-        const filter = { ids, city: params.get('city'), item: params.get('item'), currentCycle: params.get('cycle') === 'current' }
-        const all = listObservations(state, principal.allianceId, filter, now)
-        // The cursor is the ID of the last observation of the page before.
-        const cursor = params.get('cursor')
-        const start = cursor == null ? 0 : all.findIndex((o) => o.id === cursor) + 1
-        if (cursor != null && start === 0) return problem(400, 'bad-request', 'The cursor is invalid; use a next_cursor from an earlier page.')
-        const page = all.slice(start, start + limit)
+        const cursorText = params.get('cursor')
+        const cursor = cursorText == null ? null : readCursor(cursorText)
+        if (cursorText != null && !cursor) return problem(400, 'bad-request', 'The cursor is invalid; use a next_cursor from an earlier page.')
+        const review = params.get('needs_review')
+        const filter = {
+          ids,
+          city: params.get('city'),
+          item: params.get('item'),
+          status: params.get('status'),
+          currentCycle: params.get('cycle') === 'current',
+          needsReview: review == null ? null : review === 'true',
+        }
+        const rest = listAfter(listObservations(state, principal.allianceId, filter, now), cursor)
+        const page = rest.slice(0, limit)
         const body: ObservationList = {
           observations: page.map((o) => summaryView(state, o, now)),
-          next_cursor: start + limit < all.length ? page.at(-1)!.id : null,
+          next_cursor: rest.length > limit ? writeCursor(page.at(-1)!) : null,
         }
         return HttpResponse.json(body)
       }),

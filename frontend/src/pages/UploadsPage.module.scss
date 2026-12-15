@@ -9,22 +9,32 @@
   padding: $space-4 $space-5;
 }
 
-.heading {
-  @include text-display($font-size-lg);
-  color: $color-text-heading;
+.content {
+  @include focusable;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
+.filters {
+  display: grid;
+  gap: $space-2;
+  grid-template-columns: 1fr 1fr;
 
-.state {
-  @include text-body($font-size-sm);
-  color: $color-text-muted;
+  > :first-child {
+    grid-column: 1 / -1;
+  }
 
-  button {
-    margin-top: $space-3;
+  @include bp-up('md') {
+    grid-template-columns: repeat(3, 1fr);
+
+    > :first-child {
+      grid-column: auto;
+    }
   }
 }

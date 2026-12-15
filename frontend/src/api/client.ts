@@ -1,4 +1,17 @@
-import type { Alliance, City, Item, Observation, ObservationList, ObservationSummary, PriceList, Problem, Rejection, UploadedFile, UploadResult } from './types'
+import type {
+  Alliance,
+  City,
+  Item,
+  Observation,
+  ObservationList,
+  ObservationSummary,
+  PriceList,
+  Problem,
+  Rejection,
+  UploadedFile,
+  UploadFilter,
+  UploadResult,
+} from './types'
 
 /** What the pages need from the API (/api/v1). Grows with the pages. */
 export interface Api {
@@ -8,6 +21,12 @@ export interface Api {
   getPricesCsv(): Promise<Blob>
   /** The newest uploads of this cycle with a reading of the city and one of the good, not necessarily the same one. */
   listCurrentUploads(city: City, item: Item): Promise<ObservationList>
+  /**
+   * A page of the alliance's uploads that pass the filter, newest first: the
+   * first one, or the one at `cursor`, from an earlier page. `limit`: how many
+   * it may have, at most MAX_PAGE; the server's default otherwise.
+   */
+  listAllianceUploads(filter: UploadFilter, page?: { cursor?: string | null; limit?: number }): Promise<ObservationList>
   /** The uploads with these IDs. Those the alliance doesn't have are left out. */
   listUploads(ids: string[]): Promise<ObservationSummary[]>
   getObservation(id: string): Promise<Observation>
@@ -65,6 +84,8 @@ function rejectedFiles(error: ApiError, files: File[]): UploadResult | null {
 const BASE = '/api/v1'
 /** The most IDs one request may ask for. */
 const MAX_IDS = 200
+/** The most uploads one page may have. */
+export const MAX_PAGE = 200
 
 /** A POST over XMLHttpRequest: unlike fetch, it tells how much of the body was sent. */
 function post(url: URL, token: string, body: FormData, onProgress: (sent: number) => void): Promise<Response> {
@@ -126,6 +147,11 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     getPricesCsv: async () => (await request('/prices?format=csv')).blob(),
     listCurrentUploads: (city, item) =>
       get<ObservationList>(`/observations?${new URLSearchParams({ city, item, cycle: 'current', limit: '200' })}`),
+    listAllianceUploads: (filter, page) => {
+      const params = new URLSearchParams()
+      for (const [name, value] of Object.entries({ ...filter, ...page })) if (value != null) params.set(name, String(value))
+      return get<ObservationList>(`/observations?${params}`)
+    },
     listUploads: async (ids) => {
       const found: ObservationSummary[] = []
       for (let i = 0; i < ids.length; i += MAX_IDS) {

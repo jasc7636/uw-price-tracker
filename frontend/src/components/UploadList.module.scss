@@ -1,0 +1,16 @@
+@use '@/styles' as *;
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.message {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+
+  button {
+    margin-top: $space-3;
+  }
+}

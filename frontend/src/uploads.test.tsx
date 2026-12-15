@@ -11,6 +11,7 @@ import { NORTHERN, openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
 import { storeAlliances } from './test/storedAlliances'
+import { listRequests, storeUploads } from './test/storedUploads'
 import { broadcast, setVisible } from './test/tabs'
 import { passSeconds, startAt } from './test/time'
 import { appUrl } from './test/url'
@@ -20,7 +21,7 @@ afterEach(() => {
 })
 
 const picker = () => screen.getByLabelText<HTMLInputElement>('Screenshots and recordings to upload')
-const myUploads = () => screen.findByRole('region', { name: 'My uploads' })
+const myUploads = () => screen.findByRole('tabpanel', { name: 'My uploads' })
 /** The row of an upload in "My uploads". */
 const row = async (file: string) => within(await myUploads()).findByRole('listitem', { name: file })
 
@@ -357,15 +358,6 @@ test('files that could not be sent can be sent again', async () => {
 
 // ---- My uploads ----
 
-/** Puts uploads into local storage, as earlier upload requests left them. */
-const storeUploads = (...entries: { token: string | null; ids: string[]; editable?: boolean }[]) =>
-  localStorage.setItem(
-    'uw.editTokens',
-    JSON.stringify(
-      entries.map(({ token, ids, editable = true }) => ({ allianceId: SEED.alliance.id, token, observations: ids.map((id) => ({ id, editable })) })),
-    ),
-  )
-const listRequests = (requests: Request[]) => requests.filter((r) => new URL(r.url).pathname === '/api/v1/observations')
 const askedIds = (request: Request) => new URL(request.url).searchParams.getAll('id')
 
 const [BOSTON, BOSTON_MISREAD] = SEED_MEDIA
@@ -583,7 +575,7 @@ test('prices reload also when a tab opened since was the first to see that an up
 /** The app in a second tab: another instance, with the same local storage, locks and channels. */
 function openSecondTab() {
   const tab = render(<App />)
-  return { close: tab.unmount, uploads: () => within(within(tab.container).getByRole('region', { name: 'My uploads' })) }
+  return { close: tab.unmount, uploads: () => within(within(tab.container).getByRole('tabpanel', { name: 'My uploads' })) }
 }
 
 test('only one of two tabs asks for news, and the other one hears them from it, until it has to take over', async () => {
@@ -592,7 +584,7 @@ test('only one of two tabs asks for news, and the other one hears them from it, 
   await first.user.upload(picker(), [pngFile('a.png'), mp4File('b.mp4')])
   await row('a.png')
   const second = openSecondTab()
-  const firstTab = () => within(within(first.container).getByRole('region', { name: 'My uploads' }))
+  const firstTab = () => within(within(first.container).getByRole('tabpanel', { name: 'My uploads' }))
   expect(await second.uploads().findByRole('listitem', { name: 'a.png' })).toHaveTextContent('Waiting')
   const before = listRequests(first.requests).length
 

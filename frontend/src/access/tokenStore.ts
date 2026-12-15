@@ -50,8 +50,8 @@ export interface TokenStore {
   recordUpload(allianceId: string, result: UploadResult): void
   /** The IDs of the alliance's uploads made from this device. */
   myUploads(allianceId: string): string[]
-  /** The edit token that covers an upload; null when this device has none. */
-  editTokenFor(uploadId: string): string | null
+  /** The edit token of every upload this device has one for, by the upload's ID. The same map until that changes. */
+  editTokens(): ReadonlyMap<string, string>
   /** Drops uploads that no longer exist, and the edit tokens that cover no other one. */
   removeUploads(uploadIds: string[]): void
   /** Calls `listener` after every change, in this tab or another. Returns the unsubscribe function. */
@@ -89,6 +89,16 @@ export function createTokenStore(): TokenStore {
   const write = (alliances: StoredAlliance[]) => localStorage.setItem(ALLIANCES_KEY, JSON.stringify(alliances))
 
   const readEditTokens = () => parse<EditTokenEntry>(localStorage.getItem(EDIT_TOKENS_KEY))
+  let lastEditTokens: { raw: string | null; tokens: ReadonlyMap<string, string> } | null = null
+  function editTokens() {
+    const raw = localStorage.getItem(EDIT_TOKENS_KEY)
+    if (lastEditTokens?.raw === raw) return lastEditTokens.tokens
+    const covered = readEditTokens().flatMap(({ token, observations }) =>
+      token === null ? [] : observations.filter((o) => o.editable).map((o): [string, string] => [o.id, token]),
+    )
+    lastEditTokens = { raw, tokens: new Map(covered) }
+    return lastEditTokens.tokens
+  }
   const writeEditTokens = (entries: EditTokenEntry[]) => localStorage.setItem(EDIT_TOKENS_KEY, JSON.stringify(entries))
 
   return {
@@ -139,7 +149,7 @@ export function createTokenStore(): TokenStore {
       notify()
     },
     myUploads: (allianceId) => readEditTokens().flatMap((e) => (e.allianceId === allianceId ? e.observations.map((o) => o.id) : [])),
-    editTokenFor: (uploadId) => readEditTokens().find((e) => e.observations.some((o) => o.id === uploadId && o.editable))?.token ?? null,
+    editTokens,
     removeUploads(uploadIds) {
       const entries = readEditTokens()
       const gone = new Set(uploadIds)

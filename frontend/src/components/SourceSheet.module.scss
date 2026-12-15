@@ -87,32 +87,6 @@
   padding: $space-4 $space-5 $space-8;
 }
 
-.tabs {
-  border-bottom: $border-width solid $color-border;
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-1;
-}
-
-.tab {
-  @include button-reset;
-  @include text-label;
-  @include focusable;
-  border-bottom: $border-width-strong solid transparent;
-  color: $color-text-muted;
-  padding: $space-2 $space-3;
-  white-space: nowrap;
-
-  &:hover {
-    color: $color-text;
-  }
-
-  &[data-state='active'] {
-    border-bottom-color: $color-accent;
-    color: $color-accent-text;
-  }
-}
-
 .loading {
   @include text-body($font-size-sm);
   color: $color-text-muted;

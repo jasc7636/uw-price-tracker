@@ -6,18 +6,12 @@ import { formatDateTime } from '../lib/format'
 import { useAsync } from '../lib/useAsync'
 import { isPending } from '../uploads/myUploads'
 import { useUploads } from '../uploads/UploadsProvider'
-import { Badge, type BadgeTone } from './Badge'
+import { UPLOAD_STATUS } from '../uploads/uploadStatus'
+import { Badge } from './Badge'
 import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'
-import { Icon, type IconName } from './Icon'
+import { Icon } from './Icon'
 import styles from './UploadRow.module.scss'
-
-const STATUS: Record<ObservationSummary['status'], { label: string; tone: BadgeTone; icon: IconName }> = {
-  queued: { label: 'Waiting', tone: 'neutral', icon: 'clock' },
-  processing: { label: 'Processing', tone: 'accent', icon: 'spinner' },
-  done: { label: 'Done', tone: 'ok', icon: 'check' },
-  failed: { label: 'Failed', tone: 'conflict', icon: 'alert' },
-}
 
 /** A small picture of the upload: the screenshot, or the start of the recording. */
 function Thumbnail({ upload: { media_url, kind } }: { upload: ObservationSummary }) {
@@ -58,18 +52,37 @@ function FailureReason({ uploadId }: { uploadId: string }) {
   return <p className={styles.problem}>{reason}</p>
 }
 
+/** Told what became of an upload: its new state, or null when it was deleted. */
+export type OnUploadChange = (uploadId: string, now: ObservationSummary | null) => void
+
+/** How cancelling went wrong: it failed, or the upload was finished by then. */
+type CancelProblem = 'failed' | 'too-late' | null
+
 /** Cancels an upload that isn't finished, after a confirm. */
-function Cancel({ upload, onFailed }: { upload: ObservationSummary; onFailed: (failed: boolean) => void }) {
-  const { deleteUpload } = useUploads()
+function Cancel({
+  upload,
+  onChange,
+  onProblem,
+}: {
+  upload: ObservationSummary
+  onChange?: OnUploadChange
+  onProblem: (problem: CancelProblem) => void
+}) {
+  const { cancelUpload } = useUploads()
   const [step, setStep] = useState<'idle' | 'asking' | 'cancelling'>('idle')
 
   const cancel = async () => {
     setStep('cancelling')
-    onFailed(false)
+    onProblem(null)
     try {
-      await deleteUpload(upload.id)
+      const finished = await cancelUpload(upload.id)
+      if (finished) {
+        onProblem('too-late')
+        setStep('idle')
+      }
+      onChange?.(upload.id, finished)
     } catch {
-      onFailed(true)
+      onProblem('failed')
       setStep('idle')
     }
   }
@@ -94,12 +107,12 @@ function Cancel({ upload, onFailed }: { upload: ObservationSummary; onFailed: (f
   )
 }
 
-/** One upload of a list. */
-export function UploadRow({ upload }: { upload: ObservationSummary }) {
-  const { mayEdit } = useUploads()
-  const [cancelFailed, setCancelFailed] = useState(false)
+/** One upload of a list. `onChange` is for a list that doesn't learn by itself what became of it. */
+export function UploadRow({ upload, onChange }: { upload: ObservationSummary; onChange?: OnUploadChange }) {
+  const editor = useUploads().mayEditAs(upload.id)
+  const [cancelProblem, setCancelProblem] = useState<CancelProblem>(null)
   const id = useId()
-  const status = STATUS[upload.status]
+  const status = UPLOAD_STATUS[upload.status]
   const pending = isPending(upload)
   return (
     <li className={styles.row} aria-labelledby={id}>
@@ -115,9 +128,14 @@ export function UploadRow({ upload }: { upload: ObservationSummary }) {
         </p>
         {upload.status === 'done' && <Readings upload={upload} />}
         {upload.status === 'failed' && <FailureReason uploadId={upload.id} />}
-        {pending && cancelFailed && (
+        {pending && cancelProblem === 'failed' && (
           <p className={styles.problem} role="alert">
             The upload could not be cancelled. Try again.
+          </p>
+        )}
+        {cancelProblem === 'too-late' && (
+          <p className={styles.problem} role="alert">
+            It was finished before it could be cancelled.
           </p>
         )}
       </div>
@@ -125,7 +143,12 @@ export function UploadRow({ upload }: { upload: ObservationSummary }) {
         <Badge tone={status.tone} icon={status.icon}>
           {status.label}
         </Badge>
-        {pending && mayEdit(upload.id) && <Cancel upload={upload} onFailed={setCancelFailed} />}
+        {editor && (
+          <Badge tone="neutral" icon="pencil">
+            {editor === 'uploader' ? 'Yours' : 'Editable'}
+          </Badge>
+        )}
+        {pending && editor && <Cancel upload={upload} onChange={onChange} onProblem={setCancelProblem} />}
       </div>
     </li>
   )

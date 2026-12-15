@@ -12,6 +12,7 @@ import { Icon } from './Icon'
 import { PctMeter } from './PctMeter'
 import { ReadingSource, type ReadingAspect } from './ReadingSource'
 import styles from './SourceSheet.module.scss'
+import { TabList } from './TabList'
 
 type Role = 'price' | 'current stock' | 'max stock'
 const ASPECT: Record<Role, ReadingAspect> = { price: 'price', 'current stock': 'stock', 'max stock': 'stock' }
@@ -103,18 +104,13 @@ export function SourceSheet({ price, onClose }: { price: Price | null; onClose: 
               <div key={JSON.stringify(price)} className={styles.body}>
                 {sources.length > 1 || price.conflict ? (
                   <Tabs.Root defaultValue="0">
-                    <Tabs.List className={styles.tabs} aria-label="Sources">
-                      {sources.map((s, i) => (
-                        <Tabs.Trigger key={i} value={String(i)} className={styles.tab}>
-                          {sentence(s.roles)}
-                        </Tabs.Trigger>
-                      ))}
-                      {price.conflict && (
-                        <Tabs.Trigger value="all" className={styles.tab}>
-                          All readings ({price.readings})
-                        </Tabs.Trigger>
-                      )}
-                    </Tabs.List>
+                    <TabList
+                      label="Sources"
+                      tabs={[
+                        ...sources.map((s, i) => ({ value: String(i), label: sentence(s.roles) })),
+                        ...(price.conflict ? [{ value: 'all', label: `All readings (${price.readings})` }] : []),
+                      ]}
+                    />
                     {sources.map((s, i) => (
                       <Tabs.Content key={i} value={String(i)} className={styles.tabPanel}>
                         <SourceView source={s} />

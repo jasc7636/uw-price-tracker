@@ -1,4 +1,4 @@
-import type { components } from './schema'
+import type { components, operations } from './schema'
 
 type S = components['schemas']
 
@@ -12,6 +12,9 @@ export type ReadingRef = S['ReadingRef']
 export type Observation = S['Observation']
 export type ObservationList = S['ObservationList']
 export type ObservationSummary = S['ObservationSummary']
+type UploadQuery = NonNullable<operations['listObservations']['parameters']['query']>
+/** Narrows the list of uploads. Null and missing are the same: not by this. */
+export type UploadFilter = { [K in 'city' | 'status' | 'cycle' | 'needs_review']?: UploadQuery[K] | null }
 export type UploadResult = S['UploadResult']
 export type UploadedFile = S['UploadedFile']
 /** Why an uploaded file wasn't accepted. */
