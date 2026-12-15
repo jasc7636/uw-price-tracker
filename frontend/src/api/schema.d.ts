@@ -235,8 +235,16 @@ export interface paths {
          *     selling them counts their full sale price as gain; cargo still on
          *     board at the end counts as 0.
          *
+         *     A good is bought in a city only if its current-cycle price there has
+         *     a known `current_stock`. A price read only from the Sell tab or the
+         *     Products Info popup has none (`current_stock: null`): cities buy
+         *     every good but sell only some, so such a good is never bought,
+         *     whatever `use_stock` says. Any price can be sold into.
+         *
          *     Quantities are limited by free capacity (item weights from the item
-         *     table) and, with `use_stock`, by the stock read in the buying city.
+         *     table) and, with `use_stock`, by `current_stock` in the buying city,
+         *     so a sold-out good (`0`) is never bought. Without `use_stock`,
+         *     sold-out goods are bought too, limited by free capacity only.
          */
         get: operations["listRoutes"];
         put?: never;
@@ -743,8 +751,8 @@ export interface components {
             stops: components["schemas"]["RouteStop"][];
             /**
              * @example [
-             *       "Stock in Seville unknown, quantity limited by capacity only",
-             *       "Price for Tobacco in Istanbul has conflicting readings"
+             *       "Price for Tobacco in Istanbul has conflicting readings",
+             *       "Weight of Porcelain unknown, left out of routes"
              *     ]
              */
             warnings: string[];

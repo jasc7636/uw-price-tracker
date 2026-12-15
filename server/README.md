@@ -129,10 +129,11 @@ The jobs table and the functions the workers call are created by the migrations 
 `GET /routes` ranks routes by `net_gain` from the current cycle's prices, when it is read. `gain_per_capacity` is `net_gain / capacity`, rounded to two decimals.
 
 - At each stop the ship sells, then buys for the next stop, where everything bought is sold; the last stop only sells. Every stop trades something, except a start city given as `from`, which may be left empty-handed. The last stop sells something.
-- Each sailing's hold is filled greedily by gain per unit of weight, with integer quantities. With `use_stock` (the default), a purchase is limited by the city's `current_stock` (sold out buys nothing; an unknown stock limits by capacity only). Each visit to a city may buy up to its current stock again: the game's refill tokens restock a city, so a plan that comes back is still possible.
+- A good is bought in a city only if its price there has a known `current_stock`. Cities buy every good but sell only some, so a price read only from the Sell tab or the Products Info popup (`current_stock: null`) is never bought, whatever `use_stock` says. Any price can be sold into.
+- Each sailing's hold is filled greedily by gain per unit of weight, with integer quantities. With `use_stock` (the default), a purchase is limited by the city's `current_stock`, so a sold-out good buys nothing; without it, sold-out goods are bought too, limited by capacity only. Each visit to a city may buy up to its current stock again: the game's refill tokens restock a city, so a plan that comes back is still possible.
 - Goods on board (`items=<item>:<quantity>`, repeatable, quantities of one good add up) can be sold at any stop with a price for them, counting their full sale price; whatever is still on board at the end counts as 0. Their weight above `capacity` is `422`, and so are more than 8 different goods on board that sell somewhere (the search doubles with each). Unknown goods, malformed entries and parameters outside the contract's limits are `400`.
 - The search is exact over the sequence of cities and where to sell the goods on board; each sequence of cities appears once, with its best plan. Equal gains have no particular order.
-- Goods with an unknown weight (`null` in the rules file) are never bought or sold. A route warns about them when they are on board or would gain on one of its sailings. It also warns about each purchase with an unknown stock, and each trade whose price has conflicting readings.
+- Goods with an unknown weight (`null` in the rules file) are never bought or sold. A route warns about them when they are on board or would gain on one of its sailings. It also warns about each trade whose price has conflicting readings.
 
 ## Observations
 

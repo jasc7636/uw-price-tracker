@@ -208,6 +208,42 @@ func TestPurchasesAreLimitedByTheStockUnlessUseStockIsFalse(t *testing.T) {
 	)
 }
 
+// sellTabReading is a reading of the Sell tab: a price without a stock,
+// since a city buys every good but may not sell it.
+func sellTabReading(city, item string, price, pct int) map[string]any {
+	r := withStock(ocrReading(city, item, price, pct, 0, 0.95), nil)
+	r["screen"] = "sell"
+	return r
+}
+
+func TestGoodsAreBoughtOnlyWhereTheirStockIsKnown(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Seville's Tobacco was read on the Sell tab only: Seville may not sell
+	// it at all. Lisbon's Sell tab price can still be sold into.
+	h.process(token, resultDoc(
+		sellTabReading("Seville", "Tobacco", 400, 88),
+		ocrReading("Seville", "Fish", 70, 100, 1000, 0.95),
+		sellTabReading("Lisbon", "Tobacco", 500, 100),
+		sellTabReading("Lisbon", "Fish", 75, 100),
+	))
+	fish := route{NetGain: 1000, GainPerCapacity: 1, Stops: []routeStop{
+		stop("Seville", nil, []trade{tr("Fish", 200, 70)}),
+		stop("Lisbon", []trade{tr("Fish", 200, 75)}, nil),
+	}}
+
+	wantRoutes(t, h.routes(token, "capacity=1000").Routes, fish)
+	wantRoutes(t, h.routes(token, "capacity=1000&use_stock=false").Routes, fish)
+	// Goods on board sell into a Sell tab price as before.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&items=Tobacco:10").Routes,
+		route{NetGain: 5500, GainPerCapacity: 5.5, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Fish", 100, 70)}),
+			stop("Lisbon", []trade{tr("Fish", 100, 75), tr("Tobacco", 10, 500)}, nil),
+		}},
+	)
+}
+
 func TestGoodsOnBoardCanBeSoldAtAnyStop(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
@@ -268,18 +304,19 @@ func TestGoodsOnBoardCanBeSoldAtAnyStop(t *testing.T) {
 	)
 }
 
-func TestRoutesWarnAboutUnknownStocksConflictsAndUnknownWeights(t *testing.T) {
+func TestRoutesWarnAboutConflictsAndUnknownWeights(t *testing.T) {
 	h := newHarness(t, "RULES_FILE", unknownPorcelainRules(t))
 	a := h.createAlliance("Northern Traders")
 	token := a.memberToken()
 	h.process(token, resultDoc(
-		withStock(ocrReading("Seville", "Tobacco", 400, 88, 0, 0.95), nil),
+		ocrReading("Seville", "Tobacco", 400, 88, 1000, 0.95),
 		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
 		ocrReading("Lisbon", "Tobacco", 505, 101, 1000, 0.5), // loses the vote
 		// Porcelain's weight is unknown in this rules file: it would gain from Seville to
-		// Lisbon, but never from Hamburg to Seville.
+		// Lisbon, but never from Hamburg to Seville, where Hamburg may not sell it.
 		ocrReading("Seville", "Porcelain", 300, 100, 1000, 0.95),
 		ocrReading("Lisbon", "Porcelain", 400, 100, 1000, 0.95),
+		sellTabReading("Hamburg", "Porcelain", 250, 100),
 		ocrReading("Hamburg", "Fish", 70, 100, 1000, 0.95),
 		ocrReading("Seville", "Fish", 79, 100, 1000, 0.95),
 	))
@@ -292,24 +329,20 @@ func TestRoutesWarnAboutUnknownStocksConflictsAndUnknownWeights(t *testing.T) {
 		stop("Seville", []trade{tr("Fish", 200, 79)}, nil),
 	}
 	const (
-		unknownStock = "Stock of Tobacco in Seville unknown, quantity limited by capacity only"
-		conflict     = "Price for Tobacco in Lisbon has conflicting readings"
-		porcelain    = "Weight of Porcelain unknown, left out of routes"
+		conflict  = "Price for Tobacco in Lisbon has conflicting readings"
+		porcelain = "Weight of Porcelain unknown, left out of routes"
 	)
 
-	wantRoutes(t, h.routes(token, "capacity=1000").Routes,
-		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{unknownStock, conflict, porcelain}},
-		route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville},
-	)
-	// Stock that is ignored isn't missed.
-	wantRoutes(t, h.routes(token, "capacity=1000&use_stock=false").Routes,
-		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{conflict, porcelain}},
-		route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville},
-	)
+	for _, query := range []string{"capacity=1000", "capacity=1000&use_stock=false"} {
+		wantRoutes(t, h.routes(token, query).Routes,
+			route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{conflict, porcelain}},
+			route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville},
+		)
+	}
 	// Porcelain on board is left out too: it takes no capacity and isn't
 	// sold, however much there is.
 	wantRoutes(t, h.routes(token, "capacity=1000&items=Porcelain:5000").Routes,
-		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{unknownStock, conflict, porcelain}},
+		route{NetGain: 2000, GainPerCapacity: 2, Stops: toLisbon, Warnings: []string{conflict, porcelain}},
 		route{NetGain: 1800, GainPerCapacity: 1.8, Stops: toSeville, Warnings: []string{porcelain}},
 	)
 }

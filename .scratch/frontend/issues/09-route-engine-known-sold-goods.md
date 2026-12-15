@@ -4,16 +4,16 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] **Buy offers:** a good is a buy offer in a city only if its current-cycle price has a known `current_stock` (not null).
-- [ ] **With `use_stock=true`:** the quantity is limited by `current_stock`, so a sold-out good (0) is never bought.
-- [ ] **With `use_stock=false`:** sold-out goods are buy offers too, and the quantity is limited only by free capacity.
-- [ ] **Goods with `current_stock: null`** are never bought, whatever `use_stock` says.
-- [ ] Selling, at any price, and goods on board are unchanged.
-- [ ] The `GET /routes` description in the API contract states these rules. The generated server code stays in sync.
-- [ ] The warning about unknown stock limiting a purchase is removed or reworded, since a purchase now always has a known stock.
-- [ ] **Seam 1 tests cover:**
+- [x] **Buy offers:** a good is a buy offer in a city only if its current-cycle price has a known `current_stock` (not null).
+- [x] **With `use_stock=true`:** the quantity is limited by `current_stock`, so a sold-out good (0) is never bought.
+- [x] **With `use_stock=false`:** sold-out goods are buy offers too, and the quantity is limited only by free capacity.
+- [x] **Goods with `current_stock: null`** are never bought, whatever `use_stock` says.
+- [x] Selling, at any price, and goods on board are unchanged.
+- [x] The `GET /routes` description in the API contract states these rules. The generated server code stays in sync.
+- [x] The warning about unknown stock limiting a purchase is removed or reworded, since a purchase now always has a known stock.
+- [x] **Seam 1 tests cover:**
   - a Sell-tab-only price never bought
   - a sold-out price bought with `use_stock=false` and not with `use_stock=true`
   - a stocked price limited by its stock with `use_stock=true`

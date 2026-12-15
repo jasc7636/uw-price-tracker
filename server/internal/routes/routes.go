@@ -8,11 +8,17 @@
 // stop with a price for them; selling them counts their full sale price,
 // and cargo left at the end counts as 0.
 //
-// Quantities are limited by the free capacity and, when asked, by the
-// current stock in the buying city. Each sailing's hold is filled greedily
-// by gain per unit of weight. Each visit to a city may buy up to its current
-// stock: what an earlier visit bought isn't subtracted, since the game's
-// refill tokens restock a city. Goods with an unknown weight are left out.
+// A good is bought in a city only if its price there has a known current
+// stock: cities buy every good but sell only some, and a price read from
+// the Sell tab or the Products Info popup alone has no stock. Any price can
+// be sold into.
+//
+// Quantities are limited by the free capacity and, when asked, by that
+// stock, so a sold-out good is then not bought. Each sailing's hold is
+// filled greedily by gain per unit of weight. Each visit to a city may buy
+// up to its current stock: what an earlier visit bought isn't subtracted,
+// since the game's refill tokens restock a city. Goods with an unknown
+// weight are left out.
 //
 // Every stop trades something, except a requested start city: a stop that
 // neither sells nor buys would be a detour. The last stop sells something.
@@ -225,6 +231,22 @@ func (s *search) has(city, item string) bool {
 	return ok
 }
 
+// purchaseLimit returns the most units of p's good that its city sells on a
+// visit, and whether it sells any. Only a price with a known stock is a buy
+// offer, since the Sell tab and the Products Info popup show prices of goods
+// a city may not sell. With UseStock the stock limits the quantity, so a
+// sold-out good isn't bought; without it, only the capacity does.
+func (s *search) purchaseLimit(p prices.Price) (int, bool) {
+	switch {
+	case p.CurrentStock == nil:
+		return 0, false
+	case !s.req.UseStock:
+		return math.MaxInt, true
+	default:
+		return *p.CurrentStock, *p.CurrentStock > 0
+	}
+}
+
 // offers returns the goods worth buying in city a for selling in city b,
 // best gain per weight first.
 func (s *search) offers(a, b string) []offer {
@@ -235,13 +257,11 @@ func (s *search) offers(a, b string) []offer {
 		if !ok || !ok2 || w == nil || sell.Price <= buy.Price {
 			continue
 		}
-		limit := math.MaxInt
-		if s.req.UseStock && buy.CurrentStock != nil {
-			limit = *buy.CurrentStock
+		limit, sold := s.purchaseLimit(buy)
+		if !sold {
+			continue
 		}
-		if limit > 0 {
-			out = append(out, offer{item: item, weight: *w, buy: buy.Price, sell: sell.Price, limit: limit})
-		}
+		out = append(out, offer{item: item, weight: *w, buy: buy.Price, sell: sell.Price, limit: limit})
 	}
 	slices.SortFunc(out, func(x, y offer) int {
 		// (x.sell−x.buy)/x.weight against (y.sell−y.buy)/y.weight, descending.
@@ -558,9 +578,9 @@ func addTrade(trades []Trade, t Trade) []Trade {
 }
 
 // warnings tells which parts of the route are uncertain, in the order of
-// its trades: purchases with an unknown stock and prices with conflicting
-// readings. Then the goods left out for their unknown weight where they
-// would have mattered: on board, or worth buying for a sailing.
+// its trades: prices with conflicting readings. Then the goods left out for
+// their unknown weight where they would have mattered: on board, or worth
+// buying for a sailing.
 func (s *search) warnings(r Route) []string {
 	out := []string{}
 	add := func(w string) {
@@ -575,11 +595,7 @@ func (s *search) warnings(r Route) []string {
 			}
 		}
 		for _, t := range stop.Buy {
-			p := s.price[prices.Key{City: stop.City, Item: t.Item}]
-			if s.req.UseStock && p.CurrentStock == nil {
-				add(fmt.Sprintf("Stock of %s in %s unknown, quantity limited by capacity only", t.Item, stop.City))
-			}
-			if p.Conflict {
+			if s.price[prices.Key{City: stop.City, Item: t.Item}].Conflict {
 				add(conflicting(t.Item, stop.City))
 			}
 		}
@@ -602,8 +618,7 @@ func (s *search) worthBuying(r Route, item string) bool {
 	for i := 0; i+1 < len(r.Stops); i++ {
 		buy, ok := s.price[prices.Key{City: r.Stops[i].City, Item: item}]
 		sell, ok2 := s.price[prices.Key{City: r.Stops[i+1].City, Item: item}]
-		soldOut := s.req.UseStock && buy.CurrentStock != nil && *buy.CurrentStock == 0
-		if ok && ok2 && sell.Price > buy.Price && !soldOut {
+		if _, sold := s.purchaseLimit(buy); ok && ok2 && sell.Price > buy.Price && sold {
 			return true
 		}
 	}
