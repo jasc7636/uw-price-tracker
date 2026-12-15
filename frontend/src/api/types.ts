@@ -1,0 +1,18 @@
+import type { components } from './schema'
+
+type S = components['schemas']
+
+export type City = S['City']
+export type Item = S['Item']
+export type Alliance = S['Alliance']
+export type Price = S['Price']
+export type PriceList = S['PriceList']
+export type ReadingRef = S['ReadingRef']
+export type Observation = S['Observation']
+export type ObservationSummary = S['ObservationSummary']
+export type Reading = S['Reading']
+export type ReadingStatus = S['ReadingStatus']
+export type Screen = S['Screen']
+export type Editor = S['Editor']
+
+export type BBox = [number, number, number, number]

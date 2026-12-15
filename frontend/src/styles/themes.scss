@@ -1,0 +1,5 @@
+// Emits the theme as custom properties. Imported once, by global.scss.
+@use 'themes/emit';
+@use 'themes/ledger';
+
+@include emit.theme('ledger', ledger.$values);

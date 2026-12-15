@@ -1,0 +1,128 @@
+@use '@/styles' as *;
+
+// Shared look of text inputs and select triggers.
+%control {
+  @include text-body($font-size-sm);
+  @include focusable;
+  align-items: center;
+  background: $color-surface-sunken;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  box-shadow: $shadow-inset;
+  color: $color-text;
+  display: inline-flex;
+  gap: $space-2;
+  height: $control-height;
+  padding: 0 $space-3;
+
+  &:hover {
+    border-color: $color-border-strong;
+  }
+
+  svg {
+    color: $color-text-muted;
+    flex: none;
+    font-size: $icon-md;
+  }
+}
+
+.search {
+  @extend %control;
+  min-width: 0;
+
+  &:focus-within {
+    @include focus-ring;
+  }
+
+  input {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    flex: 1;
+    min-width: 0;
+    outline: none;
+
+    &::placeholder {
+      color: $color-text-subtle;
+    }
+  }
+}
+
+.trigger {
+  @extend %control;
+  cursor: pointer;
+  justify-content: space-between;
+  min-width: 0;
+  width: 100%;
+
+  @include bp-up('lg') {
+    min-width: $popover-min-width;
+    width: auto;
+  }
+
+  &[data-placeholder] {
+    color: $color-text-muted;
+  }
+}
+
+.content {
+  @include surface(raised);
+  max-height: $popover-max-height;
+  min-width: var(--radix-select-trigger-width);
+  overflow: hidden;
+  z-index: $z-popover;
+}
+
+.viewport {
+  padding: $space-1;
+}
+
+.item {
+  @include text-body($font-size-sm);
+  align-items: center;
+  border-radius: $radius-sm;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  outline: none;
+  padding: $space-2 $space-3;
+  user-select: none;
+
+  &[data-highlighted] {
+    background: $color-row-selected;
+  }
+
+  svg {
+    color: $color-accent-text;
+  }
+}
+
+.segmented {
+  background: $color-surface-sunken;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  box-shadow: $shadow-inset;
+  display: inline-flex;
+  gap: $space-1;
+  height: $control-height;
+  padding: $space-1;
+}
+
+.segment {
+  @include button-reset;
+  @include text-label;
+  @include focusable;
+  border-radius: $radius-sm;
+  color: $color-text-muted;
+  padding: 0 $space-3;
+
+  &:hover {
+    color: $color-text;
+  }
+
+  &[data-state='on'] {
+    background: $color-surface-raised;
+    box-shadow: $shadow-surface;
+    color: $color-accent-text;
+  }
+}

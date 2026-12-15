@@ -1,0 +1,68 @@
+@use 'theme' as *;
+
+// Spacing scale (not themed).
+$space-0: 0;
+$space-px: 1px;
+$space-1: 0.25rem;
+$space-2: 0.5rem;
+$space-3: 0.75rem;
+$space-4: 1rem;
+$space-5: 1.25rem;
+$space-6: 1.5rem;
+$space-8: 2rem;
+$space-10: 2.5rem;
+$space-12: 3rem;
+$space-16: 4rem;
+
+// Shape and density (themed).
+$radius-sm: token('radius-sm');
+$radius-md: token('radius-md');
+$radius-lg: token('radius-lg');
+$radius-pill: 999px;
+$border-width: token('border-width');
+$border-width-strong: token('border-width-strong');
+$control-height: token('control-height');
+$control-height-sm: token('control-height-sm');
+$row-padding: token('row-padding');
+
+// Layout
+$content-max-width: 76rem;
+$text-max-width: 40em;
+$viewport-width: 100vw;
+$sheet-width: 36rem;
+$popover-min-width: 12rem;
+$popover-max-height: 20rem;
+$media-max-height: 62vh;
+$meter-width: 5rem;
+$meter-height: 0.375rem;
+$pct-value-width: 3.2em;
+$slider-thumb: 1.125rem;
+$slider-width: 14rem;
+$pct-input-width: 3.6ch;
+$thumb-size: 3rem;
+$icon-sm: 0.875rem;
+$icon-md: 1.125rem;
+$icon-lg: 1.5rem;
+$hairline: 1px;
+$overlay-stroke: 3px;
+$overlay-dash: 4 4;
+
+// Breakpoints (min-width)
+$breakpoints: (
+  'sm': 40rem,
+  'md': 52rem,
+  'lg': 64rem,
+);
+
+// Layers
+$z-header: 10;
+$z-dialog: 50;
+$z-lightbox: 55;
+$z-popover: 60;
+$z-tooltip: 70;
+
+// Motion
+$duration-fast: 120ms;
+$duration-base: 220ms;
+$easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+$duration-spin: 1.1s;

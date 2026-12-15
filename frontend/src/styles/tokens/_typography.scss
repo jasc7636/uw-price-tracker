@@ -1,0 +1,58 @@
+@use 'theme' as *;
+
+$font-display: token('font-display');
+$font-body: token('font-body');
+$font-data: token('font-data');
+$font-label: token('font-label');
+
+$font-size-xs: token('font-size-xs');
+$font-size-sm: token('font-size-sm');
+$font-size-md: token('font-size-md');
+$font-size-lg: token('font-size-lg');
+$font-size-xl: token('font-size-xl');
+$font-size-2xl: token('font-size-2xl');
+$font-size-3xl: token('font-size-3xl');
+
+$line-height-tight: token('line-height-tight');
+$line-height-body: token('line-height-body');
+$weight-regular: token('weight-regular');
+$weight-medium: token('weight-medium');
+$weight-bold: token('weight-bold');
+
+$numeric: token('numeric');
+$heading-shadow: token('heading-shadow');
+
+// Text styles. Components use these instead of setting font properties one by one.
+
+@mixin text-display($size: $font-size-xl) {
+  font-family: $font-display;
+  font-size: $size;
+  font-weight: token('display-weight');
+  letter-spacing: token('display-spacing');
+  line-height: $line-height-tight;
+  text-transform: token('display-transform');
+}
+
+@mixin text-body($size: $font-size-md) {
+  font-family: $font-body;
+  font-size: $size;
+  font-weight: $weight-regular;
+  line-height: $line-height-body;
+}
+
+@mixin text-label {
+  font-family: $font-label;
+  font-size: token('label-size');
+  font-weight: token('label-weight');
+  letter-spacing: token('label-spacing');
+  line-height: $line-height-tight;
+  text-transform: token('label-transform');
+}
+
+@mixin text-data($size: $font-size-md, $weight: $weight-medium) {
+  font-family: $font-data;
+  font-size: $size;
+  font-variant-numeric: $numeric;
+  font-weight: $weight;
+  line-height: $line-height-tight;
+}

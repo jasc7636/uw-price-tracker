@@ -1,0 +1,123 @@
+// The fake backend's starting data: one alliance with the worker's real OCR
+// results for the tracked test media (fixtures/result-documents.json, written
+// by fixtures/generate_fixtures.py), captured during the current cycle.
+import type { BBox, City, Reading, Screen } from '../api/types'
+import { cycleAt } from './clock'
+import documents from './fixtures/result-documents.json'
+import type { State, StoredObservation, StoredReading } from './state'
+
+type Extracted<T> = { value: T | null; raw: string | null; confidence: number | null; engine: string | null } | null
+
+interface DocReading {
+  city: Extracted<string>
+  item: Extracted<string>
+  price: Extracted<number>
+  price_pct: Extracted<number>
+  stock: Extracted<number>
+  screen: string
+  partial: boolean
+  location: { frame_ms: number | null; bbox: number[] }
+  warnings: string[]
+  rejected: boolean
+  reason: string | null
+}
+
+interface Doc {
+  processing_ms: number
+  screens: string[]
+  cities: string[]
+  readings: DocReading[]
+}
+
+const docs = documents as unknown as Record<string, Doc>
+
+export const SEED = {
+  alliance: { id: '01JEZZ0000N0RTHERNTRADERS0', name: 'Northern Traders', created_at: '2026-11-02T18:20:00Z' },
+  memberToken: 'uwm_fakeNorthernTradersMemberToken0000000',
+  adminToken: 'uwa_fakeNorthernTradersAdminToken00000000',
+} as const
+
+/** The tracked test media, and when in the current cycle each was captured (0 = at the reset, 1 = now). */
+export const SEED_MEDIA = [
+  { file: 'Screenshot_20250403-212831.png', id: '01JF0B8R4QK7N2V9W3X5Y6Z7A1', at: 0.12 },
+  { file: 'Screenshot_20250403-214939.png', id: '01JF0BC2M7T5R3P1N9K8J6H4G2', at: 0.3 },
+  { file: 'Screenshot_20251103-174706.png', id: '01JF0BF6X2W4V8T0S2R4Q6P8N3', at: 0.45 },
+  { file: 'Screenshot_20251103-175010.png', id: '01JF0BJ9A1B3C5D7E9F1G3H5J4', at: 0.52 },
+  { file: 'snapshot_201.jpg', id: '01JF0BN3K5M7P9R1T3V5X7Z9B5', at: 0.7 },
+  { file: 'screencapture_after_reset.mp4', id: '01JF0BR7D9F1H3K5M7P9S1V3X6', at: 0.86 },
+] as const
+
+const CONTENT_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' }
+
+function contentTypeOf(file: string): string {
+  return CONTENT_TYPES[file.split('.').pop() ?? ''] ?? 'application/octet-stream'
+}
+
+export function seed(now: Date): State {
+  const { start } = cycleAt(now)
+  const span = now.getTime() - start.getTime()
+
+  const observations: StoredObservation[] = SEED_MEDIA.map((source) => {
+    const doc = docs[source.file]
+    if (!doc) throw new Error(`no fixture for ${source.file}`)
+    const capturedAt = new Date(start.getTime() + span * source.at)
+    const uploadedAt = new Date(Math.min(capturedAt.getTime() + 95_000, now.getTime()))
+    const width = doc.readings.length > 99 ? 3 : 2
+    return {
+      id: source.id,
+      allianceId: SEED.alliance.id,
+      kind: source.file.endsWith('.mp4') ? 'video' : 'image',
+      status: 'done',
+      file_name: source.file,
+      media: { file: source.file, contentType: contentTypeOf(source.file) },
+      uploaded_at: uploadedAt.toISOString(),
+      captured_at: capturedAt.toISOString(),
+      screens: doc.screens as Screen[],
+      cities: doc.cities as City[],
+      error: null,
+      processing_ms: doc.processing_ms,
+      readings: doc.readings.map(
+        (r, i): StoredReading => ({
+          id: `r_${String(i + 1).padStart(width, '0')}`,
+          city: r.city as Reading['city'],
+          item: r.item as Reading['item'],
+          price: r.price,
+          price_pct: r.price_pct,
+          stock: r.stock,
+          rejected: r.rejected,
+          reason: r.reason as Reading['reason'],
+          screen: r.screen as Screen,
+          partial: r.partial,
+          location: { frame_ms: r.location.frame_ms, bbox: r.location.bbox as BBox },
+          warnings: r.warnings,
+          edited_by: null,
+          edited_at: null,
+        }),
+      ),
+    }
+  })
+
+  // One planted OCR misread (813 read as 818), so there is a disputed price.
+  const misread = observations[1]?.readings.find((r) => r.item?.value === 'Pearls')
+  if (misread?.price && misread.price_pct) {
+    misread.price = { ...misread.price, value: 818, raw: ' 818 (108%)', confidence: 0.58 }
+    misread.price_pct = { ...misread.price_pct, raw: ' 818 (108%)', confidence: 0.58 }
+    misread.warnings = [...misread.warnings, "engines disagree: tessdata_fast read '818 (108%)', kept it over rapidocr's '813 (108%)'"]
+  }
+
+  // One uploader correction, so there is an edited price.
+  const edited = observations[3]?.readings[2]
+  if (edited) {
+    edited.edited_by = 'uploader'
+    edited.edited_at = new Date(start.getTime() + span * 0.6).toISOString()
+  }
+
+  return {
+    alliances: [{ ...SEED.alliance }],
+    tokens: new Map([
+      [SEED.memberToken, { allianceId: SEED.alliance.id, role: 'member' }],
+      [SEED.adminToken, { allianceId: SEED.alliance.id, role: 'admin' }],
+    ]),
+    observations,
+  }
+}

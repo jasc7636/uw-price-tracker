@@ -1,0 +1,67 @@
+@use '@/styles' as *;
+
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+
+  th {
+    @include text-label;
+    border-bottom: $border-width solid $color-border;
+    color: $color-text-muted;
+    padding: $space-2;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  td {
+    border-bottom: $border-width solid $color-divider;
+    padding: $space-2;
+    vertical-align: middle;
+  }
+}
+
+.field {
+  @include text-label;
+  color: $color-text-muted;
+  white-space: nowrap;
+}
+
+.highlight {
+  background: $color-accent-soft;
+
+  .field {
+    box-shadow: inset $border-width-strong 0 0 $color-accent;
+    color: $color-accent-text;
+  }
+}
+
+.value {
+  @include text-data($font-size-md, $weight-bold);
+  color: $color-text-heading;
+  white-space: nowrap;
+}
+
+.raw {
+  @include text-data($font-size-xs, $weight-regular);
+  background: $color-surface-sunken;
+  border: $border-width solid $color-divider;
+  border-radius: $radius-sm;
+  color: $color-text;
+  padding: 0 $space-1;
+  white-space: pre;
+}
+
+.missing {
+  @include text-body($font-size-xs);
+  color: $color-text-subtle;
+}
+
+.engine {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+  white-space: nowrap;
+}

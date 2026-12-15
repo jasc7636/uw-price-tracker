@@ -1,0 +1,17 @@
+@use '@/styles' as *;
+
+.content {
+  @include text-body($font-size-xs);
+  background: $color-surface-raised;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-sm;
+  box-shadow: $shadow-raised;
+  color: $color-text;
+  max-width: $popover-min-width * 1.5;
+  padding: $space-2 $space-3;
+  z-index: $z-tooltip;
+}
+
+.arrow {
+  fill: $color-border-strong;
+}

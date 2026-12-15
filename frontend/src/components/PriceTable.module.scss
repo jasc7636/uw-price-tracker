@@ -1,0 +1,224 @@
+@use '@/styles' as *;
+
+.panel {
+  @include surface;
+  overflow: hidden;
+}
+
+// Wide screens: a table.
+.table {
+  border-collapse: collapse;
+  display: none;
+  width: 100%;
+
+  @include bp-up('md') {
+    display: table;
+  }
+
+  th {
+    @include text-label;
+    background: $color-surface-sunken;
+    border-bottom: $border-width solid $color-border;
+    color: $color-text-muted;
+    padding: $space-3 $row-padding;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  td {
+    border-bottom: $border-width solid $color-divider;
+    padding: $row-padding;
+    vertical-align: middle;
+  }
+
+  tbody tr {
+    cursor: pointer;
+    transition: background $duration-fast $easing;
+
+    &:hover {
+      background: $color-row-hover;
+    }
+
+    &:last-child td {
+      border-bottom: 0;
+    }
+  }
+}
+
+.num {
+  text-align: right;
+
+  th#{&} {
+    text-align: right;
+  }
+}
+
+.sortButton {
+  @include button-reset;
+  @include text-label;
+  @include focusable;
+  align-items: center;
+  color: inherit;
+  display: inline-flex;
+  gap: $space-1;
+
+  &:hover {
+    color: $color-text;
+  }
+
+  svg {
+    font-size: $icon-sm;
+    opacity: $opacity-muted;
+  }
+}
+
+.sorted {
+  color: $color-accent-text;
+
+  svg {
+    opacity: 1;
+  }
+}
+
+.cityCell {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+}
+
+.good {
+  @include text-display($font-size-md);
+  color: $color-text-heading;
+}
+
+.price {
+  @include text-data($font-size-sm, $weight-regular);
+  color: $color-text-muted;
+}
+
+.priceSmall {
+  @include text-data($font-size-xs, $weight-regular);
+  color: $color-text-muted;
+}
+
+.stock {
+  @include text-data($font-size-sm);
+  color: $color-text;
+}
+
+.stockStacked {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: end;
+  gap: $space-px;
+}
+
+.stockInline {
+  align-items: baseline;
+  display: inline-flex;
+  gap: $space-2;
+}
+
+.stockWeight {
+  @include text-data($font-size-xs, $weight-regular);
+  color: $color-text-muted;
+  white-space: nowrap;
+}
+
+.unknown {
+  @include text-body($font-size-xs);
+  color: $color-text-subtle;
+}
+
+.soldOut {
+  @include text-label;
+  color: $color-soldout;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1;
+}
+
+.when {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+  white-space: nowrap;
+}
+
+.sourceButton {
+  @include button-reset;
+  @include text-label;
+  @include focusable;
+  align-items: center;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  color: $color-accent-text;
+  display: inline-flex;
+  gap: $space-2;
+  padding: $space-2 $space-3;
+  white-space: nowrap;
+
+  &:hover {
+    background: $color-accent-soft;
+    border-color: $color-accent;
+  }
+
+  svg {
+    font-size: $icon-md;
+  }
+}
+
+// Narrow screens: a list.
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  @include bp-up('md') {
+    display: none;
+  }
+}
+
+.row {
+  @include button-reset;
+  @include focusable;
+  border-bottom: $border-width solid $color-divider;
+  display: grid;
+  gap: $space-1 $space-3;
+  grid-template-columns: 1fr auto;
+  padding: $space-3 $space-4;
+  text-align: left;
+  width: 100%;
+
+  &:hover {
+    background: $color-row-hover;
+  }
+}
+
+.rowMain {
+  min-width: 0;
+}
+
+.rowPrice {
+  align-items: end;
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+}
+
+.rowMeta {
+  align-items: center;
+  color: $color-text-muted;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+  grid-column: 1 / -1;
+}
+
+.empty {
+  @include text-body;
+  color: $color-text-muted;
+  padding: $space-10 $space-4;
+  text-align: center;
+}

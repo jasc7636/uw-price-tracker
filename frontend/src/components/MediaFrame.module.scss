@@ -1,0 +1,140 @@
+@use '@/styles' as *;
+
+.frame {
+  aspect-ratio: var(--aspect);
+  background: $color-surface-sunken;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-md;
+  margin: 0 auto;
+  overflow: hidden;
+  position: relative;
+  width: min(100%, calc(#{$media-max-height} * var(--aspect)));
+}
+
+.zoomable {
+  @include button-reset;
+  @include focusable;
+  cursor: zoom-in;
+  display: block;
+
+  &:hover .hint {
+    background: $color-accent;
+    color: $color-on-accent;
+  }
+}
+
+.hint {
+  @include text-label;
+  align-items: center;
+  background: $color-surface-raised;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-pill;
+  bottom: $space-2;
+  box-shadow: $shadow-raised;
+  color: $color-accent-text;
+  display: inline-flex;
+  gap: $space-1;
+  padding: $space-1 $space-2;
+  position: absolute;
+  right: $space-2;
+  transition:
+    background $duration-fast $easing,
+    color $duration-fast $easing;
+}
+
+.lightbox {
+  background: $color-lightbox;
+  inset: 0;
+  position: fixed;
+  z-index: $z-lightbox;
+}
+
+.lightboxScroll {
+  cursor: zoom-out;
+  height: 100%;
+  overflow: auto;
+  padding: $space-4;
+}
+
+.lightboxFrame {
+  aspect-ratio: var(--aspect);
+  cursor: default;
+  margin: 0 auto;
+  position: relative;
+  width: min(var(--natural-width), 100%);
+}
+
+.lightboxClose {
+  position: fixed;
+  right: $space-4;
+  top: $space-4;
+}
+
+.hidden {
+  @include visually-hidden;
+}
+
+.svg {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+.dim {
+  fill: $color-overlay-dim;
+  fill-rule: evenodd;
+}
+
+.other {
+  fill: none;
+  stroke: $color-overlay-other;
+  stroke-dasharray: $overlay-dash;
+  stroke-width: $hairline;
+  vector-effect: non-scaling-stroke;
+}
+
+.focus {
+  fill: none;
+  stroke: $color-overlay-box;
+  stroke-width: $overlay-stroke;
+  vector-effect: non-scaling-stroke;
+}
+
+.label {
+  @include text-data($font-size-xs, $weight-bold);
+  background: $color-overlay-label;
+  border-radius: $radius-sm;
+  box-shadow: $shadow-raised;
+  color: $color-overlay-label-text;
+  margin: $space-1 0;
+  max-width: 100%;
+  padding: $space-1 $space-2;
+  position: absolute;
+  white-space: nowrap;
+}
+
+.placeholder {
+  @include text-body($font-size-sm);
+  align-items: center;
+  aspect-ratio: 1 / 1;
+  color: $color-text-muted;
+  display: flex;
+  gap: $space-2;
+  justify-content: center;
+}
+
+.spin {
+  animation: spin $duration-spin linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// At full size the label grows with the image.
+.lightboxFrame .label {
+  @include text-data($font-size-md, $weight-bold);
+  padding: $space-1 $space-3;
+}

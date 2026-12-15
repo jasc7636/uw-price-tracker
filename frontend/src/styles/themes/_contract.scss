@@ -1,0 +1,42 @@
+// Every theme defines exactly these keys. They become CSS custom properties
+// (`--uw-<key>`) and are read by the semantic tokens in ../tokens/.
+$keys: (
+  // Colours: page level (text that sits directly on the page background)
+  'color-page', 'color-page-text', 'color-page-text-muted', 'color-page-heading',
+  // Colours: surfaces (panels, tables, dialogs)
+  'color-surface', 'color-surface-raised', 'color-surface-sunken',
+  'color-header', 'color-header-text', 'color-header-text-muted',
+  'color-text', 'color-text-muted', 'color-text-subtle', 'color-text-heading',
+  'color-border', 'color-border-strong', 'color-divider',
+  'color-row-hover', 'color-row-selected',
+  // Colours: accent and focus
+  'color-accent', 'color-accent-hover', 'color-accent-text', 'color-accent-soft', 'color-on-accent',
+  'color-focus',
+  // Colours: price levels (cheap = buy here, expensive = sell here)
+  'color-buy', 'color-buy-soft', 'color-neutral', 'color-neutral-soft', 'color-sell', 'color-sell-soft',
+  // Colours: states
+  'color-conflict', 'color-conflict-soft', 'color-warning', 'color-warning-soft',
+  'color-edited', 'color-edited-soft', 'color-ok', 'color-ok-soft', 'color-soldout',
+  // Colours: source overlay drawn on screenshots
+  'color-overlay-box', 'color-overlay-other', 'color-overlay-dim',
+  'color-overlay-label', 'color-overlay-label-text',
+  'color-scrim', 'color-lightbox',
+  // Backgrounds (background-image layers, or none)
+  'bg-page', 'bg-surface', 'bg-header', 'bg-button-primary', 'bg-button-primary-hover',
+  // Shadows and frames (box-shadow / text-shadow values, or none)
+  'shadow-surface', 'shadow-raised', 'shadow-dialog', 'shadow-button', 'shadow-inset',
+  'frame-surface', 'heading-shadow',
+  // Typography
+  'font-display', 'font-body', 'font-data', 'font-label',
+  'display-transform', 'display-spacing', 'display-weight',
+  'label-transform', 'label-spacing', 'label-weight', 'label-size',
+  'numeric',
+  'font-size-xs', 'font-size-sm', 'font-size-md', 'font-size-lg',
+  'font-size-xl', 'font-size-2xl', 'font-size-3xl',
+  'line-height-tight', 'line-height-body',
+  'weight-regular', 'weight-medium', 'weight-bold',
+  // Shape and density
+  'radius-sm', 'radius-md', 'radius-lg',
+  'border-width', 'border-width-strong',
+  'control-height', 'control-height-sm', 'row-padding'
+);

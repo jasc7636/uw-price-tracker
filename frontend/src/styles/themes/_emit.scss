@@ -1,0 +1,22 @@
+@use 'sass:list';
+@use 'sass:map';
+@use 'contract';
+
+// Emits a theme map as custom properties, after checking it against the contract.
+@mixin theme($name, $values) {
+  @each $key in contract.$keys {
+    @if not map.has-key($values, $key) {
+      @error "Theme '#{$name}' is missing '#{$key}'.";
+    }
+  }
+  @each $key, $value in $values {
+    @if not list.index(contract.$keys, $key) {
+      @error "Theme '#{$name}' defines unknown key '#{$key}'.";
+    }
+  }
+  [data-theme='#{$name}'] {
+    @each $key, $value in $values {
+      --uw-#{$key}: #{$value};
+    }
+  }
+}

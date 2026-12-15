@@ -1,0 +1,51 @@
+@use '@/styles' as *;
+
+.badge {
+  @include text-label;
+  align-items: center;
+  border: $border-width solid currentColor;
+  border-radius: $radius-pill;
+  display: inline-flex;
+  gap: $space-1;
+  padding: $space-1 $space-2;
+  white-space: nowrap;
+
+  svg {
+    font-size: $icon-sm;
+  }
+}
+
+.conflict {
+  background: $color-conflict-soft;
+  color: $color-conflict;
+}
+
+.warning {
+  background: $color-warning-soft;
+  color: $color-warning;
+}
+
+.edited {
+  background: $color-edited-soft;
+  color: $color-edited;
+}
+
+.ok {
+  background: $color-ok-soft;
+  color: $color-ok;
+}
+
+.soldout {
+  background: $color-conflict-soft;
+  color: $color-soldout;
+}
+
+.neutral {
+  background: $color-neutral-soft;
+  color: $color-neutral;
+}
+
+.accent {
+  background: $color-accent-soft;
+  color: $color-accent-text;
+}

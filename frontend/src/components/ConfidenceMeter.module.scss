@@ -1,0 +1,43 @@
+@use '@/styles' as *;
+
+.meter {
+  align-items: center;
+  display: inline-flex;
+  gap: $space-2;
+}
+
+.track {
+  background: $color-surface-sunken;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-inset;
+  height: $meter-height;
+  overflow: hidden;
+  width: $meter-width;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+}
+
+.value {
+  @include text-data($font-size-xs);
+  color: $color-text-muted;
+}
+
+.high .fill {
+  background: $color-ok;
+}
+
+.mid .fill {
+  background: $color-warning;
+}
+
+.low .fill {
+  background: $color-conflict;
+}
+
+.none {
+  @include text-body($font-size-xs);
+  color: $color-text-subtle;
+}

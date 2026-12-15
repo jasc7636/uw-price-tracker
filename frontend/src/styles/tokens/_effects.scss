@@ -1,0 +1,15 @@
+@use 'theme' as *;
+
+$bg-page: token('bg-page');
+$bg-surface: token('bg-surface');
+$bg-header: token('bg-header');
+$bg-button-primary: token('bg-button-primary');
+$bg-button-primary-hover: token('bg-button-primary-hover');
+
+$shadow-surface: token('shadow-surface');
+$shadow-raised: token('shadow-raised');
+$shadow-dialog: token('shadow-dialog');
+$shadow-button: token('shadow-button');
+$shadow-inset: token('shadow-inset');
+$frame-surface: token('frame-surface');
+$opacity-muted: 0.5;

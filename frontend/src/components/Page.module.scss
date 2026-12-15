@@ -1,0 +1,22 @@
+@use '@/styles' as *;
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: $space-5;
+  margin: 0 auto;
+  max-width: $content-max-width;
+  padding: $space-6 $space-4 $space-16 * 1.5;
+}
+
+.title {
+  @include text-display($font-size-2xl);
+  color: $color-page-heading;
+  text-shadow: $heading-shadow;
+}
+
+.subtitle {
+  @include text-body($font-size-sm);
+  color: $color-page-text-muted;
+  margin-top: $space-1;
+}

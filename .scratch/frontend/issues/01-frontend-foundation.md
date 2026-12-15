@@ -4,29 +4,39 @@
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] **Kept from the prototype:**
+- [x] **Kept from the prototype:**
   - the stack: React 19, Vite, TypeScript, SCSS modules and Radix
   - the theme contract mechanism, the semantic tokens and text mixins, the mixins, and the style-token check
   - every component, the `lib` helpers and the `Api` interface
-- [ ] **Only the ledger theme remains,** and its file keeps the name `_ledger.scss`.
-- [ ] **Removed:**
+- [x] **Only the ledger theme remains,** and its file keeps the name `_ledger.scss`.
+- [x] **Removed:**
   - the tavern, market and chart themes, their textures, and the fonts only they use
   - the prototype switcher, the token specimen and the variants list
   - the prototype-only tokens (bar colours, font, layer)
-- [ ] The `data-theme` attribute is always `ledger`.
-- [ ] **wouter routing:** `/`, `/new`, `/prices`, `/uploads`, `/uploads/:id`, `/routes`, `/map` and `/alliance` each render a placeholder page.
+- [x] The `data-theme` attribute is always `ledger`.
+- [x] **wouter routing:** `/`, `/new`, `/prices`, `/uploads`, `/uploads/:id`, `/routes`, `/map` and `/alliance` each render a placeholder page.
   - The AppBar navigation links to Prices, Uploads, Analyzer, Map and Alliance, and marks the current page.
   - The Upload button links to `/uploads`.
   - One error boundary wraps the page outlet.
-- [ ] **The fake backend (MSW)** intercepts `fetch` and XHR and answers from in-memory state that follows the API contract.
+- [x] **The fake backend (MSW)** intercepts `fetch` and XHR and answers from in-memory state that follows the API contract.
   - It is seeded from the prototype's fixtures (the worker's real OCR results for the tracked test media).
   - It has a controllable clock.
   - It starts with the endpoints the prototype used (alliance, prices, one observation, media). Later tickets extend it.
-- [ ] **Tests:** Vitest and Testing Library render the app at a URL in jsdom, with the fake backend. One smoke test renders the shell and navigates between two pages.
-- [ ] **Running locally:**
+- [x] **Tests:** Vitest and Testing Library render the app at a URL in jsdom, with the fake backend. One smoke test renders the shell and navigates between two pages.
+- [x] **Running locally:**
   - `npm run dev` proxies `/api` to a local stack, by default `https://localhost`, changeable through an environment variable.
   - `npm run dev:mock` runs the app in the browser against the fake backend.
-- [ ] **A CI frontend job** runs typecheck, the style-token check, the tests and the build, and fails when the generated API types differ from a fresh generation from the contract.
-- [ ] The frontend README describes the commands and the styling rules.
+- [x] **A CI frontend job** runs typecheck, the style-token check, the tests and the build, and fails when the generated API types differ from a fresh generation from the contract.
+- [x] The frontend README describes the commands and the styling rules.
+
+## Comments
+
+**Done** in the commit "feat: frontend foundation from the prototype", review fixes included, on `feature/frontend`. Typecheck, style-token check, 17 tests and the build pass.
+
+- The prototype's `PricesPage` was removed: `/prices` is a placeholder like every other page, and its components are kept. Ticket 03 needs it "in the prototype's form", so it has to come back from the `prototype/frontend-visual-design` branch, with `PricesPage.module.scss`.
+- No `ApiContext.Provider` is mounted yet. `SourceSheet` calls `useApi()` and would throw until ticket 03 provides the real client.
+- The AppBar shows on every page, `/` and `/new` included. Landing and redirects are ticket 03.
+- Beyond the ticket: a not-found page for unknown paths; `Range` support on the fake's media endpoint (206/416); and `src/fake/backend.test.ts`, which checks the fake against the contract over `fetch` and XHR only.
+- The fake backend's seed tokens are `SEED` in `frontend/src/fake/seed.ts`. `npm run dev:mock` prints both links in the browser console.

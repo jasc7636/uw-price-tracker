@@ -1,0 +1,6 @@
+// What components import: `@use '@/styles' as *;`
+@forward 'tokens/colors';
+@forward 'tokens/sizes';
+@forward 'tokens/typography';
+@forward 'tokens/effects';
+@forward 'mixins';

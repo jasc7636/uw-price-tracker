@@ -1,0 +1,80 @@
+@use '@/styles' as *;
+
+.meter {
+  align-items: center;
+  display: inline-flex;
+  gap: $space-2;
+}
+
+.value {
+  @include text-data($font-size-sm, $weight-bold);
+  min-width: $pct-value-width;
+  text-align: right;
+}
+
+.track {
+  background: $color-surface-sunken;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-inset;
+  height: $meter-height;
+  position: relative;
+  width: $meter-width;
+}
+
+// The game's base price (100 %).
+.base {
+  background: $color-border-strong;
+  bottom: -$space-1;
+  position: absolute;
+  top: -$space-1;
+  width: $hairline;
+}
+
+.fill {
+  border-radius: $radius-pill;
+  height: 100%;
+  position: absolute;
+  top: 0;
+}
+
+.buy {
+  .value {
+    color: $color-buy;
+  }
+
+  .fill {
+    background: $color-buy;
+  }
+}
+
+.neutral {
+  .value {
+    color: $color-neutral;
+  }
+
+  .fill {
+    background: $color-neutral;
+  }
+}
+
+.sell {
+  .value {
+    color: $color-sell;
+  }
+
+  .fill {
+    background: $color-sell;
+  }
+}
+
+.lg .value {
+  @include text-data($font-size-lg, $weight-bold);
+}
+
+.xl .value {
+  @include text-data($font-size-2xl, $weight-bold);
+}
+
+.compact .track {
+  display: none;
+}

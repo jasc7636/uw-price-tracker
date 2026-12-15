@@ -1,0 +1,11 @@
+@use 'sass:list';
+@use '../themes/contract';
+
+// The value of a theme key, as a CSS custom property. Fails at compile time
+// for keys the theme contract doesn't define.
+@function token($key) {
+  @if not list.index(contract.$keys, $key) {
+    @error "Unknown theme key '#{$key}'.";
+  }
+  @return var(--uw-#{$key});
+}

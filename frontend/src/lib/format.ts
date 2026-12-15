@@ -1,0 +1,67 @@
+const integer = new Intl.NumberFormat('en-US')
+
+export const formatNumber = (n: number) => integer.format(n)
+
+export function formatStock(n: number | null | undefined): string {
+  if (n == null) return '—'
+  if (n === 0) return 'Sold out'
+  return integer.format(n)
+}
+
+export function formatClock(iso: string): string {
+  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+export function formatAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.round((now - new Date(iso).getTime()) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  return `${hours} h ${minutes % 60} min ago`
+}
+
+export function formatCountdown(iso: string, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((new Date(iso).getTime() - now) / 60_000))
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+export function formatFrameTime(ms: number): string {
+  const s = ms / 1000
+  return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
+}
+
+export type PriceLevel = 'buy' | 'neutral' | 'sell'
+
+/** Cheap goods (≤ 95 %) are worth buying, expensive ones (≥ 105 %) worth selling.
+ * Below 90 % is only a city's one fixed specialty good. */
+/** The game keeps prices between 85 % and 110 % of the base price. */
+export const PCT_FLOOR = 85
+export const PCT_CEIL = 110
+export const CHEAP_MAX_PCT = 95
+export const DEAR_MIN_PCT = 105
+
+export function priceLevel(pct: number): PriceLevel {
+  if (pct <= CHEAP_MAX_PCT) return 'buy'
+  if (pct >= DEAR_MIN_PCT) return 'sell'
+  return 'neutral'
+}
+
+export const SCREEN_LABEL: Record<string, string> = {
+  purchase: 'Purchase tab',
+  sell: 'Sell tab',
+  products_info: 'Products Info',
+  unknown: 'Unknown screen',
+}
+
+/** A weight the way the game shows cargo: 950, 507.6K, 1.2M. */
+export function formatWeight(n: number): string {
+  const short = (v: number) => v.toFixed(1).replace(/\.0$/, '')
+  if (n < 1000) return integer.format(n)
+  if (n < 1_000_000) return `${short(n / 1000)}K`
+  return `${short(n / 1_000_000)}M`
+}

@@ -1,0 +1,65 @@
+@use 'theme' as *;
+
+// Page level: text placed directly on the page background.
+$color-page: token('color-page');
+$color-page-text: token('color-page-text');
+$color-page-text-muted: token('color-page-text-muted');
+$color-page-heading: token('color-page-heading');
+
+// Surfaces
+$color-surface: token('color-surface');
+$color-surface-raised: token('color-surface-raised');
+$color-surface-sunken: token('color-surface-sunken');
+$color-header: token('color-header');
+$color-header-text: token('color-header-text');
+$color-header-text-muted: token('color-header-text-muted');
+
+// Text on surfaces
+$color-text: token('color-text');
+$color-text-muted: token('color-text-muted');
+$color-text-subtle: token('color-text-subtle');
+$color-text-heading: token('color-text-heading');
+
+// Lines
+$color-border: token('color-border');
+$color-border-strong: token('color-border-strong');
+$color-divider: token('color-divider');
+$color-row-hover: token('color-row-hover');
+$color-row-selected: token('color-row-selected');
+
+// Accent
+$color-accent: token('color-accent');
+$color-accent-hover: token('color-accent-hover');
+$color-accent-text: token('color-accent-text');
+$color-accent-soft: token('color-accent-soft');
+$color-on-accent: token('color-on-accent');
+$color-focus: token('color-focus');
+
+// Price levels
+$color-buy: token('color-buy');
+$color-buy-soft: token('color-buy-soft');
+$color-neutral: token('color-neutral');
+$color-neutral-soft: token('color-neutral-soft');
+$color-sell: token('color-sell');
+$color-sell-soft: token('color-sell-soft');
+
+// States
+$color-conflict: token('color-conflict');
+$color-conflict-soft: token('color-conflict-soft');
+$color-warning: token('color-warning');
+$color-warning-soft: token('color-warning-soft');
+$color-edited: token('color-edited');
+$color-edited-soft: token('color-edited-soft');
+$color-ok: token('color-ok');
+$color-ok-soft: token('color-ok-soft');
+$color-soldout: token('color-soldout');
+
+// Source overlay on screenshots
+$color-overlay-box: token('color-overlay-box');
+$color-overlay-other: token('color-overlay-other');
+$color-overlay-dim: token('color-overlay-dim');
+$color-overlay-label: token('color-overlay-label');
+$color-overlay-label-text: token('color-overlay-label-text');
+$color-scrim: token('color-scrim');
+$color-lightbox: token('color-lightbox');
+

@@ -1,0 +1,147 @@
+// A fake of the API (/api/v1) for tests and `npm run dev:mock`. MSW request
+// handlers answer from in-memory state, following api/openapi.yaml: tokens
+// and roles, problem+json errors, cycles and consensus. It starts with the
+// endpoints the pages use so far; later work extends it.
+import { http, HttpResponse, type HttpHandler } from 'msw'
+import type { components } from '../api/schema'
+import type { PriceList } from '../api/types'
+import { createClock, cycleAt, type Clock } from './clock'
+import { seed } from './seed'
+import { API, allianceView, consensus, observationView, type Principal, type Role, type State } from './state'
+
+type Problem = components['schemas']['Problem']
+
+export interface FakeBackendOptions {
+  /** The backend's time. Defaults to the system time. */
+  clock?: Clock
+  /** The bytes of a seeded media file. Defaults to an empty file. */
+  loadMedia?: (file: string) => Promise<ArrayBuffer>
+}
+
+export interface FakeBackend {
+  clock: Clock
+  /** The in-memory state the handlers answer from; tests may change it. */
+  state: State
+  handlers: HttpHandler[]
+}
+
+
+function problem(status: number, type: string, detail?: string, init?: { headers?: Record<string, string> }) {
+  const body: Problem = { type: `/problems/${type}`, title: STATUS_TEXT[status] ?? 'Error', status }
+  if (detail) body.detail = detail
+  return HttpResponse.json(body, {
+    status,
+    headers: { 'Content-Type': 'application/problem+json', ...init?.headers },
+  })
+}
+
+const STATUS_TEXT: Record<number, string> = {
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  416: 'Range Not Satisfiable',
+}
+
+/** The whole file, or the one byte range asked for (`bytes=a-b`, `bytes=a-`, `bytes=-n`). */
+function mediaResponse(file: ArrayBuffer, contentType: string, range: string | null) {
+  const size = file.byteLength
+  const match = range?.match(/^bytes=(\d*)-(\d*)$/)
+  if (!match || (!match[1] && !match[2])) {
+    return new HttpResponse(file, { headers: { 'Content-Type': contentType, 'Accept-Ranges': 'bytes' } })
+  }
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]))
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1
+  if (start >= size || start > end) {
+    return problem(416, 'range-not-satisfiable', undefined, { headers: { 'Content-Range': `bytes */${size}` } })
+  }
+  return new HttpResponse(file.slice(start, end + 1), {
+    status: 206,
+    headers: { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${size}` },
+  })
+}
+
+const unauthorized = () =>
+  problem(401, 'unauthorized', 'The token is missing, unknown or no longer valid.', {
+    headers: { 'WWW-Authenticate': 'Bearer realm="api"' },
+  })
+
+export function createFakeBackend({ clock = createClock(), loadMedia = async () => new ArrayBuffer(0) }: FakeBackendOptions = {}): FakeBackend {
+  const state = seed(clock.now())
+
+  /** The caller, from the bearer header or ?token=, if its role may make this call; else the error response. */
+  function authorize(request: Request, roles: Role[]): Principal | Response {
+    const tokens: string[] = []
+    const [scheme, value] = (request.headers.get('Authorization') ?? '').split(' ')
+    if (scheme?.toLowerCase() === 'bearer' && value?.trim()) tokens.push(value.trim())
+    tokens.push(...new URL(request.url).searchParams.getAll('token').filter(Boolean))
+    if (tokens.length === 0) return unauthorized()
+    if (tokens.some((t) => t !== tokens[0])) return problem(400, 'bad-request', 'The bearer token and the token parameter differ.')
+    const principal = state.tokens.get(tokens[0]!)
+    if (!principal) return unauthorized()
+    if (!roles.includes(principal.role)) return problem(403, 'forbidden', `A ${principal.role} token doesn't allow this operation.`)
+    return principal
+  }
+
+  type Params = Record<string, string | readonly string[] | undefined>
+  type Resolver = (call: { request: Request; params: Params; principal: Principal }) => Response | Promise<Response>
+
+  /** A resolver for callers whose token has one of `roles`; any other caller gets authorize()'s error. */
+  const allow =
+    (roles: Role[], resolve: Resolver) =>
+    ({ request, params }: { request: Request; params: Params }) => {
+      const principal = authorize(request, roles)
+      return principal instanceof Response ? principal : resolve({ request, params, principal })
+    }
+  const readers: Role[] = ['member', 'admin']
+
+  const findObservation = (principal: Principal, id: Params[string]) =>
+    state.observations.find((o) => o.id === id && o.allianceId === principal.allianceId)
+
+  const handlers: HttpHandler[] = [
+    http.get(
+      `${API}/alliances`,
+      allow(readers, ({ request, principal }) =>
+        HttpResponse.json(allianceView(state, principal, new URL(request.url).origin, clock.now())),
+      ),
+    ),
+
+    http.get(
+      `${API}/prices`,
+      allow(readers, ({ request, principal }) => {
+        const now = clock.now()
+        const params = new URL(request.url).searchParams
+        const city = params.get('city')
+        const item = params.get('item')
+        const prices = consensus(state, principal.allianceId, now).prices.filter(
+          (p) => (!city || p.city === city) && (!item || p.item === item),
+        )
+        const body: PriceList = { valid_until: cycleAt(now).end.toISOString(), prices }
+        return HttpResponse.json(body)
+      }),
+    ),
+
+    http.get(
+      `${API}/observations/:oid`,
+      allow(readers, ({ params, principal }) => {
+        const obs = findObservation(principal, params.oid)
+        if (!obs) return problem(404, 'not-found', 'The alliance has no such observation.')
+        return HttpResponse.json(observationView(state, obs, clock.now()))
+      }),
+    ),
+
+    http.get(
+      `${API}/observations/:oid/media`,
+      allow(readers, async ({ request, params, principal }) => {
+        const obs = findObservation(principal, params.oid)
+        if (!obs?.media) return problem(404, 'not-found', 'The alliance has no such observation, or its file is not available.')
+        return mediaResponse(await loadMedia(obs.media.file), obs.media.contentType, request.headers.get('Range'))
+      }),
+    ),
+
+    // Like the server: any other API path is a problem+json 404.
+    http.all(`${API}/*`, () => problem(404, 'not-found')),
+  ]
+
+  return { clock, state, handlers }
+}

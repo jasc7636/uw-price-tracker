@@ -1,3 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+
+# Local settings for `npm run dev`, e.g. API_PROXY_TARGET
+.env.local
+.env.*.local

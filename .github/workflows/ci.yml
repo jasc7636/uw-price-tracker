@@ -55,6 +55,28 @@ jobs:
         working-directory: .
         run: docker build -f server/Dockerfile -t uw-server .
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Generated API types are up to date with the contract
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/api/schema.d.ts
+      - run: npm run typecheck
+      - run: npm run check:styles
+      - run: npm test
+      - run: npm run build
+
   worker-image:
     runs-on: ubuntu-latest
     steps:

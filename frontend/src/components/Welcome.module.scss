@@ -1,0 +1,58 @@
+@use '@/styles' as *;
+
+.welcome {
+  align-items: start;
+  background: $color-accent-soft;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-lg;
+  color: $color-page-text;
+  display: grid;
+  gap: $space-3 $space-4;
+  grid-template-columns: auto 1fr auto;
+  padding: $space-4 $space-5;
+}
+
+.icon {
+  color: $color-accent;
+  font-size: $icon-lg;
+}
+
+.title {
+  @include text-display($font-size-md);
+  color: $color-page-heading;
+  margin-bottom: $space-1;
+}
+
+.text {
+  @include text-body($font-size-sm);
+  color: $color-page-text-muted;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-5;
+  grid-column: 2 / -1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  @include text-body($font-size-sm);
+  align-items: center;
+  display: flex;
+  gap: $space-2;
+}
+
+.number {
+  @include text-data($font-size-xs, $weight-bold);
+  align-items: center;
+  background: $color-accent;
+  border-radius: $radius-pill;
+  color: $color-on-accent;
+  display: inline-flex;
+  height: $icon-lg;
+  justify-content: center;
+  width: $icon-lg;
+}

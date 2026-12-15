@@ -1,0 +1,81 @@
+@use '@/styles' as *;
+
+.bar {
+  @include surface;
+  display: grid;
+  gap: $space-4;
+  grid-template-columns: 1fr;
+  padding: $space-4 $space-5;
+
+  @include bp-up('md') {
+    align-items: center;
+    grid-template-columns: auto 1fr;
+  }
+}
+
+.cycle {
+  align-items: center;
+  display: flex;
+  gap: $space-3;
+}
+
+.clock {
+  color: $color-accent;
+  flex: none;
+  font-size: $icon-lg;
+}
+
+.label {
+  @include text-label;
+  color: $color-text-muted;
+}
+
+.until {
+  @include text-data($font-size-lg, $weight-bold);
+  color: $color-text-heading;
+}
+
+.countdown {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+}
+
+.stats {
+  display: grid;
+  gap: $space-3;
+  grid-template-columns: repeat(2, 1fr);
+
+  @include bp-up('sm') {
+    grid-template-columns: repeat(4, auto);
+    justify-content: end;
+  }
+}
+
+.stat {
+  border-left: $border-width solid $color-divider;
+  padding-left: $space-3;
+}
+
+.value {
+  @include text-data($font-size-xl, $weight-bold);
+  align-items: center;
+  color: $color-text-heading;
+  display: flex;
+  gap: $space-2;
+}
+
+.conflict .value {
+  color: $color-conflict;
+}
+
+.spin {
+  animation: spin $duration-spin linear infinite;
+  color: $color-accent;
+  font-size: $icon-md;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

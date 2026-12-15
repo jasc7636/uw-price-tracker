@@ -1,0 +1,87 @@
+@use '@/styles' as *;
+
+.button {
+  @include button-reset;
+  @include text-label;
+  @include focusable;
+  align-items: center;
+  border: $border-width solid transparent;
+  border-radius: $radius-md;
+  display: inline-flex;
+  gap: $space-2;
+  height: $control-height;
+  justify-content: center;
+  padding: 0 $space-4;
+  text-decoration: none;
+  transition:
+    background $duration-fast $easing,
+    border-color $duration-fast $easing,
+    color $duration-fast $easing;
+  white-space: nowrap;
+
+  svg {
+    font-size: $icon-md;
+  }
+}
+
+.sm {
+  gap: $space-1;
+  height: $control-height-sm;
+  padding: 0 $space-3;
+}
+
+.iconOnly {
+  padding: 0;
+  width: $control-height;
+
+  &.sm {
+    width: $control-height-sm;
+  }
+}
+
+.primary {
+  background: $bg-button-primary;
+  border-color: $color-accent;
+  box-shadow: $shadow-button;
+  color: $color-on-accent;
+
+  &:hover {
+    background: $bg-button-primary-hover;
+  }
+}
+
+.secondary {
+  background: transparent;
+  border-color: $color-border-strong;
+  color: $color-accent-text;
+
+  &:hover {
+    background: $color-accent-soft;
+    border-color: $color-accent;
+  }
+}
+
+.ghost {
+  background: transparent;
+  color: $color-text-muted;
+
+  &:hover {
+    background: $color-row-hover;
+    color: $color-text;
+  }
+}
+
+// On the page background or in the header rather than on a surface.
+.onPage {
+  &.secondary {
+    color: $color-page-heading;
+  }
+
+  &.ghost {
+    color: $color-page-text-muted;
+
+    &:hover {
+      color: $color-page-text;
+    }
+  }
+}

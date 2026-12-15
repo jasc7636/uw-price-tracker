@@ -1,0 +1,107 @@
+@use '@/styles' as *;
+
+.range {
+  align-items: center;
+  background: $color-surface-sunken;
+  border: $border-width solid $color-border;
+  border-radius: $radius-md;
+  box-shadow: $shadow-inset;
+  display: flex;
+  gap: $space-3;
+  height: $control-height;
+  padding: 0 $space-4 0 $space-3;
+}
+
+.label {
+  @include text-label;
+  color: $color-text-muted;
+  white-space: nowrap;
+}
+
+.values {
+  @include text-data($font-size-sm, $weight-bold);
+  align-items: center;
+  color: $color-text-muted;
+  display: inline-flex;
+  gap: $space-1;
+  white-space: nowrap;
+}
+
+.input {
+  @include text-data($font-size-sm, $weight-bold);
+  background: $color-surface-raised;
+  border: $border-width solid $color-border;
+  border-radius: $radius-sm;
+  color: $color-text-heading;
+  height: calc(#{$control-height-sm} * 0.85);
+  padding: 0;
+  text-align: center;
+  width: $pct-input-width;
+
+  &:hover {
+    border-color: $color-border-strong;
+  }
+
+  &:focus-visible,
+  &:focus {
+    @include focus-ring;
+    border-color: $color-accent;
+  }
+}
+
+.root {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  height: $slider-thumb;
+  min-width: $slider-width * 0.6;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+
+  @include bp-up('lg') {
+    width: $slider-width;
+  }
+}
+
+// Coloured from cheap (buy) through neutral to dear (sell).
+.track {
+  background: linear-gradient(90deg, $color-buy-soft, $color-neutral-soft 60%, $color-sell-soft);
+  border: $border-width solid $color-divider;
+  border-radius: $radius-pill;
+  flex: 1;
+  height: $meter-height * 1.5;
+  position: relative;
+}
+
+.fill {
+  background: $color-accent;
+  border-radius: $radius-pill;
+  height: 100%;
+  position: absolute;
+}
+
+// The game's base price (100 %).
+.base {
+  background: $color-border-strong;
+  bottom: -$space-1;
+  position: absolute;
+  top: -$space-1;
+  width: $hairline;
+}
+
+.thumb {
+  @include focusable;
+  background: $bg-button-primary, $color-accent;
+  border: $border-width-strong solid $color-surface-raised;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-button;
+  cursor: grab;
+  display: block;
+  height: $slider-thumb;
+  width: $slider-thumb;
+
+  &:active {
+    cursor: grabbing;
+  }
+}

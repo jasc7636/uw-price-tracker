@@ -10,7 +10,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `rules/`    | Shared game data (`rules.json`: cities, goods, weights, base prices, plausibility limits) and its JSON Schema. Read by the server and the worker. |
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
-| `frontend/` | Web app, served by the Go server. Not started yet.                                             |
+| `frontend/` | Web app (React, Vite), to be served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
 | `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile`), and the end-to-end smoke test (`smoke_test.py`). |
 | `docs/`     | Notes for working on the repository.                                                           |
 

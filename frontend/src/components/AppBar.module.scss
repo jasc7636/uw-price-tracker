@@ -1,0 +1,90 @@
+@use '@/styles' as *;
+
+.bar {
+  background: $bg-header, $color-header;
+  border-bottom: $border-width-strong solid $color-accent;
+  color: $color-header-text;
+  position: sticky;
+  top: 0;
+  z-index: $z-header;
+}
+
+.inner {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-6;
+  margin: 0 auto;
+  max-width: $content-max-width;
+  padding: $space-3 $space-4;
+}
+
+.brand {
+  align-items: center;
+  display: flex;
+  gap: $space-3;
+  margin-right: auto;
+  min-width: 0;
+}
+
+.mark {
+  color: $color-accent;
+  flex: none;
+  font-size: $icon-lg * 1.4;
+}
+
+.title {
+  @include text-display($font-size-lg);
+  color: $color-header-text;
+  text-shadow: $heading-shadow;
+  white-space: nowrap;
+}
+
+.alliance {
+  @include text-body($font-size-xs);
+  color: $color-header-text-muted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav {
+  display: flex;
+  gap: $space-1;
+  order: 3;
+  overflow-x: auto;
+  scrollbar-width: none;
+  width: 100%;
+
+  @include bp-up('md') {
+    order: 0;
+    width: auto;
+  }
+}
+
+.link {
+  @include text-label;
+  @include focusable;
+  border-bottom: $border-width-strong solid transparent;
+  color: $color-header-text-muted;
+  padding: $space-2 $space-3;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    color: $color-header-text;
+  }
+
+  &[aria-current='page'] {
+    border-bottom-color: $color-accent;
+    color: $color-header-text;
+  }
+}
+
+.uploadLabel {
+  display: none;
+
+  @include bp-up('sm') {
+    display: inline;
+  }
+}
