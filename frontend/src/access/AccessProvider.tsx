@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { createApi } from '../api/client'
 import { ApiContext } from '../api/context'
-import { createTokenStore, type StoredAlliance } from './tokenStore'
+import { createAllianceApi } from './allianceApi'
+import { createTokenStore, type StoredAlliance, type TokenStore } from './tokenStore'
 import { useLinkFlow, type LinkFlow } from './useLinkFlow'
 
 interface Access extends LinkFlow {
@@ -13,6 +13,7 @@ interface Access extends LinkFlow {
   alliances: StoredAlliance[]
   activate(allianceId: string): void
   forget(allianceId: string): void
+  tokenStore: TokenStore
 }
 
 const AccessContext = createContext<Access | null>(null)
@@ -31,7 +32,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   const linkFlow = useLinkFlow(store)
 
   const token = alliance?.token
-  const api = useMemo(() => (token ? createApi(token, { onUnauthorized: () => store.markInvalid(token) }) : null), [token, store])
+  const api = useMemo(() => (token ? createAllianceApi(token, store) : null), [token, store])
 
   return (
     <AccessContext.Provider
@@ -41,6 +42,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
         alliances,
         activate: store.activate,
         forget: store.forget,
+        tokenStore: store,
         ...linkFlow,
       }}
     >

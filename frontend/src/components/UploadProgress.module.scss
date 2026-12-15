@@ -1,0 +1,108 @@
+@use '@/styles' as *;
+
+.panel {
+  @include surface;
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  padding: $space-4 $space-5;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.request {
+  align-items: baseline;
+  display: grid;
+  gap: $space-1 $space-3;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.name {
+  @include text-data($font-size-sm);
+  color: $color-text-heading;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+}
+
+.track {
+  background: $color-surface-sunken;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-inset;
+  grid-column: 1 / -1;
+  height: $meter-height;
+  overflow: hidden;
+}
+
+.fill {
+  background: $color-accent;
+  display: block;
+  height: 100%;
+  transition: width $duration-base $easing;
+}
+
+.held {
+  border-top: $border-width solid $color-divider;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  padding-top: $space-3;
+}
+
+.problem {
+  @include text-body($font-size-sm);
+  align-items: start;
+  display: flex;
+  gap: $space-2;
+
+  svg {
+    color: $color-warning;
+    flex: none;
+    font-size: $icon-md;
+    margin-top: $space-1;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: $space-2;
+  justify-content: flex-end;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+}
+
+.summary {
+  @include text-body($font-size-sm);
+  align-items: center;
+  display: flex;
+  gap: $space-3;
+  justify-content: space-between;
+}
+
+.result {
+  border-top: $border-width solid $color-divider;
+  display: flex;
+  flex-direction: column;
+  padding-top: $space-2;
+}
+
+.link {
+  @include focusable;
+  color: $color-accent-text;
+}

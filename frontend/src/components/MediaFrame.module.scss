@@ -124,13 +124,7 @@
 }
 
 .spin {
-  animation: spin $duration-spin linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  @include spin;
 }
 
 // At full size the label grows with the image.

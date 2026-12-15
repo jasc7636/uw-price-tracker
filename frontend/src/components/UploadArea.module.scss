@@ -1,0 +1,36 @@
+@use '@/styles' as *;
+
+.area {
+  @include surface;
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  padding: $space-6 $space-5;
+  text-align: center;
+}
+
+.dragging {
+  border-color: $color-accent;
+  outline: $border-width-strong dashed $color-accent;
+}
+
+.icon {
+  color: $color-accent;
+  font-size: $icon-lg * 1.4;
+}
+
+.hint {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+  max-width: $text-max-width;
+}
+
+// Phones can neither drop nor paste files.
+.desktop {
+  display: none;
+
+  @include bp-up('md') {
+    display: inline;
+  }
+}

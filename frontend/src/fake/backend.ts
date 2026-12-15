@@ -19,6 +19,7 @@ import {
   type Role,
   type State,
 } from './state'
+import { deleteObservation, receiveUpload, workQueue } from './uploads'
 
 export interface FakeBackendOptions {
   /** The backend's time. Defaults to the system time. */
@@ -34,9 +35,10 @@ export interface FakeBackend {
   handlers: HttpHandler[]
 }
 
-function problem(status: number, type: string, detail?: string, init?: { headers?: Record<string, string> }) {
+function problem(status: number, type: string, detail?: string, init?: { headers?: Record<string, string>; errors?: Problem['errors'] }) {
   const body: Problem = { type: `/problems/${type}`, title: STATUS_TEXT[status] ?? 'Error', status }
   if (detail) body.detail = detail
+  if (init?.errors) body.errors = init.errors
   return HttpResponse.json(body, {
     status,
     headers: { 'Content-Type': 'application/problem+json', ...init?.headers },
@@ -48,7 +50,10 @@ const STATUS_TEXT: Record<number, string> = {
   401: 'Unauthorized',
   403: 'Forbidden',
   404: 'Not Found',
+  413: 'Payload Too Large',
+  415: 'Unsupported Media Type',
   416: 'Range Not Satisfiable',
+  429: 'Too Many Requests',
 }
 
 /** The whole file, or the one byte range asked for (`bytes=a-b`, `bytes=a-`, `bytes=-n`). */
@@ -76,6 +81,8 @@ const QUERY_VALUES: Record<string, string[]> = {
   format: ['json', 'csv'],
   cycle: ['current', 'all'],
 }
+
+const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/
 
 /** A 400 when a query parameter has a value the contract doesn't know. */
 function badQuery(params: URLSearchParams): Response | null {
@@ -115,6 +122,7 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
   const allow =
     (roles: Role[], resolve: Resolver) =>
     ({ request, params }: { request: Request; params: Params }) => {
+      workQueue(state, clock.now())
       const principal = authorize(request, roles)
       return principal instanceof Response ? principal : resolve({ request, params, principal })
     }
@@ -158,7 +166,9 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
         if (refused) return refused
         const limit = Number(params.get('limit') ?? 50)
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) return problem(400, 'bad-request', 'limit must be between 1 and 200.')
-        const filter = { city: params.get('city'), item: params.get('item'), currentCycle: params.get('cycle') === 'current' }
+        const ids = params.getAll('id')
+        if (ids.length > 200 || ids.some((id) => !ULID.test(id))) return problem(400, 'bad-request', 'id must be up to 200 observation IDs.')
+        const filter = { ids, city: params.get('city'), item: params.get('item'), currentCycle: params.get('cycle') === 'current' }
         const all = listObservations(state, principal.allianceId, filter, now)
         // The cursor is the ID of the last observation of the page before.
         const cursor = params.get('cursor')
@@ -182,12 +192,38 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
       }),
     ),
 
+    http.delete(
+      `${API}/observations/:oid`,
+      allow(['admin', 'edit'], ({ params, principal }) => {
+        const obs = findObservation(principal, params.oid)
+        if (!obs) return problem(404, 'not-found', 'The alliance has no such observation.')
+        if (principal.role === 'edit' && !principal.covers?.includes(obs.id)) {
+          return problem(403, 'forbidden', 'This edit token covers only the observations of the upload it came with.')
+        }
+        deleteObservation(state, obs.id)
+        return new HttpResponse(null, { status: 204 })
+      }),
+    ),
+
+    http.post(
+      `${API}/uploads`,
+      allow(readers, async ({ request, principal }) => {
+        const files = (await request.formData()).getAll('files').filter((part) => typeof part !== 'string')
+        const answer = await receiveUpload(state, principal.allianceId, files, clock.now())
+        if (answer.status === 202) return HttpResponse.json(answer.result, { status: 202 })
+        return problem(answer.status, answer.type, answer.detail, {
+          errors: 'errors' in answer ? answer.errors : undefined,
+          headers: 'retryAfter' in answer ? { 'Retry-After': String(answer.retryAfter) } : undefined,
+        })
+      }),
+    ),
+
     http.get(
       `${API}/observations/:oid/media`,
       allow(readers, async ({ request, params, principal }) => {
         const obs = findObservation(principal, params.oid)
         if (!obs?.media) return problem(404, 'not-found', 'The alliance has no such observation, or its file is not available.')
-        return mediaResponse(await loadMedia(obs.media.file), obs.media.contentType, request.headers.get('Range'))
+        return mediaResponse(obs.media.bytes ?? (await loadMedia(obs.media.file)), obs.media.contentType, request.headers.get('Range'))
       }),
     ),
 

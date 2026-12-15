@@ -1,5 +1,5 @@
 // The market page: its filters, the CSV download, staying fresh, and where a price comes from.
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -7,20 +7,15 @@ import { createFakeBackend } from './fake/backend'
 import { SEED, SEED_MEDIA } from './fake/seed'
 import { recordDownloads } from './test/downloads'
 import { loadImages } from './test/images'
+import { openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
-import { storeAlliances } from './test/storedAlliances'
-import { UPLOADS_CHANNEL, type UploadEvent } from './uploads/uploadEvents'
+import { broadcast, setVisible } from './test/tabs'
+import { passSeconds, startAt } from './test/time'
 
 afterEach(() => {
   vi.useRealTimers()
 })
-
-/** Opens a page as a member who has been here before. */
-function openAsMember(url: string, options?: Parameters<typeof renderApp>[1]) {
-  storeAlliances({ allianceId: SEED.alliance.id, name: SEED.alliance.name, role: 'member', token: SEED.memberToken, invalid: false })
-  return renderApp(url, options)
-}
 
 /** The rows of the price table, as [good, city]. */
 const shownPrices = () =>
@@ -150,28 +145,9 @@ test('a CSV download that fails says so', async () => {
 
 // ---- Staying fresh ----
 
-/** Sets the time of the app and the fake backend. It runs on from there; `pass` skips ahead. */
-function startAt(time: string) {
-  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-  vi.setSystemTime(time)
-}
-const pass = (minutes: number) => act(() => vi.advanceTimersByTimeAsync(minutes * 60_000))
+const pass = (minutes: number) => passSeconds(minutes * 60)
 
 const priceRequests = (requests: Request[]) => requests.filter((r) => new URL(r.url).pathname === '/api/v1/prices').length
-
-function setVisible(visible: boolean) {
-  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visible ? 'visible' : 'hidden')
-  act(() => {
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-}
-
-/** Sends an event the way the tab that follows the uploads does. */
-function broadcast(event: UploadEvent) {
-  const channel = new BroadcastChannel(UPLOADS_CHANNEL)
-  channel.postMessage(event)
-  channel.close()
-}
 
 test('the prices reload by themselves after the reset, keeping the filters', async () => {
   startAt('2026-12-01T13:50:00Z')

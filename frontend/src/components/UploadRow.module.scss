@@ -1,0 +1,89 @@
+@use '@/styles' as *;
+
+.row {
+  align-items: start;
+  border-top: $border-width solid $color-divider;
+  display: grid;
+  gap: $space-2 $space-3;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: $space-3 0;
+
+  &:first-child {
+    border-top: 0;
+  }
+
+  @include bp-up('md') {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+}
+
+.thumb {
+  align-items: center;
+  background: $color-surface-sunken;
+  border: $border-width solid $color-border;
+  border-radius: $radius-sm;
+  color: $color-accent;
+  display: flex;
+  font-size: $icon-lg;
+  height: $thumb-size;
+  justify-content: center;
+  overflow: hidden;
+  width: $thumb-size;
+
+  img,
+  video {
+    height: 100%;
+    object-fit: cover;
+    width: 100%;
+  }
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  @include text-data($font-size-sm);
+  @include focusable;
+  color: $color-text-heading;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail {
+  @include text-body($font-size-xs);
+  color: $color-text-muted;
+}
+
+.readings {
+  @include text-body($font-size-xs);
+  color: $color-text;
+}
+
+.cities {
+  font-weight: $weight-bold;
+}
+
+.problem {
+  @include text-body($font-size-xs);
+  color: $color-conflict;
+}
+
+.status {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+  grid-column: 2;
+
+  @include bp-up('md') {
+    grid-column: auto;
+  }
+}
+
+.processing svg {
+  @include spin;
+}

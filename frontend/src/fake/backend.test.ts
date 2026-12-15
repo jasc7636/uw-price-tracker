@@ -1,7 +1,8 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, Observation, ObservationList, PriceList } from '../api/types'
+import type { Alliance, Observation, ObservationList, PriceList, UploadResult } from '../api/types'
+import { cutOffPngFile, mp4File, pngFile } from '../test/files'
 import { server } from '../test/server'
 import { appUrl } from '../test/url'
 import { createFakeBackend, type FakeBackend } from './backend'
@@ -206,6 +207,157 @@ describe('observations', () => {
     expect(response.headers.get('Content-Range')).toBe('bytes 2-5/10')
     expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([2, 3, 4, 5])
     expect((await get(`/observations/${seededId(5)}/media`, SEED.memberToken, { headers: { Range: 'bytes=20-' } })).status).toBe(416)
+  })
+})
+
+describe('uploads', () => {
+  /** Uploads files with XHR: the app does too, and jsdom's FormData is not the one Node's fetch knows. */
+  async function upload(files: File[], token: string = SEED.memberToken) {
+    const body = new FormData()
+    for (const file of files) body.append('files', file)
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', appUrl('/api/v1/uploads'))
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    const loaded = new Promise((resolve) => xhr.addEventListener('loadend', resolve))
+    xhr.send(body)
+    await loaded
+    return { status: xhr.status, retryAfter: xhr.getResponseHeader('Retry-After'), body: JSON.parse(xhr.responseText) }
+  }
+  const accepted = async (files: File[], token?: string) => (await upload(files, token)).body as UploadResult
+
+  const observation = async (id: string) => (await (await get(`/observations/${id}`)).json()) as Observation
+  const remove = (id: string, token: string) => get(`/observations/${id}`, token, { method: 'DELETE' })
+
+  test('new files become queued observations, covered by one edit token', async () => {
+    const { status, body } = await upload([pngFile('a.png'), mp4File('b.mp4')])
+
+    expect(status).toBe(202)
+    expect(body).toEqual({
+      edit_token: expect.stringMatching(/^uwe_/),
+      observations: [
+        { file: 'a.png', id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/), kind: 'image', status: 'queued', duplicate: false, editable: true },
+        { file: 'b.mp4', id: expect.any(String), kind: 'video', status: 'queued', duplicate: false, editable: true },
+      ],
+    })
+    expect(await observation(body.observations[0].id)).toMatchObject({
+      file_name: 'a.png',
+      status: 'queued',
+      uploaded_at: expect.stringMatching(/^2026-12-01T12:30:/),
+      readings: [],
+    })
+  })
+
+  test('a file the alliance has already is a duplicate, and needs no edit token', async () => {
+    const first = await accepted([pngFile('a.png', 'same'), pngFile('copy.png', 'same')])
+    const id = first.observations[0]!.id
+    expect(first.observations[1]).toMatchObject({ id, duplicate: true, editable: false })
+
+    const second = await accepted([pngFile('again.png', 'same')])
+    expect(second).toEqual({ observations: [{ file: 'again.png', id, kind: 'image', status: 'queued', duplicate: true, editable: false }] })
+
+    expect((await accepted([pngFile('a.png', 'same')], SEED.secondMemberToken)).observations[0]).toMatchObject({ duplicate: false })
+  })
+
+  test('a file that is not accepted gives its reason next to the accepted ones', async () => {
+    backend.state.limits.maxFileBytes = 100
+    const { status, body } = await upload([
+      pngFile('a.png'),
+      new File(['hello'], 'notes.png'),
+      pngFile('huge.png', 'x'.repeat(100)),
+      mp4File('long.mp4', 181),
+      cutOffPngFile('cut.png'),
+    ])
+
+    expect(status).toBe(202)
+    expect((body as UploadResult).observations.map((o) => [o.file, o.error?.type])).toEqual([
+      ['a.png', undefined],
+      ['notes.png', 'unsupported_media_type'],
+      ['huge.png', 'file_too_large'],
+      ['long.mp4', 'video_too_long'],
+      ['cut.png', 'unreadable'],
+    ])
+  })
+
+  test.each([
+    [415, [new File(['hello'], 'a.txt')], 'unsupported_media_type'],
+    [413, [pngFile('huge.png', 'x'.repeat(100))], 'file_too_large'],
+    [400, [mp4File('long.mp4', 181)], 'video_too_long'],
+  ])('a %i when no file is accepted, with each reason', async (status, files, type) => {
+    backend.state.limits.maxFileBytes = 100
+    const refused = await upload(files)
+    expect(refused.status).toBe(status)
+    expect(refused.body.errors).toEqual([{ pointer: '/files/0', detail: expect.stringMatching(`^${type}: .`) }])
+  })
+
+  test('a request over the size limit is a 413 without reasons, one with more than 20 files a 400', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => pngFile(`${i}.png`))
+    expect((await upload(many)).status).toBe(400)
+
+    backend.state.limits.maxRequestBytes = 80
+    const tooLarge = await upload([pngFile('a.png'), pngFile('b.png'), pngFile('c.png')])
+    expect(tooLarge.status).toBe(413)
+    expect(tooLarge.body.errors).toBeUndefined()
+  })
+
+  test('an upload that would exceed the queue cap is a 429, and nothing of it is stored', async () => {
+    backend.state.limits.queuePerAlliance = 2
+    await upload([pngFile('a.png')])
+
+    const refused = await upload([pngFile('b.png'), pngFile('c.png')])
+    expect(refused).toMatchObject({ status: 429, retryAfter: '30', body: { type: '/problems/queue-full', detail: expect.stringContaining('at most 2 files') } })
+    expect((await (await get('/observations')).json()).observations).toHaveLength(7)
+
+    expect((await upload([pngFile('b.png'), pngFile('a.png')])).status).toBe(202)
+    expect((await upload([pngFile('a.png')])).status).toBe(429)
+  })
+
+  test('an upload is read as time passes: queued, processing, then done with its prices', async () => {
+    const [first, second] = (await accepted([pngFile('a.png'), pngFile('b.png')], SEED.secondMemberToken)).observations
+    const status = async (id: string) => ((await (await get(`/observations/${id}`, SEED.secondMemberToken)).json()) as Observation).status
+
+    expect([await status(first!.id!), await status(second!.id!)]).toEqual(['queued', 'queued'])
+    backend.clock.advance(3_000)
+    expect([await status(first!.id!), await status(second!.id!)]).toEqual(['processing', 'queued'])
+    backend.clock.advance(4_000)
+    expect([await status(first!.id!), await status(second!.id!)]).toEqual(['done', 'processing'])
+    const list = (await (await get('/prices', SEED.secondMemberToken)).json()) as PriceList
+    expect(list.prices.length).toBeGreaterThan(0)
+  })
+
+  test('a file with "fail" in its name fails with an error', async () => {
+    const id = (await accepted([pngFile('fail.png')])).observations[0]!.id!
+    backend.clock.advance(10_000)
+    expect(await observation(id)).toMatchObject({ status: 'failed', error: "The file can't be read as an image.", readings: [] })
+  })
+
+  test('the list filters by id, and leaves unknown ones out', async () => {
+    const page = (await (await get(`/observations?id=${seededId(0)}&id=${seededId(3)}&id=01JF0000000000000000000000`)).json()) as ObservationList
+    expect(page.observations.map((o) => o.id)).toEqual([seededId(3), seededId(0)])
+    expect((await get(`/observations?${'id=01JF0000000000000000000000&'.repeat(201)}`)).status).toBe(400)
+    expect((await get('/observations?id=x')).status).toBe(400)
+  })
+
+  test('an observation is deleted with the admin token, or the edit token that covers it', async () => {
+    const first = await accepted([pngFile('a.png'), pngFile('b.png')])
+    const other = await accepted([pngFile('c.png')])
+    const [a, b] = first.observations.map((o) => o.id!)
+
+    expect((await remove(a!, SEED.memberToken)).status).toBe(403)
+    expect((await remove(a!, other.edit_token!)).status).toBe(403)
+    expect((await remove(a!, first.edit_token!)).status).toBe(204)
+    expect((await get(`/observations/${a}`)).status).toBe(404)
+    expect((await remove(a!, first.edit_token!)).status).toBe(404)
+    expect((await remove(b!, SEED.adminToken)).status).toBe(204)
+    // Nothing is left that the token covers.
+    expect((await remove(b!, first.edit_token!)).status).toBe(401)
+  })
+
+  test('the media of an upload is the uploaded file', async () => {
+    const file = pngFile('a.png')
+    const id = (await accepted([file])).observations[0]!.id!
+    const response = await get(`/observations/${id}/media`)
+    expect(response.headers.get('Content-Type')).toBe('image/png')
+    expect((await response.arrayBuffer()).byteLength).toBe(file.size)
   })
 })
 

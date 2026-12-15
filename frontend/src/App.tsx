@@ -14,14 +14,17 @@ import { PricesPage } from './pages/PricesPage'
 import { RoutesPage } from './pages/RoutesPage'
 import { UploadDetailPage } from './pages/UploadDetailPage'
 import { UploadsPage } from './pages/UploadsPage'
+import { UploadsProvider } from './uploads/UploadsProvider'
 
 export function App() {
   return (
     <AccessProvider>
       <TooltipProvider>
-        <AppBar />
-        <LinkMessages />
-        <PageOutlet />
+        <UploadsProvider>
+          <AppBar />
+          <LinkMessages />
+          <PageOutlet />
+        </UploadsProvider>
       </TooltipProvider>
     </AccessProvider>
   )

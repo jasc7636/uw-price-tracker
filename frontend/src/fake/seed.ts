@@ -58,47 +58,55 @@ function contentTypeOf(file: string): string {
   return CONTENT_TYPES[file.split('.').pop() ?? ''] ?? 'application/octet-stream'
 }
 
+/** What the worker reads from a medium: the result of the test medium with that name, or else of one of its kind. */
+export function ocrResult(file: string, kind: StoredObservation['kind']) {
+  const doc = docs[file] ?? docs[SEED_MEDIA[kind === 'video' ? 5 : 0].file]!
+  const width = doc.readings.length > 99 ? 3 : 2
+  return structuredClone({
+    screens: doc.screens as Screen[],
+    cities: doc.cities as City[],
+    processing_ms: doc.processing_ms,
+    readings: doc.readings.map(
+      (r, i): StoredReading => ({
+        id: `r_${String(i + 1).padStart(width, '0')}`,
+        city: r.city as Reading['city'],
+        item: r.item as Reading['item'],
+        price: r.price,
+        price_pct: r.price_pct,
+        stock: r.stock,
+        rejected: r.rejected,
+        reason: r.reason as Reading['reason'],
+        screen: r.screen as Screen,
+        partial: r.partial,
+        location: { frame_ms: r.location.frame_ms, bbox: r.location.bbox as BBox },
+        warnings: r.warnings,
+        edited_by: null,
+        edited_at: null,
+      }),
+    ),
+  })
+}
+
 export function seed(now: Date): State {
   const { start } = cycleAt(now)
   const span = now.getTime() - start.getTime()
 
   const observations: StoredObservation[] = SEED_MEDIA.map((source) => {
-    const doc = docs[source.file]
-    if (!doc) throw new Error(`no fixture for ${source.file}`)
+    if (!docs[source.file]) throw new Error(`no fixture for ${source.file}`)
+    const kind = source.file.endsWith('.mp4') ? 'video' : 'image'
     const capturedAt = new Date(start.getTime() + span * source.at)
     const uploadedAt = new Date(Math.min(capturedAt.getTime() + 95_000, now.getTime()))
-    const width = doc.readings.length > 99 ? 3 : 2
     return {
       id: source.id,
       allianceId: SEED.alliance.id,
-      kind: source.file.endsWith('.mp4') ? 'video' : 'image',
+      kind,
       status: 'done',
       file_name: source.file,
       media: { file: source.file, contentType: contentTypeOf(source.file) },
       uploaded_at: uploadedAt.toISOString(),
       captured_at: capturedAt.toISOString(),
-      screens: doc.screens as Screen[],
-      cities: doc.cities as City[],
       error: null,
-      processing_ms: doc.processing_ms,
-      readings: doc.readings.map(
-        (r, i): StoredReading => ({
-          id: `r_${String(i + 1).padStart(width, '0')}`,
-          city: r.city as Reading['city'],
-          item: r.item as Reading['item'],
-          price: r.price,
-          price_pct: r.price_pct,
-          stock: r.stock,
-          rejected: r.rejected,
-          reason: r.reason as Reading['reason'],
-          screen: r.screen as Screen,
-          partial: r.partial,
-          location: { frame_ms: r.location.frame_ms, bbox: r.location.bbox as BBox },
-          warnings: r.warnings,
-          edited_by: null,
-          edited_at: null,
-        }),
-      ),
+      ...ocrResult(source.file, kind),
     }
   })
 
@@ -126,5 +134,6 @@ export function seed(now: Date): State {
       [SEED.secondAdminToken, { allianceId: SEED.secondAlliance.id, role: 'admin' }],
     ]),
     observations,
+    limits: { maxFileBytes: 200_000_000, maxRequestBytes: 500_000_000, maxVideoSeconds: 180, queuePerAlliance: 30, queueTotal: 150 },
   }
 }

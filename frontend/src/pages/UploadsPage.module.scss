@@ -1,0 +1,30 @@
+@use '@/styles' as *;
+
+.panel {
+  @include surface;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+  padding: $space-4 $space-5;
+}
+
+.heading {
+  @include text-display($font-size-lg);
+  color: $color-text-heading;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.state {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+
+  button {
+    margin-top: $space-3;
+  }
+}

@@ -1,4 +1,4 @@
-import type { Alliance, City, Item, Observation, ObservationList, PriceList, Problem } from './types'
+import type { Alliance, City, Item, Observation, ObservationList, ObservationSummary, PriceList, Problem, Rejection, UploadedFile, UploadResult } from './types'
 
 /** What the pages need from the API (/api/v1). Grows with the pages. */
 export interface Api {
@@ -8,7 +8,17 @@ export interface Api {
   getPricesCsv(): Promise<Blob>
   /** The newest uploads of this cycle with a reading of the city and one of the good, not necessarily the same one. */
   listCurrentUploads(city: City, item: Item): Promise<ObservationList>
+  /** The uploads with these IDs. Those the alliance doesn't have are left out. */
+  listUploads(ids: string[]): Promise<ObservationSummary[]>
   getObservation(id: string): Promise<Observation>
+  /** Deletes an upload with the edit token that covers it, or else with the token of the alliance, which must be an admin's. */
+  deleteObservation(id: string, editToken: string | null): Promise<void>
+  /**
+   * Uploads at most 20 files in one request. `onProgress` gets the share sent
+   * so far, from 0 to 1. Files that aren't accepted have an `error` in the
+   * result, also when none is.
+   */
+  upload(files: File[], onProgress: (sent: number) => void): Promise<UploadResult>
   /** The address `<img>` and `<video>` load an observation's `media_url` from. The only place a token is in a URL. */
   mediaUrl(path: string): string
 }
@@ -43,18 +53,70 @@ async function errorFrom(response: Response): Promise<ApiError> {
   return new ApiError(problem ?? { type: 'about:blank', title: response.statusText || 'Error', status: response.status }, retryAfter)
 }
 
+/** The result of an upload none of whose files was accepted, from the reasons in its error; null for any other error. */
+function rejectedFiles(error: ApiError, files: File[]): UploadResult | null {
+  const observations = files.map((file, i): UploadedFile | null => {
+    const reason = error.errors.find((e) => e.pointer === `/files/${i}`)?.detail.match(/^(\w+): (.*)$/s)
+    return reason ? { file: file.name, error: { type: reason[1] as Rejection['type'], detail: reason[2] } } : null
+  })
+  return observations.every((o) => o !== null) ? { observations } : null
+}
+
 const BASE = '/api/v1'
+/** The most IDs one request may ask for. */
+const MAX_IDS = 200
+
+/** A POST over XMLHttpRequest: unlike fetch, it tells how much of the body was sent. */
+function post(url: URL, token: string, body: FormData, onProgress: (sent: number) => void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', url)
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.upload.onprogress = ({ lengthComputable, loaded, total }) => {
+      if (lengthComputable && total > 0) onProgress(loaded / total)
+    }
+    xhr.onload = () => {
+      const headers = new Headers()
+      for (const name of ['Content-Type', 'Retry-After']) {
+        const value = xhr.getResponseHeader(name)
+        if (value !== null) headers.set(name, value)
+      }
+      resolve(new Response(xhr.responseText, { status: xhr.status, statusText: xhr.statusText, headers }))
+    }
+    xhr.onerror = xhr.onabort = () => reject(new TypeError('The upload could not be sent.'))
+    xhr.send(body)
+  })
+}
+
+interface ApiListeners {
+  /** The server answered 401: the token doesn't work any more. */
+  onUnauthorized?: () => void
+  /** The server doesn't have this upload any more. */
+  onMissing?: (uploadId: string) => void
+}
 
 /**
- * The API over `fetch`, called with `token`. An error answer rejects with an
+ * The API over `fetch` (uploads: XMLHttpRequest), called with `token`. An error answer rejects with an
  * ApiError; when the server can't be reached, fetch's own error comes through.
  */
-export function createApi(token: string, { onUnauthorized }: { onUnauthorized?: () => void } = {}): Api {
-  async function request(path: string): Promise<Response> {
-    const response = await fetch(new URL(`${BASE}${path}`, location.origin), { headers: { Authorization: `Bearer ${token}` } })
+export function createApi(token: string, { onUnauthorized, onMissing }: ApiListeners = {}): Api {
+  const addressOf = (path: string) => new URL(`${BASE}${path}`, location.origin)
+
+  async function checked(response: Response): Promise<Response> {
     if (response.status === 401) onUnauthorized?.()
     if (!response.ok) throw await errorFrom(response)
     return response
+  }
+  const send = (path: string, bearer: string, method = 'GET') =>
+    fetch(addressOf(path), { method, headers: { Authorization: `Bearer ${bearer}` } })
+  const request = async (path: string) => checked(await send(path, token))
+  /** A request about one upload. */
+  async function requestUpload(id: string, { method, editToken }: { method?: string; editToken?: string | null } = {}): Promise<Response> {
+    const response = await send(`/observations/${encodeURIComponent(id)}`, editToken ?? token, method)
+    if (response.status === 404) onMissing?.(id)
+    // A 401 to an edit token says nothing about the alliance's link.
+    if (editToken && !response.ok) throw await errorFrom(response)
+    return checked(response)
   }
   const get = async <T>(path: string) => (await (await request(path)).json()) as T
 
@@ -64,7 +126,30 @@ export function createApi(token: string, { onUnauthorized }: { onUnauthorized?: 
     getPricesCsv: async () => (await request('/prices?format=csv')).blob(),
     listCurrentUploads: (city, item) =>
       get<ObservationList>(`/observations?${new URLSearchParams({ city, item, cycle: 'current', limit: '200' })}`),
-    getObservation: (id) => get<Observation>(`/observations/${encodeURIComponent(id)}`),
+    listUploads: async (ids) => {
+      const found: ObservationSummary[] = []
+      for (let i = 0; i < ids.length; i += MAX_IDS) {
+        const params = new URLSearchParams(ids.slice(i, i + MAX_IDS).map((id) => ['id', id]))
+        params.set('limit', String(MAX_IDS))
+        found.push(...(await get<ObservationList>(`/observations?${params}`)).observations)
+      }
+      return found
+    },
+    getObservation: async (id) => (await (await requestUpload(id)).json()) as Observation,
+    deleteObservation: async (id, editToken) => {
+      await requestUpload(id, { method: 'DELETE', editToken })
+    },
+    upload: async (files, onProgress) => {
+      const body = new FormData()
+      for (const file of files) body.append('files', file)
+      try {
+        return (await (await checked(await post(addressOf('/uploads'), token, body, onProgress))).json()) as UploadResult
+      } catch (error) {
+        const result = error instanceof ApiError && rejectedFiles(error, files)
+        if (result) return result
+        throw error
+      }
+    },
     mediaUrl: (path) => {
       const url = new URL(path, location.origin)
       url.searchParams.set('token', token)

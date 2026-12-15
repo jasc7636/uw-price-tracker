@@ -69,13 +69,7 @@
 }
 
 .spin {
-  animation: spin $duration-spin linear infinite;
+  @include spin;
   color: $color-accent;
   font-size: $icon-md;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

@@ -37,6 +37,12 @@ export function formatCountdown(iso: string, now = Date.now()): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
+/** A short wait to the second: 0:29. */
+export function formatWait(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 export function formatFrameTime(ms: number): string {
   const s = ms / 1000
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`

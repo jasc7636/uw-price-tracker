@@ -5,7 +5,7 @@ Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
 So far it has the access to an alliance (links, stored alliances, the landing
-page) and the market page. The other pages are placeholders; the tickets in
+page), the market page, and uploading with the list of one's own uploads. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -21,11 +21,13 @@ There are no accounts: an alliance's link carries its token in the fragment
   member link replaces a stored admin link only after the user confirms.
   Pasting a link on the landing page does the same.
 - **Local storage** holds the alliances (`uw.alliances`: ID, name, role, token,
-  invalid) and the active one's ID (`uw.activeAlliance`). Only
+  invalid), the active one's ID (`uw.activeAlliance`), and the uploads made from
+  this device with their edit tokens (`uw.editTokens`). Only
   `src/access/tokenStore.ts` touches them. Other tabs follow through the
   `storage` event.
 - **A 401** marks the alliance invalid. It stays stored, and the landing page
-  tells the user to ask for the new link.
+  tells the user to ask for the new link. A 401 to an edit token doesn't: it
+  means that every upload the token covered was deleted.
 - **Without an alliance whose link works**, every page except `/new` leads to
   the landing page (`/`). With one, `/` leads to `/prices`.
 - **The API client** (`src/api/client.ts`) sends the token as
@@ -46,13 +48,41 @@ There are no accounts: an alliance's link carries its token in the fragment
   tried again every 30 seconds. Use it for every page
   that shows current prices.
 - **"Upload finished"** is a message on the `uw.uploads` BroadcastChannel
-  (`src/uploads/uploadEvents.ts`). Nothing sends it yet.
+  (`src/uploads/uploadEvents.ts`), sent by the tab that saw it first.
 - **The CSV file** is fetched with the bearer header and then saved, so no link
   holds a token.
 - **The source sheet** follows its price when the prices are reloaded, and
   closes when the price is gone after a reset.
 - **Local storage:** `uw.welcomeDismissed` is set once the Welcome panel was
   dismissed.
+
+## Uploads
+
+`UploadsProvider` (`src/uploads/`) sits above the pages, so uploads go on while
+the user navigates. Pages use it through `useUploads()`.
+
+- **Sending** (`uploadQueue.ts`, one per alliance): at most 20 files per
+  request, one request after another, over `XMLHttpRequest` for the progress.
+  Files that are too large together (`413`) are sent again in halves. A full
+  queue (`429`) or a failed request stops the sending and keeps the files until
+  the user retries or discards them. Nothing is retried by itself.
+- **Edit tokens:** each answer adds an entry to `uw.editTokens`: the alliance,
+  the token, and the request's uploads with `editable`. Duplicates are not
+  editable; a file this device uploaded before keeps its first entry. Uploads
+  the server no longer has (a `404`, or missing from the list) are removed, and
+  tokens without uploads with them.
+- **Following them** (`myUploads.ts`): every tab loads this device's uploads
+  once. While some are waiting or processing, one tab asks about those, every
+  3 seconds, or every 15 when it is hidden, and sends what it learns to the
+  others over the `uw.uploads` channel.
+- **Which tab asks** (`leader.ts`): the one holding a Web Lock. When it closes,
+  the browser gives the lock to another. A tab that becomes visible takes the
+  lock, because phones suspend tabs in the background. Web Locks exist only on
+  https and localhost; elsewhere every tab asks for itself.
+- **Cancel** deletes the upload, with the edit token that covers it or else the
+  admin token.
+- **Why an upload failed** isn't in the list's answer, so a failed row loads its
+  upload.
 
 ## Commands
 
@@ -93,7 +123,8 @@ and commit the result after changing the contract.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting and game-rule helpers, the market page's URL
   state, and hooks for loading data.
-- `src/uploads/`: what the tabs tell each other about uploads.
+- `src/uploads/`: sending files, following this device's uploads, and what the
+  tabs tell each other about them.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
@@ -125,8 +156,12 @@ errors, cycles and consensus. A request no handler answers fails the test.
 - For a network failure or a delayed answer, which the state can't express, a
   test puts its own handler in front of `backend.handlers`.
 - It has the endpoints the pages use so far: alliance, prices (also as CSV),
-  the observations list (filters `city`, `item` and `cycle`, and paging), one
-  observation, and media. Each new page extends it.
+  uploads, the observations list (filters `id`, `city`, `item` and `cycle`, and
+  paging), one observation, deleting one, and media. Each new page extends it.
+- Uploaded files are checked by their bytes, as on the server, and read one
+  after another as the clock moves on. A file with "fail" in its name fails.
+  `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`
+  makes files that pass the checks.
 - `src/fake/backend.test.ts` checks the fake itself against the contract, over
   `fetch` and XHR only, so that app tests can trust its answers. Extend it
   with each new endpoint.

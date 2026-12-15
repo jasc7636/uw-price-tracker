@@ -63,3 +63,14 @@
   font: inherit;
   padding: 0;
 }
+
+// Turns a spinner icon.
+@mixin spin {
+  animation: spin $duration-spin linear infinite;
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

@@ -14,6 +14,8 @@ export type Role = 'member' | 'admin' | 'edit'
 export interface Principal {
   allianceId: string
   role: Role
+  /** The IDs of the observations an edit token may change. */
+  covers?: string[]
 }
 
 export interface StoredAlliance {
@@ -32,7 +34,11 @@ export interface StoredObservation {
   status: S['ObservationStatus']
   file_name: string
   /** The media file served at /observations/{id}/media; null when not available. */
-  media: { file: string; contentType: string } | null
+  media: { file: string; contentType: string; /** The content of an uploaded file; a seeded one is loaded. */ bytes?: ArrayBuffer } | null
+  /** SHA-256 of an uploaded file. */
+  hash?: string
+  /** When the worker starts reading the file. Gone once it was read. */
+  job?: { startsAt: number }
   uploaded_at: string
   captured_at: string
   screens: Screen[]
@@ -47,9 +53,20 @@ export interface State {
   /** Every valid token and what it allows. A rotated token is removed. */
   tokens: Map<string, Principal>
   observations: StoredObservation[]
+  /** The server's configured limits, with its defaults. */
+  limits: {
+    maxFileBytes: number
+    maxRequestBytes: number
+    maxVideoSeconds: number
+    /** Files waiting for or in processing, of one alliance and of all. */
+    queuePerAlliance: number
+    queueTotal: number
+  }
 }
 
 export interface ObservationFilter {
+  /** Only these, when there are any. */
+  ids: string[]
   city: string | null
   item: string | null
   /** Only captured in the current cycle. */
@@ -191,6 +208,7 @@ export function listObservations(state: State, allianceId: string, filter: Obser
     .filter(
       (o) =>
         o.allianceId === allianceId &&
+        (filter.ids.length === 0 || filter.ids.includes(o.id)) &&
         (!filter.city || o.readings.some((r) => r.city?.value === filter.city)) &&
         (!filter.item || o.readings.some((r) => r.item?.value === filter.item)) &&
         (!filter.currentCycle || inCycle(o.captured_at, now)),

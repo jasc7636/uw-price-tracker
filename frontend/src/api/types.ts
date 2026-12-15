@@ -12,6 +12,10 @@ export type ReadingRef = S['ReadingRef']
 export type Observation = S['Observation']
 export type ObservationList = S['ObservationList']
 export type ObservationSummary = S['ObservationSummary']
+export type UploadResult = S['UploadResult']
+export type UploadedFile = S['UploadedFile']
+/** Why an uploaded file wasn't accepted. */
+export type Rejection = NonNullable<UploadedFile['error']>
 export type Reading = S['Reading']
 export type ReadingStatus = S['ReadingStatus']
 export type Screen = S['Screen']
