@@ -12,7 +12,7 @@ import { renderApp } from './test/renderApp'
 import { server } from './test/server'
 import { storeAlliances } from './test/storedAlliances'
 import { listRequests, storeUploads } from './test/storedUploads'
-import { broadcast, setVisible } from './test/tabs'
+import { asksBeforeClosing, broadcast, setVisible } from './test/tabs'
 import { passSeconds, startAt } from './test/time'
 import { appUrl } from './test/url'
 
@@ -143,7 +143,6 @@ test('a pasted screenshot is uploaded, pasted text is not', async () => {
 })
 
 /** Asks to close the tab, and returns whether the browser would ask the user first. */
-const asksBeforeClosing = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
 
 test('an upload goes on while the user navigates, and closing the tab meanwhile asks first', async () => {
   const { user, requests } = openAsMember('/uploads')

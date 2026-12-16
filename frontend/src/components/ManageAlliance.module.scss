@@ -1,0 +1,14 @@
+@use '@/styles' as *;
+
+.action {
+  align-items: start;
+  border-top: $border-width solid $color-divider;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  padding-top: $space-3;
+}
+
+.text {
+  @include text-body($font-size-sm);
+}

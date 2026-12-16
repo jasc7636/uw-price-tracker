@@ -1,6 +1,7 @@
 import type {
   Alliance,
   AllianceCreated,
+  AllianceLinks,
   City,
   Coverage,
   Item,
@@ -21,6 +22,10 @@ import type {
 /** What the pages need from the API (/api/v1). Grows with the pages. */
 export interface Api {
   getAlliance(): Promise<Alliance>
+  /** Replaces both links of the alliance, and returns the new ones. The old ones stop working, also the token of this client. Admins only. */
+  rotateLinks(): Promise<AllianceLinks>
+  /** Deletes the alliance with everything in it. Admins only. */
+  deleteAlliance(): Promise<void>
   listPrices(): Promise<PriceList>
   /** Every city and how many prices it has: those without any first, then by fewest. */
   getCoverage(): Promise<Coverage>
@@ -158,7 +163,7 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
       headers: { Authorization: `Bearer ${bearer}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-  const request = async (path: string) => checked(await send(path, token))
+  const request = async (path: string, method?: string) => checked(await send(path, token, method))
   /** A request about one upload. */
   async function requestUpload(
     id: string,
@@ -174,6 +179,10 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
 
   return {
     getAlliance: () => get<Alliance>('/alliances'),
+    rotateLinks: async () => (await (await request('/alliances/links:rotate', 'POST')).json()) as AllianceLinks,
+    deleteAlliance: async () => {
+      await request('/alliances', 'DELETE')
+    },
     listPrices: () => get<PriceList>('/prices'),
     getCoverage: () => get<Coverage>('/coverage'),
     getPricesCsv: async () => (await request('/prices?format=csv')).blob(),

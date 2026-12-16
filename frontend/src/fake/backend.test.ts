@@ -1,7 +1,7 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, AllianceCreated, Coverage, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
+import type { Alliance, AllianceCreated, AllianceLinks, Coverage, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
 import { cutOffPngFile, mp4File, pngFile } from '../test/files'
 import { setMarket } from '../test/market'
 import { server } from '../test/server'
@@ -120,6 +120,60 @@ describe('creating an alliance', () => {
 
     backend.clock.advance(wait * 1000)
     expect((await create({ name: 'Third' })).status).toBe(201)
+  })
+})
+
+describe('rotating the links', () => {
+  const rotate = (token: string) => get('/alliances/links:rotate', token, { method: 'POST' })
+
+  test('answers with two new links, and the old ones stop working at once', async () => {
+    const response = await rotate(SEED.adminToken)
+    expect(response.status).toBe(200)
+    const links = (await response.json()) as AllianceLinks
+    expect(links).toEqual({ member_url: expect.any(String), admin_url: expect.any(String) })
+
+    for (const old of [SEED.memberToken, SEED.adminToken]) expect((await get('/alliances', old)).status).toBe(401)
+    const [memberToken, adminToken] = [links.member_url, links.admin_url].map((url) => url.replace(`${location.origin}/#`, ''))
+    expect(memberToken).toMatch(/^uwm_[\w-]{43}$/)
+    expect(adminToken).toMatch(/^uwa_[\w-]{43}$/)
+    const asMember = (await (await get('/alliances', memberToken)).json()) as Alliance
+    expect(asMember).toMatchObject({ id: SEED.alliance.id, role: 'member', member_url: links.member_url })
+    expect(((await (await get('/alliances', adminToken)).json()) as Alliance).role).toBe('admin')
+  })
+
+  test('leaves edit tokens, uploads and other alliances alone', async () => {
+    backend.state.tokens.set('uwe_first', { allianceId: SEED.alliance.id, role: 'edit', covers: [seededId(0)] })
+    const { admin_url } = (await (await rotate(SEED.adminToken)).json()) as AllianceLinks
+
+    const list = (await (await get('/observations', admin_url.split('#')[1])).json()) as ObservationList
+    expect(list.observations).toHaveLength(6)
+    expect((await get(`/observations/${seededId(0)}`, 'uwe_first', { method: 'DELETE' })).status).toBe(204)
+    expect((await get('/alliances', SEED.secondMemberToken)).status).toBe(200)
+  })
+
+  test('needs the admin token', async () => {
+    const refused = await rotate(SEED.memberToken)
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toMatchObject({ type: '/problems/forbidden' })
+    expect((await get('/alliances')).status).toBe(200)
+  })
+})
+
+describe('deleting an alliance', () => {
+  const remove = (token: string) => get('/alliances', token, { method: 'DELETE' })
+
+  test('ends all its tokens, and leaves other alliances alone', async () => {
+    backend.state.tokens.set('uwe_first', { allianceId: SEED.alliance.id, role: 'edit', covers: [seededId(0)] })
+    expect((await remove(SEED.adminToken)).status).toBe(204)
+
+    for (const token of [SEED.memberToken, SEED.adminToken]) expect((await get('/alliances', token)).status).toBe(401)
+    expect((await get(`/observations/${seededId(0)}`, 'uwe_first', { method: 'DELETE' })).status).toBe(401)
+    expect((await get('/alliances', SEED.secondMemberToken)).status).toBe(200)
+  })
+
+  test('needs the admin token', async () => {
+    expect((await remove(SEED.memberToken)).status).toBe(403)
+    expect((await get('/alliances')).status).toBe(200)
   })
 })
 

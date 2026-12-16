@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Router, type AroundNavHandler } from 'wouter'
+import { askBeforeClosing } from '../lib/askBeforeClosing'
 import { ConfirmDialog } from './ConfirmDialog'
 
 interface Guard {
@@ -25,12 +26,11 @@ export function useUnsavedChanges(unsaved: boolean) {
   // A layout effect: when the page goes because the link stopped working, the redirect that follows must not ask.
   useLayoutEffect(() => {
     if (!unsaved) return
-    const askBeforeClosing = (event: BeforeUnloadEvent) => event.preventDefault()
     setUnsaved(true)
-    window.addEventListener('beforeunload', askBeforeClosing)
+    const stopAsking = askBeforeClosing()
     return () => {
       setUnsaved(false)
-      window.removeEventListener('beforeunload', askBeforeClosing)
+      stopAsking()
     }
   }, [unsaved, setUnsaved])
 }

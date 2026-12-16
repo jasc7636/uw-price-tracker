@@ -5,7 +5,7 @@
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import rules from '../../../rules/rules.json'
 import type { Coverage, ObservationList, PriceList, Problem, RouteList } from '../api/types'
-import { createAlliance } from './alliances'
+import { createAlliance, deleteAlliance, rotateLinks } from './alliances'
 import { createClock, cycleAt, type Clock } from './clock'
 import { editObservation } from './edits'
 import { findRoutes } from './routes'
@@ -174,6 +174,20 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
       allow(readers, ({ request, principal }) =>
         HttpResponse.json(allianceView(state, principal, new URL(request.url).origin, clock.now())),
       ),
+    ),
+
+    http.delete(
+      `${API}/alliances`,
+      allow(['admin'], ({ principal }) => {
+        deleteAlliance(state, principal.allianceId)
+        return new HttpResponse(null, { status: 204 })
+      }),
+    ),
+
+    http.post(
+      // Escaped: `:rotate` would be a parameter.
+      `${API}/alliances/links\\:rotate`,
+      allow(['admin'], ({ request, principal }) => HttpResponse.json(rotateLinks(state, principal.allianceId, new URL(request.url).origin))),
     ),
 
     http.get(

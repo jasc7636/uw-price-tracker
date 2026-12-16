@@ -1,18 +1,20 @@
 import { useCallback } from 'react'
 import { useAccess } from '../access/AccessProvider'
 import { useApi } from '../api/context'
+import { AdminLink } from '../components/AdminLink'
 import { AllianceLink } from '../components/AllianceLink'
 import { ButtonLink } from '../components/Button'
 import { CycleBar } from '../components/CycleBar'
 import { DeviceAlliances } from '../components/DeviceAlliances'
 import { LoadState } from '../components/LoadState'
+import { ManageAlliance } from '../components/ManageAlliance'
 import { Page } from '../components/Page'
 import { Panel } from '../components/Panel'
 import { formatDate } from '../lib/format'
 import { useCycleData } from '../lib/useCycleData'
 import styles from './AlliancePage.module.scss'
 
-/** The active alliance: how complete its prices are, the link for its members, and the alliances on this device. */
+/** The active alliance: how complete its prices are, the link for its members, what only admins can do, and the alliances on this device. */
 export function AlliancePage() {
   const api = useApi()
   const { alliance: stored } = useAccess()
@@ -48,6 +50,12 @@ export function AlliancePage() {
             </Panel>
           </div>
         </>
+      )}
+      {stored?.role === 'admin' && (
+        <div className={styles.panels}>
+          <AdminLink key={stored.token} token={stored.token} />
+          <ManageAlliance alliance={stored} />
+        </div>
       )}
       <DeviceAlliances />
     </Page>

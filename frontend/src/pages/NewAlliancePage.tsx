@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAccess } from '../access/AccessProvider'
-import { findToken } from '../access/link'
+import { storeAdminLink } from '../access/storeAdminLink'
 import { ApiError, createAlliance } from '../api/client'
 import type { AllianceCreated } from '../api/types'
-import { AllianceLink } from '../components/AllianceLink'
 import { Button, ButtonLink } from '../components/Button'
 import { ErrorText } from '../components/ErrorText'
 import { TextField } from '../components/Field'
+import { NewLinks } from '../components/NewLinks'
 import { Page } from '../components/Page'
-import { Panel } from '../components/Panel'
-import { Warning } from '../components/Warning'
 import { formatClockAfter } from '../lib/format'
 import styles from './NewAlliancePage.module.scss'
 
@@ -29,12 +27,7 @@ export function NewAlliancePage() {
   // meanwhile, without taking them to another alliance, and shown also when storing them fails.
   const receive = (alliance: AllianceCreated) => {
     const { id, name, admin_url } = alliance
-    let stored = true
-    try {
-      tokenStore.merge({ allianceId: id, name, role: 'admin', token: findToken(admin_url)!, invalid: false }, { activate: here.current })
-    } catch {
-      stored = false
-    }
+    const stored = storeAdminLink(tokenStore, { allianceId: id, name }, admin_url, { activate: here.current })
     setCreated({ alliance, stored })
   }
 
@@ -106,17 +99,7 @@ function Created({ alliance, stored }: { alliance: AllianceCreated; stored: bool
   return (
     <Page title={`${alliance.name} is ready`} subtitle={stored && 'You are its admin on this device.'}>
       <ErrorText>{!stored && 'The alliance could not be stored on this device. Copy both links now, and open the admin link to get in.'}</ErrorText>
-      <div className={styles.links}>
-        <Panel title="For you" text="Opens the alliance as an admin: to correct every upload, and to manage the alliance.">
-          <div role="alert">
-            <Warning>The admin link is shown only now. Save it in a safe place, and don't share it.</Warning>
-          </div>
-          <AllianceLink kind="admin" url={alliance.admin_url} />
-        </Panel>
-        <Panel title="For your members" text="Anyone with this link can see the prices and upload screenshots.">
-          <AllianceLink kind="member" url={alliance.member_url} share={alliance.name} />
-        </Panel>
-      </div>
+      <NewLinks name={alliance.name} links={alliance} />
       {stored && (
         <div>
           <ButtonLink href="/prices" variant="primary" iconAfter="arrowRight">

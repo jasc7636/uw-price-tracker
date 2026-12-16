@@ -1,0 +1,10 @@
+@use '@/styles' as *;
+
+.links {
+  display: grid;
+  gap: $space-5;
+
+  @include bp-up('md') {
+    grid-template-columns: 1fr 1fr;
+  }
+}

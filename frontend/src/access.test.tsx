@@ -10,6 +10,7 @@ import { NORTHERN, SOUTHERN } from './test/member'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
 import { storeAlliances, stored } from './test/storedAlliances'
+import { inAnotherTab } from './test/tabs'
 
 // The page titles are in a <header> too, which Testing Library counts as a banner. The app's comes first.
 const appBar = () => screen.getAllByRole('banner')[0]!
@@ -327,15 +328,6 @@ test('with one alliance stored, there is no switcher', async () => {
 })
 
 // ---- Other tabs ----
-
-/** Changes local storage the way another tab does: this one only gets the events. */
-function inAnotherTab(change: () => void) {
-  change()
-  act(() => {
-    window.dispatchEvent(new StorageEvent('storage', { key: 'uw.alliances', storageArea: localStorage }))
-    window.dispatchEvent(new StorageEvent('storage', { key: 'uw.activeAlliance', storageArea: localStorage }))
-  })
-}
 
 test('a switch in another tab is followed', async () => {
   storeAlliances(northern, southern)

@@ -1,6 +1,7 @@
-// Creating an alliance on the fake backend, with the server's limit per hour.
-// Everyone who calls the fake counts as the same client.
-import type { AllianceCreated } from '../api/types'
+// Creating an alliance on the fake backend, with the server's limit per hour,
+// rotating its links, and deleting it. Everyone who calls the fake counts as
+// the same client.
+import type { AllianceCreated, AllianceLinks } from '../api/types'
 import { linkToken, ulid } from './ids'
 import type { State } from './state'
 
@@ -34,10 +35,30 @@ export function createAlliance(state: State, body: unknown, origin: string, now:
   state.creations.push(now.getTime())
 
   const alliance = { id: ulid(now), name, created_at: now.toISOString() }
+  state.alliances.push(alliance)
+  return { status: 201, alliance: { ...alliance, ...issueLinks(state, alliance.id, origin) } }
+}
+
+/** Gives an alliance a new member and a new admin token, and returns their links. */
+function issueLinks(state: State, allianceId: string, origin: string): AllianceLinks {
   const memberToken = linkToken('uwm_')
   const adminToken = linkToken('uwa_')
-  state.alliances.push(alliance)
-  state.tokens.set(memberToken, { allianceId: alliance.id, role: 'member' })
-  state.tokens.set(adminToken, { allianceId: alliance.id, role: 'admin' })
-  return { status: 201, alliance: { ...alliance, member_url: `${origin}/#${memberToken}`, admin_url: `${origin}/#${adminToken}` } }
+  state.tokens.set(memberToken, { allianceId, role: 'member' })
+  state.tokens.set(adminToken, { allianceId, role: 'admin' })
+  return { member_url: `${origin}/#${memberToken}`, admin_url: `${origin}/#${adminToken}` }
+}
+
+/** Replaces the links of an alliance. Edit tokens stay. */
+export function rotateLinks(state: State, allianceId: string, origin: string): AllianceLinks {
+  for (const [token, principal] of state.tokens) {
+    if (principal.allianceId === allianceId && principal.role !== 'edit') state.tokens.delete(token)
+  }
+  return issueLinks(state, allianceId, origin)
+}
+
+/** Deletes an alliance with its uploads and all its tokens. */
+export function deleteAlliance(state: State, allianceId: string) {
+  state.alliances = state.alliances.filter((a) => a.id !== allianceId)
+  state.observations = state.observations.filter((o) => o.allianceId !== allianceId)
+  for (const [token, principal] of state.tokens) if (principal.allianceId === allianceId) state.tokens.delete(token)
 }

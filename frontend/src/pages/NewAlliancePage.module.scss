@@ -8,12 +8,3 @@
   max-width: $text-max-width;
   padding: $space-5;
 }
-
-.links {
-  display: grid;
-  gap: $space-5;
-
-  @include bp-up('md') {
-    grid-template-columns: 1fr 1fr;
-  }
-}

@@ -16,3 +16,15 @@ export function broadcast(event: UploadEvent) {
   channel.postMessage(event)
   channel.close()
 }
+
+/** Changes local storage the way another tab does: this one only gets the events. Without a change, it hears of those made before. */
+export function inAnotherTab(change = () => {}) {
+  change()
+  act(() => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'uw.alliances', storageArea: localStorage }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'uw.activeAlliance', storageArea: localStorage }))
+  })
+}
+
+/** Whether the app would have the browser ask before the tab is closed. */
+export const asksBeforeClosing = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))

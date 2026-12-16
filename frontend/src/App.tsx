@@ -12,6 +12,7 @@ import { MapPage } from './pages/MapPage'
 import { NewAlliancePage } from './pages/NewAlliancePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PricesPage } from './pages/PricesPage'
+import { RotationPage } from './pages/RotationPage'
 import { RoutesPage } from './pages/RoutesPage'
 import { UploadDetailPage } from './pages/UploadDetailPage'
 import { UploadsPage } from './pages/UploadsPage'
@@ -36,7 +37,9 @@ export function App() {
 function PageOutlet() {
   const [location] = useLocation()
   const [starting] = useRoute('/new')
-  const { alliance, link } = useAccess()
+  const { alliance, link, rotation } = useAccess()
+  // First: an admin link that is only just replaced must be shown, whatever else happens.
+  if (rotation.step !== 'idle') return <RotationPage rotation={rotation} />
   if (link.step === 'checking') return <Page title="Opening your alliance…" />
   return (
     // A page's data and open dialogs belong to one alliance: another one starts it afresh. Filters in the URL stay.

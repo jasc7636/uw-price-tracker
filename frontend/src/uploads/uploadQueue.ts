@@ -2,6 +2,7 @@ import { createAllianceApi } from '../access/allianceApi'
 import type { TokenStore } from '../access/tokenStore'
 import { ApiError } from '../api/client'
 import type { UploadedFile } from '../api/types'
+import { askBeforeClosing } from '../lib/askBeforeClosing'
 
 /** The most files the server takes in one request. */
 const MAX_FILES = 20
@@ -62,8 +63,6 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
   const listeners = new Set<() => void>()
   let state: UploadQueueState = { requests: [], held: null, results: [] }
   let sending = false
-  // Each queue has its own: one shared listener would be gone for all when the first queue is done.
-  const askBeforeClosing = (event: BeforeUnloadEvent) => event.preventDefault()
 
   const change = (changed: Partial<UploadQueueState>) => {
     state = { ...state, ...changed }
@@ -82,7 +81,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
   async function run() {
     if (sending) return
     sending = true
-    window.addEventListener('beforeunload', askBeforeClosing)
+    const stopAsking = askBeforeClosing()
     let request: UploadRequest | undefined
     while (!state.held && (request = state.requests[0])) {
       try {
@@ -102,7 +101,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
         change({ held: holdFor(error), requests: state.requests.map((r) => ({ ...r, sent: null })) })
       }
     }
-    window.removeEventListener('beforeunload', askBeforeClosing)
+    stopAsking()
     sending = false
   }
 

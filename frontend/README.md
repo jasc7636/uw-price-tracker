@@ -58,6 +58,27 @@ There are no accounts: an alliance's link carries its token in the fragment
 - **Uploads that can still be corrected** are those with an edit token here. An
   admin can correct the others too.
 
+### For admins
+
+The alliance page has more for an alliance whose stored role is admin.
+
+- **The admin link** is made from the stored token, and hidden until Show.
+- **Rotating the links** belongs to no page: `useRotation()` in `src/access/` does it,
+  and `RotationPage` takes the place of every page until the user is done with
+  the new links. The old links stop working before the answer is here, so a `401`
+  to another request may mark the alliance invalid meanwhile. On a page of the
+  alliance, that would take the new links away with it.
+- **The new admin token** replaces the stored one as soon as it arrives, whatever page or
+  alliance the user went on to. When it can't be stored, the links stay
+  until the user says that they are saved.
+- **Without a usable answer** nobody knows whether the links changed. Trying again
+  is safe: if they did, it is a `401`. Then only another admin has the new
+  admin link, or the server's operator makes one (`new-admin-link` in
+  [`../server/README.md`](../server/README.md)).
+- **Deleting the alliance** needs its name, typed as it reads: more or fewer spaces
+  don't matter. Then it is forgotten on this device like with Forget, also when
+  the answer got lost and trying again is a `401`.
+
 ## Market page
 
 - **Filters and sort** live in the query string (`q`, `city`, `item`,
@@ -262,7 +283,7 @@ and commit the result after changing the contract.
   the map's cities, projection and viewport, the remembered ship, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
-- `src/access/`: alliance links, the token store, and `useAccess()`.
+- `src/access/`: alliance links and their rotation, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
 - `src/test/`: the test setup and `renderApp()`.
@@ -292,8 +313,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   storage and the requests.
 - For a network failure or a delayed answer, which the state can't express, a
   test puts its own handler in front of `backend.handlers`.
-- It has the endpoints the pages use so far: alliance (reading and creating, with
-  the limit per hour in `backend.state.limits`), prices (also as CSV),
+- It has the endpoints the pages use so far: alliance (reading, creating with
+  the limit per hour in `backend.state.limits`, rotating the links, and deleting), prices (also as CSV),
   uploads, the observations list (filters `id`, `city`, `item`, `status`,
   `cycle` and `needs_review`, and paging), one observation, changing and deleting
   one, media, routes, and coverage (only as JSON). Each new page extends it.

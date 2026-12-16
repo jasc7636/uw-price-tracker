@@ -10,6 +10,7 @@ import { recordScrolling } from './test/scrolling'
 import { storeAlliances } from './test/storedAlliances'
 import { storeUploads } from './test/storedUploads'
 import { server } from './test/server'
+import { asksBeforeClosing } from './test/tabs'
 import { startAt } from './test/time'
 
 /** Boston's Purchase tab, twice. The second one has readings that were rejected. */
@@ -487,7 +488,6 @@ test('a capture time the server refuses, or none, is shown on its input', async 
 // ---- Leaving with unsaved changes ----
 
 /** Asks to close the tab, and returns whether the browser would ask the user first. */
-const asksBeforeClosing = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
 const question = () => screen.findByRole('alertdialog', { name: 'Leave without saving?' })
 
 test('leaving with unsaved changes asks first, in the app and when the tab is closed', async () => {
