@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { useAccess } from '../access/AccessProvider'
 import { ApiError } from '../api/client'
 import { ApiContext } from '../api/context'
-import type { Editor, ObservationSummary } from '../api/types'
+import type { Editor, Observation, ObservationPatch, ObservationSummary } from '../api/types'
 import { createMyUploads, isPending, type MyUploads } from './myUploads'
 import { createUploadQueue, type UploadQueue } from './uploadQueue'
 
@@ -13,6 +13,8 @@ interface Uploads {
   pickFiles(): void
   /** As whom this device may change or delete an upload: its uploader, with the edit token that covers it, or else an admin. Null: it may not. */
   mayEditAs(uploadId: string): Editor | null
+  /** Saves changes to an upload and its readings, and returns it as it is now. Null: it was deleted in the meantime. */
+  updateUpload(uploadId: string, patch: ObservationPatch): Promise<Observation | null>
   /** Deletes an upload. One that is gone already is no error. */
   deleteUpload(uploadId: string): Promise<void>
   /**
@@ -50,22 +52,40 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
     const queue = queues.get(allianceId) ?? createUploadQueue(allianceId, tokenStore)
     queues.set(allianceId, queue)
     const myUploads = createMyUploads(allianceId, api, tokenStore)
-    const deleteUpload = async (id: string) => {
+    /** Runs a request that changes an upload, with the edit token that covers it, if there is one. Null: the upload is gone. */
+    const change = async <T,>(id: string, send: (editToken: string | null) => Promise<T>): Promise<T | null> => {
       const editToken = tokenStore.editTokens().get(id) ?? null
       try {
-        await api.deleteObservation(id, editToken)
+        return await send(editToken)
       } catch (error) {
         // An edit token stops working when the last upload it covers is deleted.
         const gone = error instanceof ApiError && (error.status === 404 || (error.status === 401 && editToken !== null))
         if (!gone) throw error
+        return null
       }
+    }
+    /** For this device's uploads, after one turned out to be different from what its list shows. */
+    const reloadIfMine = (id: string) => {
+      if (tokenStore.myUploads(allianceId).includes(id)) myUploads.reload()
+    }
+    const updateUpload = async (id: string, patch: ObservationPatch) => {
+      try {
+        const changed = await change(id, (editToken) => api.updateObservation(id, patch, editToken))
+        if (!changed) tokenStore.removeUploads([id])
+        return changed
+      } finally {
+        reloadIfMine(id)
+      }
+    }
+    const deleteUpload = async (id: string) => {
+      await change(id, (editToken) => api.deleteObservation(id, editToken))
       tokenStore.removeUploads([id])
     }
     const cancelUpload = async (id: string) => {
       try {
         const upload = await api.getObservation(id)
         if (!isPending(upload)) {
-          if (tokenStore.myUploads(allianceId).includes(id)) myUploads.reload()
+          reloadIfMine(id)
           return upload
         }
       } catch (error) {
@@ -75,7 +95,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
       await deleteUpload(id)
       return null
     }
-    return { queue, myUploads, pickFiles: () => input.current?.click(), deleteUpload, cancelUpload }
+    return { queue, myUploads, pickFiles: () => input.current?.click(), updateUpload, deleteUpload, cancelUpload }
   }, [allianceId, api, queues, tokenStore])
   useEffect(() => ofAlliance?.myUploads.start(), [ofAlliance])
 

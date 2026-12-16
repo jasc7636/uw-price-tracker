@@ -1,0 +1,6 @@
+@use '@/styles' as *;
+
+.error {
+  @include text-body($font-size-sm);
+  color: $color-conflict;
+}

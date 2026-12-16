@@ -1,0 +1,18 @@
+/**
+ * When prices are reset every day, in UTC. The API tells only when the current
+ * cycle ends, so this repeats the server's default (PRICE_RESET_TIMES_UTC). It
+ * is used for warnings only: what counts is always the server's answer.
+ */
+const RESET_HOURS_UTC = [8, 11, 14, 17, 20]
+const HOUR_MS = 3_600_000
+const DAY_MS = 24 * HOUR_MS
+
+/** When the price cycle began that `time` falls in. */
+function cycleStart(time: number): number {
+  const midnight = Math.floor(time / DAY_MS) * DAY_MS
+  const resets = RESET_HOURS_UTC.map((hour) => midnight + hour * HOUR_MS)
+  // The last cycle of a day lasts until the first reset of the next one.
+  return resets.findLast((reset) => reset <= time) ?? resets.at(-1)! - DAY_MS
+}
+
+export const inSameCycle = (a: number, b: number) => cycleStart(a) === cycleStart(b)

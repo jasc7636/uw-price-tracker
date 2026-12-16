@@ -15,7 +15,12 @@ export const isMissing = (error: Error) => error instanceof ApiError && error.st
  * stays until the new answer is there, also when that fails, unless the upload
  * was deleted. For another upload, the component starts afresh (by its key).
  */
-export function useUpload(id: string): { upload: AsyncState<Observation>; reload: () => void } {
+export function useUpload(id: string): {
+  upload: AsyncState<Observation>
+  reload: () => void
+  /** Takes the upload as it is after a change. */
+  replace: (changed: Observation) => void
+} {
   const api = useApi()
   const { myUploads } = useUploads()
   const [upload, setUpload] = useState<AsyncState<Observation>>({ status: 'loading' })
@@ -31,6 +36,12 @@ export function useUpload(id: string): { upload: AsyncState<Observation>; reload
     )
   }, [api, id])
 
+  const replace = useCallback((changed: Observation) => {
+    // An answer still on its way is older.
+    request.current++
+    setUpload({ status: 'done', value: changed })
+  }, [])
+
   useEffect(() => {
     reload()
     return () => {
@@ -44,5 +55,5 @@ export function useUpload(id: string): { upload: AsyncState<Observation>; reload
     if (behind) reload()
   }, [behind, followed, reload])
 
-  return { upload, reload }
+  return { upload, reload, replace }
 }

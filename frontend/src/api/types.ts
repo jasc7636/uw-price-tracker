@@ -12,6 +12,7 @@ export type ReadingRef = S['ReadingRef']
 export type Observation = S['Observation']
 export type ObservationList = S['ObservationList']
 export type ObservationSummary = S['ObservationSummary']
+export type ObservationPatch = S['ObservationPatch']
 type UploadQuery = NonNullable<operations['listObservations']['parameters']['query']>
 /** Narrows the list of uploads. Null and missing are the same: not by this. */
 export type UploadFilter = { [K in 'city' | 'status' | 'cycle' | 'needs_review']?: UploadQuery[K] | null }

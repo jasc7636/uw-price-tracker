@@ -1,6 +1,5 @@
 import type { Observation } from '../api/types'
-import { readingTitle } from '../lib/readings'
-import { READING_FIELDS } from './ReadingFacts'
+import { READING_FIELDS, readingTitle } from '../lib/readings'
 import styles from './OcrDetails.module.scss'
 
 /** How the upload was read: how long it took, and the OCR engine of each field. Collapsed at first. */

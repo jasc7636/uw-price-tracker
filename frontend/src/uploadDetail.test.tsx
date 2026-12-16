@@ -6,6 +6,7 @@ import { createFakeBackend } from './fake/backend'
 import { SEED_MEDIA } from './fake/seed'
 import { loadImages } from './test/images'
 import { openAsMember } from './test/member'
+import { recordScrolling } from './test/scrolling'
 import { storeUploads } from './test/storedUploads'
 import { passSeconds, startAt } from './test/time'
 import { loadVideos } from './test/videos'
@@ -15,13 +16,10 @@ const [BOSTON, BOSTON_LATER] = SEED_MEDIA
 /** A tour of several cities, read from 36 of its frames. */
 const RECORDING = SEED_MEDIA[5]
 
-/** What was scrolled to, in order: jsdom has no layout. */
+/** What was scrolled to, in order. */
 let scrolledTo: Element[] = []
 beforeEach(() => {
-  scrolledTo = []
-  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
-    scrolledTo.push(this)
-  })
+  scrolledTo = recordScrolling()
 })
 afterEach(() => {
   vi.useRealTimers()

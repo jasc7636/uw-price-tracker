@@ -5,6 +5,7 @@ import styles from './AppBar.module.scss'
 import { Button } from './Button'
 import { Select } from './Field'
 import { Icon } from './Icon'
+import { useLeave } from './LeaveGuard'
 
 const NAV = [
   { label: 'Prices', href: '/prices' },
@@ -21,15 +22,18 @@ const isCurrent = (location: string, href: string) => location === href || locat
 function UploadButton() {
   const { pickFiles } = useUploads()
   const [, navigate] = useLocation()
+  const leave = useLeave()
   return (
     <Button
       variant="primary"
       icon="upload"
       aria-label="Upload screenshots"
-      onClick={() => {
-        navigate('/uploads')
-        pickFiles()
-      }}
+      onClick={() =>
+        leave(() => {
+          navigate('/uploads')
+          pickFiles()
+        })
+      }
     >
       <span className={styles.uploadLabel}>Upload</span>
     </Button>
@@ -40,6 +44,7 @@ function UploadButton() {
 export function AppBar() {
   const { alliance, alliances, activeId, activate } = useAccess()
   const [location] = useLocation()
+  const leave = useLeave()
   const switcher = alliances.length > 1
   return (
     <header className={styles.bar}>
@@ -56,7 +61,7 @@ export function AppBar() {
             <Select
               label="Alliance"
               value={activeId}
-              onChange={(id) => id && activate(id)}
+              onChange={(id) => id && leave(() => activate(id))}
               options={alliances.map((a) => ({ value: a.allianceId, label: a.invalid ? `${a.name} (link no longer works)` : a.name }))}
             />
           </div>

@@ -1,17 +1,26 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useSearchParams } from 'wouter'
 import type { Observation, Reading } from '../api/types'
+import { AddedReadings } from '../components/AddedReadings'
 import { Badge } from '../components/Badge'
 import { Button, ButtonLink } from '../components/Button'
+import { CaptureTime } from '../components/CaptureTime'
+import { EditBar } from '../components/EditBar'
+import { useUnsavedChanges } from '../components/LeaveGuard'
 import { OcrDetails } from '../components/OcrDetails'
 import { Page } from '../components/Page'
 import { ReadingCard } from '../components/ReadingCard'
+import { ReadingEditor } from '../components/ReadingEditor'
+import { UploadActions } from '../components/UploadActions'
 import { UploadMedia } from '../components/UploadMedia'
+import { addReading, changeAdded, removeAdded } from '../lib/draft'
 import { formatDateTime, formatFrameTime, SCREEN_LABEL } from '../lib/format'
 import { frameOf, framesOf } from '../lib/readings'
 import { isPending } from '../uploads/myUploads'
+import { useUploads } from '../uploads/UploadsProvider'
 import { UPLOAD_STATUS } from '../uploads/uploadStatus'
 import { isMissing, useUpload } from '../uploads/useUpload'
+import { useUploadEditor } from '../uploads/useUploadEditor'
 import styles from './UploadDetailPage.module.scss'
 
 /** What the file is, when it was taken, and what is on it. */
@@ -38,7 +47,9 @@ function About({ upload }: { upload: Observation }) {
 }
 
 const cardId = (readingId: string) => `reading-${readingId}`
-const scrollToCard = (readingId: string) => document.getElementById(cardId(readingId))?.scrollIntoView({ block: 'center' })
+const CAPTURE_TIME = 'capture-time'
+const scrollTo = (elementId: string) => document.getElementById(elementId)?.scrollIntoView({ block: 'center' })
+const scrollToCard = (readingId: string) => scrollTo(cardId(readingId))
 
 /** The readings of a recording by the frame they were taken from, and then those added by hand. */
 function groupsOf(readings: Reading[]) {
@@ -68,7 +79,27 @@ function NoReadings({ upload, onCheck }: { upload: Observation; onCheck: () => v
   return <p className={styles.note}>No readings were found in this file.</p>
 }
 
-function UploadDetail({ upload, onReload }: { upload: Observation; onReload: () => void }) {
+interface UploadDetailProps {
+  upload: Observation
+  onReload: () => void
+  /** Takes the upload as it is after a change. */
+  onReplace: (changed: Observation) => void
+}
+
+function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
+  const mayEdit = useUploads().mayEditAs(upload.id) !== null
+  const editor = useUploadEditor(upload, {
+    onLoaded: onReplace,
+    onOutdated: onReload,
+    onProblems: (problems) => {
+      // It may be far from the button that saves.
+      if (problems.capturedAt) return scrollTo(CAPTURE_TIME)
+      const wrong = [...upload.readings, ...draft.added].find(({ id }) => problems.readings[id])
+      if (wrong) scrollToCard(wrong.id)
+    },
+  })
+  const { editing, draft, problems, change } = editor
+  useUnsavedChanges(editor.count > 0)
   const [params, setParams] = useSearchParams()
   const selected = upload.readings.find((r) => r.id === params.get('reading'))
   const media = useRef<HTMLElement>(null)
@@ -79,12 +110,15 @@ function UploadDetail({ upload, onReload }: { upload: Observation; onReload: () 
   }, [])
 
   // Back leaves the page instead of going through the selected readings.
-  const select = (readingId: string) => setParams({ reading: readingId }, { replace: true })
-  const selectCard = (readingId: string) => {
-    select(readingId)
-    // Does nothing while it is in view, as it always is from lg.
-    media.current?.scrollIntoView({ block: 'nearest' })
-  }
+  const select = useCallback((readingId: string) => setParams({ reading: readingId }, { replace: true }), [setParams])
+  const selectCard = useCallback(
+    (readingId: string) => {
+      select(readingId)
+      // Does nothing while it is in view, as it always is from lg.
+      media.current?.scrollIntoView({ block: 'nearest' })
+    },
+    [select],
+  )
   const selectBox = (readingId: string) => {
     select(readingId)
     scrollToCard(readingId)
@@ -95,27 +129,38 @@ function UploadDetail({ upload, onReload }: { upload: Observation; onReload: () 
     // Where the list scrolls alone this changes nothing. On a phone it leads back, to choose the next frame.
     media.current?.scrollIntoView({ block: 'nearest' })
   }
-  const cards = (readings: Reading[]) => (
-    <ul className={styles.readings}>
-      {readings.map((reading) => (
-        <ReadingCard
-          key={reading.id}
-          id={cardId(reading.id)}
-          reading={reading}
-          selected={reading === selected}
-          onSelect={() => selectCard(reading.id)}
-        />
-      ))}
-    </ul>
-  )
+  const card = (reading: Reading) => {
+    const { id } = reading
+    const props = { id: cardId(id), reading, selected: reading === selected }
+    if (!editing) return <ReadingCard key={id} {...props} onSelect={() => selectCard(id)} />
+    return (
+      <ReadingEditor
+        key={id}
+        {...props}
+        changed={draft.changed[id]}
+        deleted={draft.deleted.includes(id)}
+        problems={problems.readings[id]}
+        onSelect={selectCard}
+        onFocus={select}
+        change={change}
+      />
+    )
+  }
+  const cards = (readings: Reading[]) => <ul className={styles.readings}>{readings.map(card)}</ul>
 
   return (
     <Page title={upload.file_name}>
       <About upload={upload} />
+      {mayEdit && !editing && <UploadActions upload={upload} editor={editor} onCheck={onReload} />}
+      {editing && (
+        <div id={CAPTURE_TIME} inert={editor.saving}>
+          <CaptureTime upload={upload} draft={draft} problem={problems.capturedAt} onChange={editor.changeCapturedAt} />
+        </div>
+      )}
       <div className={styles.columns}>
         <UploadMedia ref={media} upload={upload} selected={selected} onSelect={selectBox} onChooseFrame={chooseFrame} />
-        <div className={styles.groups}>
-          {upload.readings.length === 0 && <NoReadings upload={upload} onCheck={onReload} />}
+        <div className={styles.groups} inert={editor.saving}>
+          {(upload.readings.length === 0 || isPending(upload)) && <NoReadings upload={upload} onCheck={onReload} />}
           {upload.readings.length > 0 && upload.kind === 'image' && cards(upload.readings)}
           {upload.kind === 'video' &&
             groupsOf(upload.readings).map(({ key, title, readings }) => (
@@ -124,17 +169,28 @@ function UploadDetail({ upload, onReload }: { upload: Observation; onReload: () 
                 {cards(readings)}
               </section>
             ))}
+          {editing && (
+            <AddedReadings
+              added={draft.added}
+              problems={problems.readings}
+              cardId={cardId}
+              onAdd={() => change(null, (d) => addReading(d, upload))}
+              onChange={(id, field, value) => change(id, (d) => changeAdded(d, id, field, value))}
+              onRemove={(id) => change(id, (d) => removeAdded(d, id))}
+            />
+          )}
         </div>
       </div>
       {!isPending(upload) && <OcrDetails upload={upload} />}
+      {editing && <EditBar count={editor.count} saving={editor.saving} error={editor.error} onDiscard={editor.stop} onSave={editor.save} />}
     </Page>
   )
 }
 
 function LoadedUpload({ id }: { id: string }) {
-  const { upload, reload } = useUpload(id)
+  const { upload, reload, replace } = useUpload(id)
   if (upload.status === 'loading') return <Page title="Upload" subtitle="Loading the upload…" />
-  if (upload.status === 'done') return <UploadDetail upload={upload.value} onReload={reload} />
+  if (upload.status === 'done') return <UploadDetail upload={upload.value} onReload={reload} onReplace={replace} />
   const missing = isMissing(upload.error)
   return (
     <Page

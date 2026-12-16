@@ -1,0 +1,78 @@
+import { memo, useId } from 'react'
+import type { Reading } from '../api/types'
+import { changeReading, deleteReading, inputOf, restoreReading, type ReadingInput, type ReadingProblems } from '../lib/draft'
+import { readingTitle, readingValues } from '../lib/readings'
+import type { UploadEditor } from '../uploads/useUploadEditor'
+import { Button } from './Button'
+import { ErrorText } from './ErrorText'
+import cardStyles from './ReadingCard.module.scss'
+import { ReadingInputs } from './ReadingInputs'
+import { ReadingBadges, ReadingWarnings } from './ReadingState'
+
+interface ReadingEditorProps {
+  reading: Reading
+  /** The ID of the card's element, to scroll to it. */
+  id: string
+  selected: boolean
+  /** The inputs that differ from the reading. */
+  changed: Partial<ReadingInput> | undefined
+  /** It will be deleted with the next save. */
+  deleted: boolean
+  problems: ReadingProblems | undefined
+  /** Its name was clicked. */
+  onSelect: (readingId: string) => void
+  /** The user is in one of its inputs, and it isn't selected. */
+  onFocus: (readingId: string) => void
+  change: UploadEditor['change']
+}
+
+/**
+ * The card of a reading while the upload is edited. Only its name selects it
+ * by a click: the rest is for the inputs. A recording may have hundreds of
+ * these, so one renders only when its own props change.
+ */
+export const ReadingEditor = memo(function ReadingEditor({
+  reading,
+  id,
+  selected,
+  changed,
+  deleted,
+  problems,
+  onSelect,
+  onFocus,
+  change,
+}: ReadingEditorProps) {
+  const titleId = useId()
+  const title = readingTitle(reading)
+  const look = [cardStyles.card, cardStyles.editing, deleted && cardStyles.deleted, selected && cardStyles.selected].filter(Boolean).join(' ')
+  return (
+    <li id={id} className={look} aria-labelledby={titleId} onFocus={() => !selected && onFocus(reading.id)}>
+      <div className={cardStyles.head}>
+        <button id={titleId} type="button" className={cardStyles.title} aria-current={selected} onClick={() => onSelect(reading.id)}>
+          {deleted ? <del>{title}</del> : title}
+        </button>
+        <Button size="sm" onClick={() => change(reading.id, (d) => (deleted ? restoreReading : deleteReading)(d, reading.id))}>
+          {deleted ? 'Restore' : 'Delete reading'}
+        </Button>
+      </div>
+      <ErrorText>{problems?.reading}</ErrorText>
+      {deleted ? (
+        <p className={cardStyles.hint}>
+          <del>{readingValues(reading)}</del> Deleted when you save.
+        </p>
+      ) : (
+        <>
+          <ReadingBadges reading={reading} />
+          <ReadingInputs
+            input={{ ...inputOf(reading), ...changed }}
+            saved={reading}
+            changed={changed}
+            problems={problems}
+            onChange={(field, value) => change(reading.id, (d) => changeReading(d, reading, field, value))}
+          />
+          <ReadingWarnings reading={reading} />
+        </>
+      )}
+    </li>
+  )
+})

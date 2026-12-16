@@ -9,6 +9,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   cancelLabel = 'Cancel',
+  danger = false,
   onConfirm,
   onCancel,
 }: {
@@ -16,6 +17,8 @@ export function ConfirmDialog({
   children: ReactNode
   confirmLabel: string
   cancelLabel?: string
+  /** Confirming it loses something. */
+  danger?: boolean
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -28,7 +31,7 @@ export function ConfirmDialog({
           <Dialog.Description className={styles.text}>{children}</Dialog.Description>
           <div className={styles.actions}>
             <Button onClick={onCancel}>{cancelLabel}</Button>
-            <Button variant="primary" onClick={onConfirm}>
+            <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
               {confirmLabel}
             </Button>
           </div>

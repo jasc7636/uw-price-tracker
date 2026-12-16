@@ -1,0 +1,596 @@
+// Correcting an upload on its page, and deleting it: its uploader and admins may.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { getResponse, http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createFakeBackend, type FakeBackend } from './fake/backend'
+import { SEED, SEED_MEDIA } from './fake/seed'
+import { NORTHERN } from './test/member'
+import { renderApp } from './test/renderApp'
+import { recordScrolling } from './test/scrolling'
+import { storeAlliances } from './test/storedAlliances'
+import { storeUploads } from './test/storedUploads'
+import { server } from './test/server'
+import { startAt } from './test/time'
+
+/** Boston's Purchase tab, twice. The second one has readings that were rejected. */
+const [BOSTON, BOSTON_LATER] = SEED_MEDIA
+const EDIT_TOKEN = 'uwe_boston'
+
+/** What was scrolled to, in order. */
+let scrolledTo: Element[] = []
+beforeEach(() => {
+  scrolledTo = recordScrolling()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+interface Options {
+  /** Whether this device uploaded it. */
+  uploader?: boolean
+  role?: 'member' | 'admin'
+  id?: string
+  backend?: FakeBackend
+}
+
+/** Opens the page of an upload: as its uploader, who is a member, unless told otherwise. */
+function openUpload({ uploader = true, role = 'member', id = BOSTON.id, backend = createFakeBackend() }: Options = {}) {
+  storeAlliances(role === 'admin' ? { ...NORTHERN, role, token: SEED.adminToken } : NORTHERN)
+  if (uploader) {
+    storeUploads({ token: EDIT_TOKEN, ids: [id] })
+    backend.state.tokens.set(EDIT_TOKEN, { allianceId: SEED.alliance.id, role: 'edit', covers: [id] })
+  }
+  return renderApp(`/uploads/${id}`, { backend })
+}
+
+/** Opens the page of an upload and starts to edit it. */
+async function editUpload(options?: Options) {
+  const app = openUpload(options)
+  await app.user.click(await screen.findByRole('button', { name: 'Edit' }))
+  return app
+}
+
+/** The card of a reading. */
+const card = async (name: string) => within(await screen.findByRole('listitem', { name }))
+const bar = () => within(screen.getByRole('region', { name: 'Changes' }))
+const save = () => bar().getByRole('button', { name: 'Save' })
+const patches = (requests: Request[]) => requests.filter((r) => r.method === 'PATCH')
+
+/** Saves the changes, and waits until the page shows the answer. */
+async function saveAll(user: User) {
+  await user.click(save())
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Changes' })).not.toBeInTheDocument())
+}
+
+type User = Awaited<ReturnType<typeof editUpload>>['user']
+/** Types a value into a field of a reading, in place of what it has. */
+async function fill(user: User, reading: string, field: string, value: string) {
+  const input = (await card(reading)).getByLabelText(field)
+  await user.clear(input)
+  await user.type(input, value)
+}
+
+// ---- Who may edit ----
+
+test('a member who did not upload it sees no Edit', async () => {
+  openUpload({ uploader: false })
+
+  await card('Diamonds in Boston')
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Delete upload' })).not.toBeInTheDocument()
+})
+
+test('its uploader corrects a reading with the edit token, and the answer replaces the page', async () => {
+  const { user, requests } = await editUpload()
+
+  await fill(user, 'Diamonds in Boston', 'Price', '1200')
+  await fill(user, 'Diamonds in Boston', 'Percent', '100')
+  await saveAll(user)
+
+  const diamonds = await card('Diamonds in Boston')
+  expect(diamonds.getByText('Corrected by uploader')).toBeInTheDocument()
+  expect(diamonds.getByRole('row', { name: 'Price 1,200 1222 (102%) 96%' })).toBeInTheDocument()
+  expect(patches(requests)).toHaveLength(1)
+  const [sent] = patches(requests)
+  expect(new URL(sent!.url).pathname).toBe(`/api/v1/observations/${BOSTON.id}`)
+  expect(sent!.headers.get('Authorization')).toBe(`Bearer ${EDIT_TOKEN}`)
+  expect(await sent!.json()).toEqual({ readings: [{ id: 'r_01', price: 1200, price_pct: 100 }] })
+})
+
+test('an admin edits without an edit token', async () => {
+  const { user, requests } = await editUpload({ uploader: false, role: 'admin' })
+
+  await fill(user, 'Pearls in Boston', 'Stock', '7000')
+  await saveAll(user)
+
+  expect((await card('Pearls in Boston')).getByText('Corrected by admin')).toBeInTheDocument()
+  expect(patches(requests)[0]!.headers.get('Authorization')).toBe(`Bearer ${SEED.adminToken}`)
+})
+
+// ---- Editing ----
+
+test('changed fields say what they were, and what the OCR read stays next to each input', async () => {
+  const { user } = await editUpload()
+  const diamonds = await card('Diamonds in Boston')
+  expect(diamonds.getByLabelText('City')).toHaveValue('Boston')
+  expect(diamonds.getByLabelText('Good')).toHaveValue('Diamonds')
+  expect(diamonds.getByLabelText('Stock')).toHaveValue('598')
+  expect(diamonds.getByLabelText('Price')).toHaveAccessibleDescription('1222 (102%) 96%')
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+  expect(save()).toBeDisabled()
+
+  await fill(user, 'Diamonds in Boston', 'Price', '1,300')
+  expect(diamonds.getByLabelText('Price')).toHaveValue('1300')
+  expect(diamonds.getByLabelText('Price')).toHaveAccessibleDescription('was 1,222 1222 (102%) 96%')
+  expect(diamonds.getByLabelText('Stock')).toHaveAccessibleDescription('598 100%')
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+
+  // The saved value again is no change.
+  await fill(user, 'Diamonds in Boston', 'Price', '1222')
+  expect(diamonds.getByLabelText('Price')).toHaveAccessibleDescription('1222 (102%) 96%')
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+})
+
+test('city and good are chosen from the names of the game', async () => {
+  const { user, requests } = await editUpload({ id: BOSTON_LATER.id })
+  const [unknown] = await screen.findAllByRole('listitem', { name: 'Unknown good in Boston' })
+  const good = within(unknown!).getByLabelText('Good')
+  expect(within(good).getAllByRole('option')).toHaveLength(21)
+  // Chosen by mistake, it can be taken back.
+  await user.selectOptions(good, 'Pearls')
+  await user.selectOptions(good, 'Choose…')
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+  expect(within(within(unknown!).getByLabelText('City')).getAllByRole('option')).toHaveLength(41)
+  expect(good).toHaveDisplayValue('Choose…')
+
+  await user.selectOptions(good, 'Diamonds')
+  await saveAll(user)
+
+  // It counts now.
+  expect((await card('Diamonds in Boston')).getByText('Agrees with the price')).toBeInTheDocument()
+  expect(await patches(requests)[0]!.json()).toEqual({ readings: [{ id: 'r_01', item: 'Diamonds' }] })
+})
+
+test('the stock can be set to sold out, and to unknown', async () => {
+  const { user, requests } = await editUpload()
+  const diamonds = await card('Diamonds in Boston')
+  const leather = await card('Leather in Boston')
+  expect(leather.getByRole('button', { name: 'Sold out' })).toHaveAttribute('aria-pressed', 'true')
+
+  await user.click(diamonds.getByRole('button', { name: 'Sold out' }))
+  await user.click(leather.getByRole('button', { name: 'Unknown' }))
+
+  expect(diamonds.getByLabelText('Stock')).toHaveValue('0')
+  expect(leather.getByLabelText('Stock')).toHaveValue('')
+  await saveAll(user)
+  expect((await card('Diamonds in Boston')).getByRole('row', { name: /^Stock Sold out/ })).toBeInTheDocument()
+  expect(await patches(requests)[0]!.json()).toEqual({
+    readings: [
+      { id: 'r_01', stock: 0 },
+      { id: 'r_09', stock: null },
+    ],
+  })
+})
+
+test('an input selects its reading, but only the name of the reading leads to the media', async () => {
+  const { user } = await editUpload()
+  const pearls = await card('Pearls in Boston')
+
+  await user.click(pearls.getByLabelText('Price'))
+  expect(location.search).toBe('?reading=r_05')
+  expect(scrolledTo).toEqual([])
+
+  await user.click(pearls.getByRole('button', { name: 'Pearls in Boston' }))
+  expect(scrolledTo).toEqual([screen.getByRole('region', { name: 'Media' })])
+})
+
+test('a draft with one change, one deletion and one addition is one PATCH with three entries', async () => {
+  const { user, requests } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  await user.click((await card('Bananas in Boston')).getByRole('button', { name: 'Delete reading' }))
+  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  // The whole upload is of Boston.
+  expect((await card('New reading 1')).getByLabelText('City')).toHaveValue('Boston')
+  expect((await card('New reading 1')).getByLabelText('Good')).toHaveFocus()
+  await user.selectOptions((await card('New reading 1')).getByLabelText('Good'), 'Tin')
+  await fill(user, 'New reading 1', 'Price', '350')
+  await fill(user, 'New reading 1', 'Percent', '100')
+  expect(bar().getByText('3 changes')).toBeInTheDocument()
+
+  await saveAll(user)
+
+  const tin = await card('Tin in Boston')
+  expect(tin.getByText('Added by hand')).toBeInTheDocument()
+  expect(tin.getByRole('row', { name: /^Stock Unknown/ })).toBeInTheDocument()
+  expect(screen.queryByRole('listitem', { name: 'Bananas in Boston' })).not.toBeInTheDocument()
+  expect(patches(requests)).toHaveLength(1)
+  expect(await patches(requests)[0]!.json()).toEqual({
+    readings: [
+      { id: 'r_01', stock: 600 },
+      { id: 'r_02', delete: true },
+      { city: 'Boston', item: 'Tin', price: 350, price_pct: 100, stock: null },
+    ],
+  })
+})
+
+test('a deleted reading is struck through until it is saved, and can be restored with its changes', async () => {
+  const { user } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  const diamonds = await card('Diamonds in Boston')
+
+  await user.click(diamonds.getByRole('button', { name: 'Delete reading' }))
+  expect(diamonds.getAllByRole('deletion')[0]).toHaveTextContent('Diamonds in Boston')
+  expect(diamonds.queryByLabelText('Stock')).not.toBeInTheDocument()
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+
+  await user.click(diamonds.getByRole('button', { name: 'Restore' }))
+  expect(diamonds.queryByRole('deletion')).not.toBeInTheDocument()
+  expect(diamonds.getByLabelText('Stock')).toHaveValue('600')
+})
+
+test('an added reading can be removed again, and Discard drops every change', async () => {
+  const { user, requests } = await editUpload()
+  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  await user.click((await card('New reading 1')).getByRole('button', { name: 'Remove' }))
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  await user.click(bar().getByRole('button', { name: 'Discard' }))
+
+  expect((await card('Diamonds in Boston')).getByRole('row', { name: 'Stock 598 598 100%' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  expect((await card('Diamonds in Boston')).getByLabelText('Stock')).toHaveValue('598')
+  expect(patches(requests)).toHaveLength(0)
+})
+
+// ---- What the server refuses ----
+
+test('a 422 is shown on its field, and the changes are kept', async () => {
+  const { user, requests } = await editUpload()
+  await fill(user, 'Agate in Boston', 'Stock', '7')
+  await fill(user, 'Diamonds in Boston', 'Price', '1300')
+
+  await user.click(save())
+
+  const price = (await card('Diamonds in Boston')).getByLabelText('Price')
+  await waitFor(() => expect(price).toBeInvalid())
+  expect(price).toHaveAccessibleDescription(/The price 1300 is 108 % of the base price 1200 of Diamonds, not 102 %\.$/)
+  expect(price).toHaveValue('1300')
+  expect((await card('Agate in Boston')).getByLabelText('Stock')).toBeValid()
+  expect(bar().getByRole('alert')).toHaveTextContent('Nothing was saved: some values are not right.')
+  expect(bar().getByText('2 changes')).toBeInTheDocument()
+  // It may be far from the bar.
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Diamonds in Boston' })])
+
+  await fill(user, 'Diamonds in Boston', 'Percent', '108')
+  expect(price).toBeValid()
+  await saveAll(user)
+  expect(patches(requests)).toHaveLength(2)
+  expect((await card('Diamonds in Boston')).getByRole('row', { name: /^Price 1,300/ })).toBeInTheDocument()
+})
+
+test('an error of an added reading is shown on that one', async () => {
+  const { user } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  await user.selectOptions((await card('New reading 1')).getByLabelText('Good'), 'Tin')
+  await fill(user, 'New reading 1', 'Price', '350')
+  await fill(user, 'New reading 1', 'Percent', '120')
+
+  await user.click(save())
+
+  const percent = (await card('New reading 1')).getByLabelText('Percent')
+  await waitFor(() => expect(percent).toHaveAccessibleDescription(/outside the plausible/))
+})
+
+test('a 400 and an error of a whole reading are shown too', async () => {
+  const backend = createFakeBackend()
+  const errors = [
+    { pointer: '/readings/0/id', detail: 'The observation has no reading "r_01".' },
+    { pointer: '/readings', detail: 'Too many readings.' },
+  ]
+  backend.handlers.unshift(
+    http.patch('/api/v1/observations/:oid', () =>
+      HttpResponse.json({ type: '/problems/bad-request', title: 'Bad Request', status: 400, errors }, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
+    ),
+  )
+  const { user } = await editUpload({ backend })
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+
+  await user.click(save())
+
+  expect(await bar().findByRole('alert')).toHaveTextContent('Too many readings.')
+  expect((await card('Diamonds in Boston')).getByRole('alert')).toHaveTextContent('The observation has no reading "r_01".')
+})
+
+test('values that are missing are asked for before anything is sent', async () => {
+  const { user, requests } = await editUpload()
+  await user.clear((await card('Diamonds in Boston')).getByLabelText('Price'))
+  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+
+  await user.click(save())
+
+  expect((await card('Diamonds in Boston')).getByLabelText('Price')).toHaveAccessibleDescription(/Price is missing\.$/)
+  const added = await card('New reading 1')
+  for (const [field, message] of [['Good', 'Good is missing.'], ['Price', 'Price is missing.'], ['Percent', 'Percent is missing.']] as const) {
+    expect(added.getByLabelText(field)).toHaveAccessibleDescription(message)
+  }
+  expect(added.getByLabelText('Stock')).toBeValid()
+  expect(patches(requests)).toHaveLength(0)
+})
+
+test('when the server can not be reached, the changes are kept to try again', async () => {
+  const backend = createFakeBackend()
+  backend.handlers.unshift(http.patch('/api/v1/observations/:oid', () => HttpResponse.error(), { once: true }))
+  const { user } = await editUpload({ backend })
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+
+  await user.click(save())
+  expect(await bar().findByRole('alert')).toHaveTextContent('The server did not answer.')
+
+  await saveAll(user)
+  expect((await card('Diamonds in Boston')).getByRole('row', { name: /^Stock 600/ })).toBeInTheDocument()
+})
+
+test('changes that were saved without an answer are not saved twice', async () => {
+  const backend = createFakeBackend()
+  const { user, requests } = await editUpload({ backend })
+  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  await user.selectOptions((await card('New reading 1')).getByLabelText('Good'), 'Tin')
+  await fill(user, 'New reading 1', 'Price', '350')
+  await fill(user, 'New reading 1', 'Percent', '100')
+  // The request arrives, but its answer gets lost.
+  server.use(
+    http.patch('/api/v1/observations/:oid', async ({ request }) => {
+      await getResponse(backend.handlers, request)
+      return HttpResponse.error()
+    }),
+  )
+  await user.click(save())
+  await bar().findByRole('alert')
+
+  await saveAll(user)
+
+  expect(screen.getAllByRole('listitem', { name: 'Tin in Boston' })).toHaveLength(1)
+  expect(screen.getByText(/The upload has changed since/)).toBeInTheDocument()
+  expect(patches(requests)).toHaveLength(1)
+})
+
+test('after changes were refused, Discard shows the upload as it is now', async () => {
+  const { user, backend } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  backend.state.observations[0]!.readings.shift()
+  await user.click(save())
+  expect(await (await card('Diamonds in Boston')).findByRole('alert')).toHaveTextContent('has no reading "r_01"')
+
+  await user.click(bar().getByRole('button', { name: 'Discard' }))
+
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Diamonds in Boston' })).not.toBeInTheDocument())
+})
+
+test('an upload that was deleted in the meantime says so', async () => {
+  const { user, backend } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  backend.state.observations.shift()
+
+  await user.click(save())
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Upload not found' })).toBeInTheDocument()
+  expect(localStorage.getItem('uw.editTokens')).toBe('[]')
+})
+
+test.each(['queued', 'processing'] as const)('while it is %s, it can not be edited yet', async (status) => {
+  const backend = createFakeBackend()
+  Object.assign(backend.state.observations[0]!, { status, readings: [] })
+  openUpload({ backend })
+
+  const edit = await screen.findByRole('button', { name: 'Edit' })
+  expect(edit).toBeDisabled()
+  expect(edit).toHaveAccessibleDescription('Editable once processing is done')
+})
+
+test('a 409 leads to the same state, until the upload was read', async () => {
+  const { user, backend } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  const [upload] = backend.state.observations
+  upload!.status = 'processing'
+
+  await user.click(save())
+
+  expect(await screen.findByText(/being processed again/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
+  expect(screen.getByText('Editable once processing is done')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Changes' })).not.toBeInTheDocument()
+
+  upload!.status = 'done'
+  await user.click(await screen.findByRole('button', { name: 'Check again' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
+  // What became of the changes stays until the next ones.
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.queryByText(/being processed again/)).not.toBeInTheDocument()
+})
+
+test('after a 409, the upload can be checked again when it could not be loaded', async () => {
+  const { user, backend } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  backend.state.observations[0]!.status = 'processing'
+  server.use(http.get('/api/v1/observations/:oid', () => HttpResponse.error(), { once: true }))
+  await user.click(save())
+  expect(await screen.findByRole('button', { name: 'Edit' })).toBeDisabled()
+
+  backend.state.observations[0]!.status = 'done'
+  await user.click(screen.getByRole('button', { name: 'Check again' }))
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
+})
+
+// ---- The capture time ----
+
+/** A time as the input for it holds it: in the local time zone, to the minute. */
+const local = (utc: string) => new Date(utc).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T')
+const captureTime = () => screen.getByLabelText<HTMLInputElement>('Captured')
+
+test('the capture time is corrected, with a warning when that moves the readings into another cycle', async () => {
+  // The cycle runs from 11:00 to 14:00 UTC; the screenshot was taken at 11:10.
+  startAt('2026-12-01T12:30:00Z')
+  const { user, requests } = await editUpload()
+  expect(captureTime()).toHaveValue(local('2026-12-01T11:10:00Z'))
+
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-01T11:00:00Z') } })
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+  expect(captureTime()).toHaveAccessibleDescription(/^was 1 Dec/)
+  expect(screen.queryByText(/price cycle/)).not.toBeInTheDocument()
+
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-01T10:59:00Z') } })
+  expect(screen.getByText(/moves the readings into an earlier price cycle/)).toBeInTheDocument()
+
+  await saveAll(user)
+  expect((await card('Diamonds in Boston')).getByText('From an earlier cycle')).toBeInTheDocument()
+  expect(await patches(requests)[0]!.json()).toEqual({ captured_at: '2026-12-01T10:59:00.000Z' })
+
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-01T11:05:00Z') } })
+  expect(screen.getByText(/moves the readings into the current price cycle/)).toBeInTheDocument()
+})
+
+test('the cycle of the evening lasts until the next morning', async () => {
+  startAt('2026-12-02T07:30:00Z')
+  await editUpload()
+  expect(captureTime()).toHaveValue(local('2026-12-01T21:22:00Z'))
+
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-01T20:00:00Z') } })
+  expect(screen.queryByText(/price cycle/)).not.toBeInTheDocument()
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-01T19:59:00Z') } })
+  expect(screen.getByText(/an earlier price cycle/)).toBeInTheDocument()
+
+  // The server refuses a time after the upload: it moves nothing.
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-03T10:00:00Z') } })
+  expect(screen.queryByText(/price cycle/)).not.toBeInTheDocument()
+})
+
+test('a capture time the server refuses, or none, is shown on its input', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, requests } = await editUpload()
+
+  fireEvent.change(captureTime(), { target: { value: '' } })
+  await user.click(save())
+  expect(captureTime()).toHaveAccessibleDescription(/The capture time is missing\.$/)
+  expect(patches(requests)).toHaveLength(0)
+
+  fireEvent.change(captureTime(), { target: { value: local('2026-12-01T12:29:00Z') } })
+  expect(captureTime()).not.toHaveAttribute('aria-invalid')
+  await user.click(save())
+  await waitFor(() => expect(captureTime()).toHaveAccessibleDescription(/must lie between/))
+})
+
+// ---- Leaving with unsaved changes ----
+
+/** Asks to close the tab, and returns whether the browser would ask the user first. */
+const asksBeforeClosing = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+const question = () => screen.findByRole('alertdialog', { name: 'Leave without saving?' })
+
+test('leaving with unsaved changes asks first, in the app and when the tab is closed', async () => {
+  const { user } = await editUpload()
+  expect(asksBeforeClosing()).toBe(false)
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  expect(asksBeforeClosing()).toBe(true)
+
+  await user.click(screen.getByRole('link', { name: 'Map' }))
+  await user.click(within(await question()).getByRole('button', { name: 'Stay' }))
+  expect(location.pathname).toBe(`/uploads/${BOSTON.id}`)
+  expect((await card('Diamonds in Boston')).getByLabelText('Stock')).toHaveValue('600')
+
+  await user.click(screen.getByRole('link', { name: 'Map' }))
+  await user.click(within(await question()).getByRole('button', { name: 'Leave' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Map' })).toBeInTheDocument()
+  expect(asksBeforeClosing()).toBe(false)
+})
+
+test('Back with unsaved changes asks first, and then goes back', async () => {
+  const { user } = openUpload()
+  await card('Diamonds in Boston')
+  await user.click(screen.getByRole('link', { name: 'Uploads' }))
+  await user.click(await screen.findByRole('link', { name: BOSTON.file }))
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  // This selects the reading too, which changes the address.
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+
+  history.back()
+  await user.click(within(await question()).getByRole('button', { name: 'Stay' }))
+  expect(location.pathname + location.search).toBe(`/uploads/${BOSTON.id}?reading=r_01`)
+  expect((await card('Diamonds in Boston')).getByLabelText('Stock')).toHaveValue('600')
+
+  history.back()
+  await user.click(within(await question()).getByRole('button', { name: 'Leave' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Uploads' })).toBeInTheDocument()
+  expect(location.pathname).toBe('/uploads')
+})
+
+test('switching the alliance and uploading leave the page too', async () => {
+  const second = { ...NORTHERN, allianceId: SEED.secondAlliance.id, name: SEED.secondAlliance.name, token: SEED.secondMemberToken }
+  const backend = createFakeBackend()
+  storeAlliances({ ...NORTHERN, role: 'admin', token: SEED.adminToken }, second)
+  const { user } = renderApp(`/uploads/${BOSTON.id}`, { backend })
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  const picked = vi.spyOn(screen.getByLabelText('Screenshots and recordings to upload'), 'click')
+
+  await user.click(screen.getByRole('button', { name: 'Upload screenshots' }))
+  await user.click(within(await question()).getByRole('button', { name: 'Stay' }))
+  expect(picked).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('combobox', { name: 'Alliance' }))
+  await user.click(screen.getByRole('option', { name: 'Southern Cross' }))
+  await user.click(within(await question()).getByRole('button', { name: 'Leave' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Upload not found' })).toBeInTheDocument()
+})
+
+test('without changes, and after they were saved or discarded, leaving asks nothing', async () => {
+  const { user } = await editUpload()
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  await saveAll(user)
+  expect(asksBeforeClosing()).toBe(false)
+
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await fill(user, 'Diamonds in Boston', 'Stock', '601')
+  await user.click(bar().getByRole('button', { name: 'Discard' }))
+  await user.click(screen.getByRole('link', { name: 'Map' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Map' })).toBeInTheDocument()
+})
+
+// ---- Deleting the upload ----
+
+const confirmDelete = async (user: User) => {
+  await user.click(await screen.findByRole('button', { name: 'Delete upload' }))
+  return within(await screen.findByRole('alertdialog', { name: 'Delete this upload?' }))
+}
+const deletions = (requests: Request[]) => requests.filter((r) => r.method === 'DELETE')
+
+test('deleting the upload asks first, forgets its edit token and leads to the list', async () => {
+  const { user, requests } = openUpload()
+
+  await user.click((await confirmDelete(user)).getByRole('button', { name: 'Cancel' }))
+  expect(deletions(requests)).toHaveLength(0)
+  await user.click((await confirmDelete(user)).getByRole('button', { name: 'Delete' }))
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Uploads' })).toBeInTheDocument()
+  expect(location.pathname).toBe('/uploads')
+  expect(deletions(requests)).toHaveLength(1)
+  expect(new URL(deletions(requests)[0]!.url).pathname).toBe(`/api/v1/observations/${BOSTON.id}`)
+  expect(deletions(requests)[0]!.headers.get('Authorization')).toBe(`Bearer ${EDIT_TOKEN}`)
+  expect(localStorage.getItem('uw.editTokens')).toBe('[]')
+  expect(screen.queryByRole('link', { name: BOSTON.file })).not.toBeInTheDocument()
+})
+
+test('an upload that could not be deleted stays, and says so', async () => {
+  const backend = createFakeBackend()
+  backend.handlers.unshift(http.delete('/api/v1/observations/:oid', () => HttpResponse.error(), { once: true }))
+  const { user } = openUpload({ uploader: false, role: 'admin', backend })
+
+  await user.click((await confirmDelete(user)).getByRole('button', { name: 'Delete' }))
+  expect(await screen.findByText('The upload could not be deleted. Try again.')).toBeInTheDocument()
+
+  await user.click((await confirmDelete(user)).getByRole('button', { name: 'Delete' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Uploads' })).toBeInTheDocument()
+})

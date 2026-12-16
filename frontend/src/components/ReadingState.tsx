@@ -1,8 +1,8 @@
 import type { Reading } from '../api/types'
 import { isAddedByHand } from '../lib/readings'
 import { Badge } from './Badge'
-import { Icon } from './Icon'
 import styles from './ReadingState.module.scss'
+import { Warning } from './Warning'
 
 const REASON: Record<string, string> = {
   city_unmatched: 'city not recognised',
@@ -49,8 +49,8 @@ export function ReadingWarnings({ reading }: { reading: Reading }) {
   return (
     <ul className={styles.warnings}>
       {reading.warnings.map((w) => (
-        <li key={w} className={styles.warning}>
-          <Icon name="alert" /> {w}
+        <li key={w}>
+          <Warning>{w}</Warning>
         </li>
       ))}
     </ul>

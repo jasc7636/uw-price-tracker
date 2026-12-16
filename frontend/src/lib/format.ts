@@ -17,10 +17,16 @@ export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
+const two = (n: number) => String(n).padStart(2, '0')
+const localDate = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+
 /** A local date and time for file names: 2026-12-01-1405. */
-export function formatFileTime(at: Date): string {
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}-${two(at.getHours())}${two(at.getMinutes())}`
+export const formatFileTime = (at: Date) => `${localDate(at)}-${two(at.getHours())}${two(at.getMinutes())}`
+
+/** A time the way `<input type="datetime-local">` holds it, to the minute: 2026-12-01T14:05. */
+export function toLocalInput(iso: string): string {
+  const at = new Date(iso)
+  return `${localDate(at)}T${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
 export function formatAgo(iso: string, now = Date.now()): string {

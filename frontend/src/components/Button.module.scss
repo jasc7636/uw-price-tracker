@@ -22,6 +22,11 @@
   svg {
     font-size: $icon-md;
   }
+
+  &:disabled {
+    cursor: default;
+    opacity: $opacity-muted;
+  }
 }
 
 .sm {
@@ -58,6 +63,16 @@
   &:hover {
     background: $color-accent-soft;
     border-color: $color-accent;
+  }
+}
+
+.danger {
+  background: transparent;
+  border-color: $color-conflict;
+  color: $color-conflict;
+
+  &:hover {
+    background: $color-conflict-soft;
   }
 }
 

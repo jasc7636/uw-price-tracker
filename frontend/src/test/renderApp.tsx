@@ -14,7 +14,8 @@ export function renderApp(url = '/', { backend = createFakeBackend() }: { backen
   const requests: Request[] = []
   server.events.removeAllListeners()
   server.events.on('request:start', ({ request }) => {
-    requests.push(request)
+    // A copy: the backend reads the body of the original.
+    requests.push(request.clone())
   })
   history.replaceState(null, '', url)
   const user = userEvent.setup()

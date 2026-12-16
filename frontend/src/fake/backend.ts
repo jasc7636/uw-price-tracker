@@ -6,6 +6,7 @@ import { http, HttpResponse, type HttpHandler } from 'msw'
 import rules from '../../../rules/rules.json'
 import type { ObservationList, PriceList, Problem } from '../api/types'
 import { createClock, cycleAt, type Clock } from './clock'
+import { editObservation } from './edits'
 import { seed } from './seed'
 import {
   API,
@@ -21,6 +22,7 @@ import {
   type Principal,
   type Role,
   type State,
+  type StoredObservation,
 } from './state'
 import { deleteObservation, receiveUpload, workQueue } from './uploads'
 
@@ -53,9 +55,11 @@ const STATUS_TEXT: Record<number, string> = {
   401: 'Unauthorized',
   403: 'Forbidden',
   404: 'Not Found',
+  409: 'Conflict',
   413: 'Payload Too Large',
   415: 'Unsupported Media Type',
   416: 'Range Not Satisfiable',
+  422: 'Unprocessable Entity',
   429: 'Too Many Requests',
 }
 
@@ -136,6 +140,16 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
   const findObservation = (principal: Principal, id: Params[string]) =>
     state.observations.find((o) => o.id === id && o.allianceId === principal.allianceId)
 
+  /** The observation, if the caller may change it; else the error response. */
+  function findEditable(principal: Principal, id: Params[string]): StoredObservation | Response {
+    const obs = findObservation(principal, id)
+    if (!obs) return problem(404, 'not-found', 'The alliance has no such observation.')
+    if (principal.role === 'edit' && !principal.covers?.includes(obs.id)) {
+      return problem(403, 'forbidden', 'This edit token covers only the observations of the upload it came with.')
+    }
+    return obs
+  }
+
   const handlers: HttpHandler[] = [
     http.get(
       `${API}/alliances`,
@@ -204,14 +218,23 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
       }),
     ),
 
+    http.patch(
+      `${API}/observations/:oid`,
+      allow(['admin', 'edit'], async ({ request, params, principal }) => {
+        const obs = findEditable(principal, params.oid)
+        if (obs instanceof Response) return obs
+        const body: unknown = await request.json().catch(() => null)
+        const answer = editObservation(obs, body, principal.role === 'edit' ? 'uploader' : 'admin', clock.now())
+        if (answer.status === 200) return HttpResponse.json(observationView(state, obs, clock.now()))
+        return problem(answer.status, answer.type, answer.detail, { errors: 'errors' in answer ? answer.errors : undefined })
+      }),
+    ),
+
     http.delete(
       `${API}/observations/:oid`,
       allow(['admin', 'edit'], ({ params, principal }) => {
-        const obs = findObservation(principal, params.oid)
-        if (!obs) return problem(404, 'not-found', 'The alliance has no such observation.')
-        if (principal.role === 'edit' && !principal.covers?.includes(obs.id)) {
-          return problem(403, 'forbidden', 'This edit token covers only the observations of the upload it came with.')
-        }
+        const obs = findEditable(principal, params.oid)
+        if (obs instanceof Response) return obs
         deleteObservation(state, obs.id)
         return new HttpResponse(null, { status: 204 })
       }),

@@ -6,7 +6,7 @@ Radix UI primitives and wouter for routing. The spec is
 
 So far it has the access to an alliance (links, stored alliances, the landing
 page), the market page, uploading with the lists of uploads, and the page of one
-upload, read-only. The other pages are placeholders; the tickets in
+upload, where it can be corrected. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -80,8 +80,8 @@ the user navigates. Pages use it through `useUploads()`.
   the browser gives the lock to another. A tab that becomes visible takes the
   lock, because phones suspend tabs in the background. Web Locks exist only on
   https and localhost; elsewhere every tab asks for itself.
-- **Deleting** an upload, also to cancel it, is done with the edit token that
-  covers it, or else the admin token.
+- **Changing or deleting** an upload, also to cancel it, is done with the edit
+  token that covers it, or else the admin token.
 - **Why an upload failed** isn't in the list's answer, so a failed row loads its
   upload.
 - **The lists** are tabs: `?tab=all` and, for admins, `?tab=review`; without
@@ -120,6 +120,34 @@ loads it.
 - `MediaFrame` draws the picture with its boxes, here and in the source sheet.
   `src/lib/readings.ts` has what both need to know about a reading.
 
+### Correcting an upload
+
+Its uploader and admins have "Edit" and "Delete upload" on the page.
+
+- **The draft** (`src/lib/draft.ts`) holds what isn't saved: changed inputs,
+  deleted and added readings, and a new capture time. An input with its saved
+  value again is no change. `useUploadEditor()` keeps the draft and saves it
+  with one `PATCH`; the answer replaces the page.
+- **Errors** of a `400` or `422` go to their field by their pointer, through the
+  order of the entries that were sent. Only missing values are checked before
+  sending: the rules are the server's.
+- **Without an answer** to the `PATCH`, the changes may have been saved. The next
+  Save loads the upload first, and sends them only when nobody changed it, so
+  that no reading is added twice.
+- **A `409`** drops the draft, because the readings will be other ones.
+- **The warning about another price cycle** needs the reset times, which the API
+  doesn't have. `src/lib/cycles.ts` repeats the server's default of
+  `PRICE_RESET_TIMES_UTC`, so change both.
+- **Leaving with unsaved changes** asks first. A page says that it has some with
+  `useUnsavedChanges()`. `LeaveGuard` then holds back links, `navigate()`, Back
+  and Forward, and closing the tab. What leaves a page in another way, such as
+  switching the alliance, goes through `useLeave()`. Two ways aren't held back:
+  another tab that switches the alliance, and opening an alliance's link in the
+  same tab.
+- **Many inputs:** a recording can have over a hundred readings, so city and good
+  are the browser's own selects, and a `ReadingEditor` renders only when its own
+  props change. Keep the functions it gets stable.
+
 ## Commands
 
 ```sh
@@ -156,13 +184,14 @@ and commit the result after changing the contract.
 ## Layout
 
 - `src/App.tsx`: the shell. The AppBar, and the routes inside one error
-  boundary.
+  boundary. The router itself is in `src/components/LeaveGuard.tsx`.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
-- `src/lib/`: formatting, sorting, game-rule and reading helpers, the URL state
-  of the market and uploads pages, and hooks for loading data.
-- `src/uploads/`: sending files, following this device's uploads, loading one,
-  what the tabs tell each other about them, and how each status is shown.
+- `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
+  draft of an upload's changes, the URL state of the market and uploads pages, and
+  hooks for loading data.
+- `src/uploads/`: sending files, following this device's uploads, loading one and
+  editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).
@@ -195,7 +224,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   test puts its own handler in front of `backend.handlers`.
 - It has the endpoints the pages use so far: alliance, prices (also as CSV),
   uploads, the observations list (filters `id`, `city`, `item`, `status`,
-  `cycle` and `needs_review`, and paging), one observation, deleting one, and media. Each new page extends it.
+  `cycle` and `needs_review`, and paging), one observation, changing and deleting
+  one, and media. Each new page extends it.
 - Uploaded files are checked by their bytes, as on the server, and read one
   after another as the clock moves on. A file with "fail" in its name fails.
   `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`

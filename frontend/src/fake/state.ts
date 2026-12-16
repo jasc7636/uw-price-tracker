@@ -46,6 +46,8 @@ export interface StoredObservation {
   error: string | null
   processing_ms: number | null
   readings: StoredReading[]
+  /** How many readings were ever added by hand: their IDs are not given out again. */
+  added?: number
 }
 
 export interface State {

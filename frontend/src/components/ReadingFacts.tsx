@@ -1,21 +1,11 @@
 import type { Reading } from '../api/types'
 import { formatNumber } from '../lib/format'
-import { isAddedByHand } from '../lib/readings'
+import { isAddedByHand, READING_FIELDS, type ReadingField } from '../lib/readings'
 import { ConfidenceMeter } from './ConfidenceMeter'
 import styles from './ReadingFacts.module.scss'
 
-type Field = 'city' | 'item' | 'price' | 'price_pct' | 'stock'
-
-/** The fields of a reading, in the order they are shown. */
-export const READING_FIELDS: { key: Field; label: string }[] = [
-  { key: 'city', label: 'City' },
-  { key: 'item', label: 'Good' },
-  { key: 'price', label: 'Price' },
-  { key: 'price_pct', label: 'Percent' },
-  { key: 'stock', label: 'Stock' },
-]
-
-function show(key: Field, value: string | number | null | undefined): string {
+/** A value of a reading in words. */
+export function showValue(key: ReadingField, value: string | number | null | undefined): string {
   if (value == null) return key === 'stock' ? 'Unknown' : '—'
   if (key === 'stock' && value === 0) return 'Sold out'
   if (key === 'price_pct') return `${value}%`
@@ -23,7 +13,7 @@ function show(key: Field, value: string | number | null | undefined): string {
 }
 
 /** Where a value is from that has no OCR text. */
-function originWithoutText(reading: Reading, key: Field): string {
+function originWithoutText(reading: Reading, key: ReadingField): string {
   const value = reading[key]?.value
   if (value == null) return 'nothing read'
   // The worker tells by the colour that a good is sold out. A correction to 0 looks the same.
@@ -31,8 +21,18 @@ function originWithoutText(reading: Reading, key: Field): string {
   return 'set by hand'
 }
 
+/** The text the OCR read a field from, or where its value is from without one. */
+export function ReadAs({ reading, field }: { reading: Reading; field: ReadingField }) {
+  const raw = reading[field]?.raw
+  return raw != null ? (
+    <code className={styles.raw}>{raw.trim()}</code>
+  ) : (
+    <span className={styles.missing}>{originWithoutText(reading, field)}</span>
+  )
+}
+
 /** Every field of a reading: the value, the text the OCR read it from, how sure it was, and with `engines` which engine read it. */
-export function ReadingFacts({ reading, highlight = [], engines = false }: { reading: Reading; highlight?: Field[]; engines?: boolean }) {
+export function ReadingFacts({ reading, highlight = [], engines = false }: { reading: Reading; highlight?: ReadingField[]; engines?: boolean }) {
   return (
     <div className={styles.scroll}>
       <table className={styles.table}>
@@ -57,13 +57,9 @@ export function ReadingFacts({ reading, highlight = [], engines = false }: { rea
             return (
               <tr key={key} className={highlight.includes(key) ? styles.highlight : undefined}>
                 <td className={styles.field}>{label}</td>
-                <td className={styles.value}>{show(key, field?.value)}</td>
+                <td className={styles.value}>{showValue(key, field?.value)}</td>
                 <td>
-                  {field?.raw != null ? (
-                    <code className={styles.raw}>{field.raw.trim()}</code>
-                  ) : (
-                    <span className={styles.missing}>{originWithoutText(reading, key)}</span>
-                  )}
+                  <ReadAs reading={reading} field={key} />
                 </td>
                 <td>
                   <ConfidenceMeter value={field?.confidence ?? null} />
@@ -77,5 +73,3 @@ export function ReadingFacts({ reading, highlight = [], engines = false }: { rea
     </div>
   )
 }
-
-export type { Field as ReadingField }

@@ -387,6 +387,130 @@ describe('uploads', () => {
   })
 })
 
+describe('editing an observation', () => {
+  const EDIT_TOKEN = 'uwe_first'
+  beforeEach(() => {
+    backend.state.tokens.set(EDIT_TOKEN, { allianceId: SEED.alliance.id, role: 'edit', covers: [seededId(0)] })
+  })
+  const patch = (body: unknown, { token = EDIT_TOKEN, id = seededId(0) } = {}) =>
+    get(`/observations/${id}`, token, { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+  const edited = async (...args: Parameters<typeof patch>) => {
+    const response = await patch(...args)
+    expect(response.status).toBe(200)
+    return (await response.json()) as Observation
+  }
+  const reading = ({ readings }: Observation, id: string) => readings.find((r) => r.id === id)
+
+  test('one request updates, deletes and adds readings', async () => {
+    const now = await edited({
+      readings: [
+        { id: 'r_01', price: 1200, price_pct: 100, stock: null },
+        { id: 'r_02', delete: true },
+        { city: 'Boston', item: 'Tin', price: 350, price_pct: 100 },
+      ],
+    })
+
+    // What the OCR read stays.
+    expect(reading(now, 'r_01')).toMatchObject({
+      price: { value: 1200, raw: ' 1222 (102%)', confidence: expect.any(Number), engine: 'tessdata_fast' },
+      stock: { value: null, raw: '598' },
+      status: 'current',
+      edited_by: 'uploader',
+      edited_at: expect.stringMatching(/^2026-12-01T12:30:/),
+    })
+    expect(reading(now, 'r_02')).toBeUndefined()
+    expect(now.readings.at(-1)).toMatchObject({
+      id: 'a_01',
+      city: { value: 'Boston', raw: null },
+      price: { value: 350, raw: null, confidence: null, engine: null },
+      stock: null,
+      location: null,
+      screen: null,
+      status: 'current',
+      edited_by: 'uploader',
+    })
+    expect(now).toMatchObject({ edited_by: 'uploader', summary: { readings: 12 } })
+    expect(await (await get(`/observations/${seededId(0)}`)).json()).toEqual(now)
+  })
+
+  test('IDs of added readings are not given out again', async () => {
+    const tin = { city: 'Boston', item: 'Tin', price: 350, price_pct: 100 }
+    await edited({ readings: [tin] })
+    const now = await edited({ readings: [{ id: 'a_01', delete: true }, tin] })
+    expect(now.readings.at(-1)!.id).toBe('a_02')
+  })
+
+  test('a rejected reading that becomes valid counts', async () => {
+    const now = await edited({ readings: [{ id: 'r_13', price: 350, price_pct: 100 }] }, { token: SEED.adminToken, id: seededId(1) })
+    expect(reading(now, 'r_13')).toMatchObject({ status: 'current', reason: null, edited_by: 'admin', stock: null })
+  })
+
+  test('a new capture time moves the readings into another cycle', async () => {
+    const now = await edited({ captured_at: '2026-12-01T10:59:00Z' })
+    expect(now).toMatchObject({ current_cycle: false })
+    expect(Date.parse(now.captured_at)).toBe(Date.parse('2026-12-01T10:59:00Z'))
+    expect(reading(now, 'r_01')!.status).toBe('expired')
+  })
+
+  test('only the admin token and the edit token that covers it may edit', async () => {
+    const change = { readings: [{ id: 'r_01', stock: 7 }] }
+    expect((await patch(change, { token: SEED.memberToken })).status).toBe(403)
+    expect((await patch(change, { id: seededId(1) })).status).toBe(403)
+    expect((await patch(change, { token: SEED.secondAdminToken })).status).toBe(404)
+  })
+
+  test.each(['queued', 'processing'] as const)('while it is %s, it is a 409', async (status) => {
+    backend.state.observations[0]!.status = status
+    const response = await patch({ readings: [{ id: 'r_01', stock: 7 }] })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ type: '/problems/conflict' })
+  })
+
+  const good = { id: 'r_03', stock: 7 }
+  test.each([
+    ['a price that is not the percentage of the base price', { readings: [{ id: 'r_01', price: 1300 }] }, '/readings/0/price'],
+    ['a percentage that does not fit the price', { readings: [good, { id: 'r_01', price_pct: 90 }] }, '/readings/1/price_pct'],
+    ['an implausible percentage', { readings: [{ id: 'r_01', price: 1440, price_pct: 120 }] }, '/readings/0/price_pct'],
+    ['a price of 0', { readings: [{ id: 'r_01', price: 0 }] }, '/readings/0/price'],
+    ['an implausible stock', { readings: [{ id: 'r_01', stock: 100_000 }] }, '/readings/0/stock'],
+    ['an unknown city', { readings: [{ id: 'r_01', city: 'Atlantis' }] }, '/readings/0/city'],
+    ['an unknown good', { readings: [{ city: 'Boston', item: 'Spice', price: 1, price_pct: 100 }] }, '/readings/0/item'],
+    ['an unknown reading', { readings: [{ id: 'r_99', delete: true }] }, '/readings/0/id'],
+    ['a reading changed twice', { readings: [good, { id: 'r_03', delete: true }] }, '/readings/1/id'],
+    ['a capture time after the upload', { captured_at: '2026-12-01T12:31:00Z', readings: [good] }, '/captured_at'],
+  ])('%s is a 422 with a pointer, and changes nothing', async (_, change, pointer) => {
+    const before = await (await get(`/observations/${seededId(0)}`)).json()
+    const response = await patch(change)
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ type: '/problems/validation', errors: [{ pointer, detail: expect.any(String) }] })
+    expect(await (await get(`/observations/${seededId(0)}`)).json()).toEqual(before)
+  })
+
+  test('a reading that still lacks a value is a 422 there', async () => {
+    const response = await patch({ readings: [{ id: 'r_13', stock: 4 }] }, { token: SEED.adminToken, id: seededId(1) })
+    expect(((await response.json()) as { errors: unknown[] }).errors).toEqual([
+      { pointer: '/readings/0/price', detail: 'The reading has no price.' },
+      { pointer: '/readings/0/price_pct', detail: 'The reading has no percentage.' },
+    ])
+  })
+
+  test.each([
+    ['nothing', {}, ''],
+    ['no readings', { readings: [] }, '/readings'],
+    ['only an ID', { readings: [{ id: 'r_01' }] }, '/readings/0'],
+    ['delete: false', { readings: [{ id: 'r_01', delete: false }] }, '/readings/0/delete'],
+    ['delete with a field', { readings: [{ id: 'r_01', delete: true, price: 1 }] }, '/readings/0/price'],
+    ['an unknown field', { readings: [{ id: 'r_01', weight: 50 }] }, '/readings/0/weight'],
+    ['an addition without a price', { readings: [{ city: 'Boston', item: 'Tin', price_pct: 100 }] }, '/readings/0/price'],
+    ['a price as text', { readings: [{ id: 'r_01', price: '412' }] }, '/readings/0/price'],
+    ['a price of null', { readings: [{ id: 'r_01', price: null }] }, '/readings/0/price'],
+  ])('a change with %s is a 400 with a pointer', async (_, change, pointer) => {
+    const response = await patch(change)
+    expect(response.status).toBe(400)
+    expect(((await response.json()) as { errors: { pointer: string }[] }).errors[0]!.pointer).toBe(pointer)
+  })
+})
+
 test('XHR requests are answered too', async () => {
   const xhr = new XMLHttpRequest()
   xhr.open('GET', appUrl('/api/v1/alliances'))

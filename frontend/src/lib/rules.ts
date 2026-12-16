@@ -7,6 +7,9 @@ const WEIGHTS = new Map<string, number | null>(rules.items.map((i) => [i.name, i
 /** Every city, A–Z. */
 export const CITIES = [...rules.cities].sort() as City[]
 
+/** Every good, A–Z. */
+export const ITEMS = [...WEIGHTS.keys()].sort() as Item[]
+
 export const isCity = (name: string | null): name is City => name != null && (CITIES as string[]).includes(name)
 export const isItem = (name: string | null): name is Item => name != null && WEIGHTS.has(name)
 

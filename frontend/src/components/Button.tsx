@@ -4,7 +4,7 @@ import styles from './Button.module.scss'
 import { Icon, type IconName } from './Icon'
 
 type Look = {
-  variant?: 'primary' | 'secondary' | 'ghost'
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
   size?: 'md' | 'sm'
   icon?: IconName
   iconAfter?: IconName

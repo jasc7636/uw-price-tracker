@@ -67,9 +67,28 @@
     color: $color-text-subtle;
   }
 
+  &.changed {
+    background: $color-edited-soft;
+    border-color: $color-edited;
+  }
+
   &[aria-invalid] {
     border-color: $color-conflict;
   }
+}
+
+.note {
+  @include text-body($font-size-xs);
+  align-items: center;
+  color: $color-text-muted;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 $space-2;
+}
+
+.was {
+  color: $color-edited;
+  font-weight: $weight-bold;
 }
 
 .error {

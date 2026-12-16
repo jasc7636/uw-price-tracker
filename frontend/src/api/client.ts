@@ -4,6 +4,7 @@ import type {
   Item,
   Observation,
   ObservationList,
+  ObservationPatch,
   ObservationSummary,
   PriceList,
   Problem,
@@ -30,6 +31,8 @@ export interface Api {
   /** The uploads with these IDs. Those the alliance doesn't have are left out. */
   listUploads(ids: string[]): Promise<ObservationSummary[]>
   getObservation(id: string): Promise<Observation>
+  /** Changes an upload and its readings, all or nothing, and returns it as it is now. The token is chosen as in deleteObservation(). */
+  updateObservation(id: string, patch: ObservationPatch, editToken: string | null): Promise<Observation>
   /** Deletes an upload with the edit token that covers it, or else with the token of the alliance, which must be an admin's. */
   deleteObservation(id: string, editToken: string | null): Promise<void>
   /**
@@ -128,12 +131,19 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     if (!response.ok) throw await errorFrom(response)
     return response
   }
-  const send = (path: string, bearer: string, method = 'GET') =>
-    fetch(addressOf(path), { method, headers: { Authorization: `Bearer ${bearer}` } })
+  const send = (path: string, bearer: string, method = 'GET', body?: unknown) =>
+    fetch(addressOf(path), {
+      method,
+      headers: { Authorization: `Bearer ${bearer}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
   const request = async (path: string) => checked(await send(path, token))
   /** A request about one upload. */
-  async function requestUpload(id: string, { method, editToken }: { method?: string; editToken?: string | null } = {}): Promise<Response> {
-    const response = await send(`/observations/${encodeURIComponent(id)}`, editToken ?? token, method)
+  async function requestUpload(
+    id: string,
+    { method, body, editToken }: { method?: string; body?: unknown; editToken?: string | null } = {},
+  ): Promise<Response> {
+    const response = await send(`/observations/${encodeURIComponent(id)}`, editToken ?? token, method, body)
     if (response.status === 404) onMissing?.(id)
     // A 401 to an edit token says nothing about the alliance's link.
     if (editToken && !response.ok) throw await errorFrom(response)
@@ -162,6 +172,8 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
       return found
     },
     getObservation: async (id) => (await (await requestUpload(id)).json()) as Observation,
+    updateObservation: async (id, patch, editToken) =>
+      (await (await requestUpload(id, { method: 'PATCH', body: patch, editToken })).json()) as Observation,
     deleteObservation: async (id, editToken) => {
       await requestUpload(id, { method: 'DELETE', editToken })
     },

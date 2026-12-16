@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import * as RadixSelect from '@radix-ui/react-select'
 import * as ToggleGroup from '@radix-ui/react-toggle-group'
 import styles from './Field.module.scss'
@@ -13,45 +13,110 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
   )
 }
 
-/** A labelled text input. `error` marks it invalid and says why below it. */
-export function TextField({
-  value,
-  onChange,
-  label,
-  placeholder,
-  error,
-}: {
+interface FieldProps {
   value: string
   onChange: (v: string) => void
   label: string
-  placeholder?: string
+  /** Marks the input invalid, and says why below it. */
   error?: string | null
+  /** The saved value, when the input has another one. Marks it as changed. */
+  was?: string | null
+  /** Shown below the input. */
+  note?: ReactNode
+  autoFocus?: boolean
+}
+
+/** The label above an input, and the note and the error below it. `input` gets the attributes that tie them together. */
+function Labelled({
+  label,
+  error,
+  was,
+  note,
+  input,
+}: Pick<FieldProps, 'label' | 'error' | 'was' | 'note'> & {
+  input: (tied: { id: string; className: string; 'aria-invalid'?: true; 'aria-describedby'?: string }) => ReactNode
 }) {
   const id = useId()
+  const changed = was != null
+  const describedBy = [(changed || note) && `${id}-note`, error && `${id}-error`].filter(Boolean).join(' ')
   return (
     <div className={styles.field}>
       <label htmlFor={id} className={styles.label}>
         {label}
       </label>
-      <input
-        id={id}
-        className={styles.input}
-        type="text"
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        value={value}
-        placeholder={placeholder}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {input({
+        id,
+        className: `${styles.input} ${changed ? styles.changed : ''}`,
+        'aria-invalid': error ? true : undefined,
+        'aria-describedby': describedBy || undefined,
+      })}
+      {(changed || note) && (
+        <div id={`${id}-note`} className={styles.note}>
+          {changed && <span className={styles.was}>was {was}</span>} {note}
+        </div>
+      )}
       {error && (
         <p id={`${id}-error`} className={styles.error} role="alert">
           {error}
         </p>
       )}
     </div>
+  )
+}
+
+/** A labelled text input. With `digits` it takes a whole number, and nothing else. */
+export function TextField({ value, onChange, placeholder, digits, autoFocus, ...labels }: FieldProps & { placeholder?: string; digits?: boolean }) {
+  return (
+    <Labelled
+      {...labels}
+      input={(tied) => (
+        <input
+          {...tied}
+          type="text"
+          inputMode={digits ? 'numeric' : undefined}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={value}
+          placeholder={placeholder}
+          autoFocus={autoFocus}
+          onChange={(e) => onChange(digits ? e.target.value.replace(/\D/g, '') : e.target.value)}
+        />
+      )}
+    />
+  )
+}
+
+/** A labelled date and time in the browser's time zone, as `<input type="datetime-local">` holds it. */
+export function DateTimeField({ value, onChange, max, ...labels }: Omit<FieldProps, 'autoFocus'> & { max?: string }) {
+  return (
+    <Labelled
+      {...labels}
+      input={(tied) => <input {...tied} type="datetime-local" value={value} max={max} onChange={(e) => onChange(e.target.value)} />}
+    />
+  )
+}
+
+/**
+ * A labelled choice between names. It is the browser's own select: a page may
+ * have hundreds of them, which are too many of the other kind, and phones have
+ * a good one. Empty while nothing is chosen.
+ */
+export function ChoiceField({ value, onChange, options, autoFocus, ...labels }: FieldProps & { options: string[] }) {
+  return (
+    <Labelled
+      {...labels}
+      input={(tied) => (
+        <select {...tied} value={value} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Choose…</option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      )}
+    />
   )
 }
 

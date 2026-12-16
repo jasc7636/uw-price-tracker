@@ -1,0 +1,23 @@
+@use '@/styles' as *;
+
+.bar {
+  @include surface(raised);
+  bottom: $space-3;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  padding: $space-3 $space-4;
+  position: sticky;
+  z-index: $z-header;
+}
+
+.row {
+  align-items: center;
+  display: flex;
+  gap: $space-2;
+}
+
+.count {
+  @include text-label;
+  flex: 1;
+}

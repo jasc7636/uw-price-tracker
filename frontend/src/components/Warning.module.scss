@@ -1,0 +1,19 @@
+@use '@/styles' as *;
+
+.warning {
+  @include text-body($font-size-xs);
+  align-items: start;
+  background: $color-warning-soft;
+  border-left: $border-width-strong solid $color-warning;
+  border-radius: $radius-sm;
+  display: flex;
+  gap: $space-2;
+  padding: $space-2 $space-3;
+
+  svg {
+    color: $color-warning;
+    flex: none;
+    font-size: $icon-sm;
+    margin-top: $space-1;
+  }
+}

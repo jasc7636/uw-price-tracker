@@ -1,0 +1,19 @@
+@use '@/styles' as *;
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+}
+
+.row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-3;
+}
+
+.hint {
+  @include text-body($font-size-sm);
+  color: $color-page-text-muted;
+}

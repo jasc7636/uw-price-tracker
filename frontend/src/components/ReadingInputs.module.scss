@@ -1,0 +1,29 @@
+@use '@/styles' as *;
+
+.inputs {
+  align-items: start;
+  display: grid;
+  gap: $space-3;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.read {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 $space-2;
+  min-width: 0;
+}
+
+// Next to the input of the stock: below its label.
+.stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+  padding-top: $space-5;
+
+  [aria-pressed='true'] {
+    background: $color-accent-soft;
+    border-color: $color-accent;
+  }
+}

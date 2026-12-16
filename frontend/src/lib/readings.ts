@@ -1,6 +1,17 @@
 import type { BBox, Reading } from '../api/types'
 import { formatNumber, formatStock } from './format'
 
+export type ReadingField = 'city' | 'item' | 'price' | 'price_pct' | 'stock'
+
+/** The fields of a reading, in the order they are shown. */
+export const READING_FIELDS: { key: ReadingField; label: string }[] = [
+  { key: 'city', label: 'City' },
+  { key: 'item', label: 'Good' },
+  { key: 'price', label: 'Price' },
+  { key: 'price_pct', label: 'Percent' },
+  { key: 'stock', label: 'Stock' },
+]
+
 /** What a reading is of. The OCR may have recognised neither. */
 export const readingTitle = ({ city, item }: Reading) => `${item?.value ?? 'Unknown good'} in ${city?.value ?? 'an unknown city'}`
 

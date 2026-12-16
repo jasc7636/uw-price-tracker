@@ -1,0 +1,10 @@
+@use '@/styles' as *;
+
+.time {
+  @include surface;
+  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  padding: $space-3 $space-4;
+}

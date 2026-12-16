@@ -3,6 +3,7 @@ import { AccessProvider, useAccess } from './access/AccessProvider'
 import { LinkMessages } from './access/LinkMessages'
 import { AppBar } from './components/AppBar'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { LeaveGuard } from './components/LeaveGuard'
 import { Page } from './components/Page'
 import { TooltipProvider } from './components/Tooltip'
 import { AlliancePage } from './pages/AlliancePage'
@@ -21,9 +22,11 @@ export function App() {
     <AccessProvider>
       <TooltipProvider>
         <UploadsProvider>
-          <AppBar />
-          <LinkMessages />
-          <PageOutlet />
+          <LeaveGuard>
+            <AppBar />
+            <LinkMessages />
+            <PageOutlet />
+          </LeaveGuard>
         </UploadsProvider>
       </TooltipProvider>
     </AccessProvider>

@@ -10,10 +10,35 @@
   padding: $space-3 $space-4;
 }
 
+.editing {
+  cursor: auto;
+  gap: $space-3;
+}
+
 .selected {
   background: $color-row-selected;
   border-color: $color-accent;
   box-shadow: inset $border-width-strong 0 0 $color-accent;
+}
+
+.head {
+  align-items: start;
+  display: flex;
+  gap: $space-3;
+  justify-content: space-between;
+}
+
+.deleted {
+  background: $color-surface-sunken;
+
+  .title {
+    color: $color-text-muted;
+  }
+}
+
+.hint {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
 }
 
 .title {
