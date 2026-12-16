@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'wouter'
 import { useAccess } from '../access/AccessProvider'
 import { useStartUpload } from '../uploads/useStartUpload'
@@ -33,8 +34,16 @@ export function AppBar() {
   const [location] = useLocation()
   const leave = useLeave()
   const switcher = alliances.length > 1
+  const bar = useRef<HTMLElement>(null)
+  // The header stays in view, and how many rows it has depends on the screen and the
+  // alliances. `$header-height` is for what must fit below it.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => document.documentElement.style.setProperty('--header-height', `${bar.current!.offsetHeight}px`))
+    observer.observe(bar.current!)
+    return () => observer.disconnect()
+  }, [])
   return (
-    <header className={styles.bar}>
+    <header ref={bar} className={styles.bar}>
       <div className={styles.inner}>
         <div className={styles.brand}>
           <Icon name="compass" className={styles.mark} />

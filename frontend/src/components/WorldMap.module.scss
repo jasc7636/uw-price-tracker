@@ -1,46 +1,65 @@
 @use '@/styles' as *;
 
 .map {
-  display: flex;
-  flex-direction: column;
-  gap: $space-3;
+  // Not stretched to the height of the city panel: the buttons stay on the map.
+  align-self: start;
   min-width: 0;
-}
-
-.regions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2;
+  position: relative;
 }
 
 .frame {
+  // The size of the badges or dots, which the names are next to.
+  --marker-width: #{$map-badge-width};
+  --marker-height: #{$map-badge-height};
   background: $color-map-sea;
   border: $border-width solid $color-border-strong;
   border-radius: $radius-lg;
   box-shadow: $shadow-surface;
   cursor: grab;
-  // Markers and labels at the edge are cut off, and stay below the header. Not `hidden`:
+  // Markers and names at the edge are cut off, and stay below the header. Not `hidden`:
   // that would still scroll to a focused marker outside, away from the drawing.
   isolation: isolate;
+  // Where the screen is lower than the least height, the screen wins.
+  max-height: $map-room;
+  min-height: min($map-height, $map-room);
   overflow: clip;
   position: relative;
   // Scrolled to when a city opens: below the header, and above the sheet of a phone.
-  scroll-margin: $header-clearance-phone 0 $city-sheet-height;
+  scroll-margin: calc($header-height + $space-2) 0 $city-sheet-height;
   touch-action: none;
   user-select: none;
+  width: 100%;
 
   @include bp-up('lg') {
-    scroll-margin: $header-clearance 0 $space-4;
+    scroll-margin-bottom: $space-2;
   }
 
   &:active {
     cursor: grabbing;
   }
 
-  // There is nothing to move yet: one finger scrolls the page.
-  &[data-whole] {
-    cursor: default;
+  &[data-detail='small'] {
+    --marker-width: #{$map-badge-width-small};
+    --marker-height: #{$map-badge-height-small};
+  }
+
+  &[data-detail='names'] {
+    --marker-width: #{$map-dot};
+    --marker-height: #{$map-dot};
+  }
+
+  &[data-detail='dots'] {
+    --marker-width: #{$map-dot-far};
+    --marker-height: #{$map-dot-far};
+  }
+
+  // The map can't be moved up or down: that way, one finger scrolls the page.
+  &[data-fits] {
     touch-action: pan-y;
+  }
+
+  &[data-fits='whole'] {
+    cursor: default;
   }
 }
 
@@ -51,12 +70,6 @@
   pointer-events: none;
   position: absolute;
   width: 100%;
-}
-
-.grid {
-  fill: none;
-  stroke: $color-map-grid;
-  stroke-width: $hairline;
 }
 
 .shallows {
@@ -76,19 +89,27 @@
 // As large as a finger needs, with the city's place in its middle.
 .marker {
   @include button-reset;
+  align-items: center;
+  display: flex;
   height: $map-marker-target;
+  justify-content: center;
   margin: calc($map-marker-target / -2);
   // Markers overlap. What they show gets the taps, and only then the space around it.
   pointer-events: none;
   position: absolute;
+  // Above the sheet of a phone, also where the whole map isn't.
+  scroll-margin: calc($header-height + $space-2) 0 calc($city-sheet-height + $space-2);
   width: $map-marker-target;
+
+  @include bp-up('lg') {
+    scroll-margin-bottom: $space-2;
+  }
 
   > * {
     pointer-events: auto;
-    position: absolute;
   }
 
-  // The space around the dot, behind the dots of all markers.
+  // The space around the badge, behind the badges of all markers.
   &::before {
     content: '';
     inset: 0;
@@ -97,23 +118,11 @@
     z-index: -1;
   }
 
-  > .dot {
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-  }
-
-  > .flag {
-    left: 50%;
-    top: 50%;
-    transform: translate(20%, -120%);
-  }
-
   &:hover,
   &:focus-visible,
   &[aria-expanded='true'] {
-    // Only the label is raised: the space around the dot would cover other dots.
-    .label {
+    // Only the name is raised: the space around the badge would cover other badges.
+    .name {
       visibility: visible;
       z-index: 1;
     }
@@ -122,49 +131,58 @@
   &:focus-visible {
     outline: none;
 
-    > .dot {
+    > .badge {
       @include focus-ring;
     }
   }
 
-  &[aria-expanded='true'] > .dot {
+  &[aria-expanded='true'] > .badge {
     outline: $border-width-strong solid $color-accent;
     outline-offset: $border-width-strong;
   }
 }
 
-.dot {
-  background: $color-map-unknown;
-  border: $border-width-strong solid $color-surface-raised;
+// A full colour is a price, a light badge with a thick border is none.
+.badge {
+  @include text-data($font-size-xs, $weight-bold);
+  align-items: center;
+  background: $color-neutral;
+  border: $border-width solid $color-text-heading;
   border-radius: $radius-pill;
   box-shadow: $shadow-button;
-  display: inline-block;
+  color: $color-on-accent;
+  display: inline-flex;
   flex: none;
-  height: $map-marker;
-  width: $map-marker;
+  // Without a map around it, as in the legend, it is a badge.
+  height: var(--marker-height, #{$map-badge-height});
+  justify-content: center;
+  position: relative;
+  width: var(--marker-width, #{$map-badge-width});
 
   &[data-level='buy'] {
     background: $color-buy;
-  }
-
-  &[data-level='neutral'] {
-    background: $color-neutral;
   }
 
   &[data-level='sell'] {
     background: $color-sell;
   }
 
-  &[data-level='none'] {
-    background: transparent;
-    border-color: $color-border-strong;
-    box-shadow: none;
+  &[data-level='none'],
+  &[data-level='unknown'] {
+    background: $color-surface-raised;
+    border-width: $border-width-strong;
+    color: $color-text-heading;
+    font-size: $font-size-md;
   }
 
-  [data-far] & {
-    border-width: $border-width;
-    height: $map-marker-far;
-    width: $map-marker-far;
+  // Instead of the dash of the badge.
+  [data-detail='names'] &[data-level='unknown']::after,
+  [data-detail='dots'] &[data-level='unknown']::after {
+    background: $color-text-heading;
+    border-radius: $radius-pill;
+    content: '';
+    height: $map-dot-center;
+    width: $map-dot-center;
   }
 }
 
@@ -176,66 +194,82 @@
   flex: none;
   height: $map-flag;
   width: $map-flag;
+
+  .badge > & {
+    position: absolute;
+    right: 0;
+    top: 0;
+    transform: translate(30%, -30%);
+  }
 }
 
-.label {
+.name {
   @include text-body($font-size-sm);
   color: $color-text-heading;
   line-height: $line-height-tight;
-  // Keeps the name readable on the coast and the grid.
+  position: absolute;
+  // Keeps the name readable on the coast.
   text-shadow:
     0 0 $border-width-strong $color-map-land,
     0 0 $border-width-strong $color-map-land,
     0 0 $space-1 $color-map-land;
-  visibility: hidden;
   white-space: nowrap;
 
-  &:not([data-fits]) {
-    pointer-events: none;
+  // From the middle of the marker to beyond its badge or dot.
+  --beside: calc(50% + var(--marker-width) / 2 + #{$space-1});
+  --beyond: calc(50% + var(--marker-height) / 2 + #{$space-px});
+
+  [data-detail]:not([data-detail='full']) & {
+    font-size: $font-size-xs;
   }
 
-  &[data-fits] {
-    visibility: visible;
+  // Not all names fit: they are hidden at once.
+  [data-detail='dots'] & {
+    visibility: hidden;
   }
 
   &[data-side='right'] {
-    left: calc(50% + $space-3);
-    top: 50%;
-    transform: translateY(-50%);
+    left: var(--beside);
   }
 
   &[data-side='left'] {
-    right: calc(50% + $space-3);
-    top: 50%;
-    transform: translateY(-50%);
+    right: var(--beside);
   }
 
   &[data-side='below'] {
     left: 50%;
-    top: calc(50% + $map-label-gap);
+    top: var(--beyond);
     transform: translateX(-50%);
   }
 
   &[data-side='above'] {
-    bottom: calc(50% + $map-label-gap);
+    bottom: var(--beyond);
     left: 50%;
     transform: translateX(-50%);
   }
 }
 
-.pct {
-  @include text-data($font-size-sm, $weight-bold);
+// One below the other: a row would cover more cities on a phone.
+.controls {
+  bottom: $space-1;
+  display: flex;
+  flex-direction: column;
+  gap: $space-px;
+  position: absolute;
+  right: $space-1;
 
-  [data-level='buy'] & {
-    color: $color-buy;
-  }
+  > button {
+    background: $color-surface-raised;
+    box-shadow: $shadow-button;
 
-  [data-level='neutral'] & {
-    color: $color-neutral;
-  }
+    &:hover:not([aria-disabled='true']) {
+      background: $color-surface-sunken;
+    }
 
-  [data-level='sell'] & {
-    color: $color-sell;
+    &[aria-disabled='true'] {
+      color: $color-text-subtle;
+      cursor: default;
+    }
   }
 }
 

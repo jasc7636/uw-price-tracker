@@ -31,6 +31,8 @@ $content-max-width: 76rem;
 // On a phone the header has three rows.
 $header-clearance-phone: 10.75rem;
 $header-clearance: 5rem;
+// Its exact height, which AppBar.tsx measures.
+$header-height: var(--header-height, #{$header-clearance-phone});
 $text-max-width: 40em;
 $viewport-width: 100vw;
 $sheet-width: 36rem;
@@ -53,12 +55,19 @@ $hairline: 1px;
 $overlay-stroke: 3px;
 $overlay-stroke-thin: 1.5px;
 $overlay-dash: 4 4;
-$map-marker: 0.875rem;
-// Seen from afar, the cities of Europe are close together.
-$map-marker-far: 0.5rem;
+// The map: at least this high, but never higher than the space below the header.
+$map-height: 23.75rem;
+$map-room: calc(100dvh - #{$header-height} - #{$space-4});
+// The markers of the map, from near to far. mapNames.test.ts knows these sizes too.
+$map-badge-width: 2.375rem;
+$map-badge-height: 1.25rem;
+$map-badge-width-small: 2.125rem;
+$map-badge-height-small: 1.125rem;
+$map-dot: 1rem;
+$map-dot-far: 0.875rem;
+$map-dot-center: 0.25rem;
 $map-marker-target: 1.75rem;
-$map-flag: 0.4375rem;
-$map-label-gap: 0.5625rem;
+$map-flag: 0.6875rem;
 $map-shallows: 7px;
 $city-panel-width: 24rem;
 $city-sheet-height: 55vh;

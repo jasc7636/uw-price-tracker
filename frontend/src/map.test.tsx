@@ -1,7 +1,7 @@
 // The map: how each city is marked, the good selector, the panel of one city, and where screenshots are missing.
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { expect, test } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { createFakeBackend, type FakeBackend } from './fake/backend'
 import { cycleAt } from './fake/clock'
 import { SEED } from './fake/seed'
@@ -47,17 +47,19 @@ test('a city is marked by its cheapest good in stock: sold-out goods and those w
   expect(await marker('Boston')).toHaveAccessibleName('Boston: Pearls 108%, dear')
 })
 
-test('all 40 cities are on the map; one without prices is hollow', async () => {
+test('all 40 cities are on the map; one without prices has a question mark', async () => {
   openAsMember('/map', { backend: withMarket() })
 
   expect((await markers()).getAllByRole('button')).toHaveLength(40)
   expect(await marker('Edo')).toHaveAccessibleName('Edo: no prices yet')
+  expect(await marker('Edo')).toHaveTextContent('?Edo')
 })
 
-test('a city with prices but nothing to buy is neither hollow nor coloured by a price', async () => {
+test('a city with prices but nothing to buy is marked differently from one without prices', async () => {
   openAsMember('/map', { backend: withMarket() })
 
   expect(await marker('Basrah')).toHaveAccessibleName('Basrah: nothing known to be in stock')
+  expect(await marker('Basrah')).toHaveTextContent('–Basrah')
 })
 
 test('a city with a disputed price is flagged, whichever good is shown', async () => {
@@ -72,9 +74,147 @@ test('a city with a disputed price is flagged, whichever good is shown', async (
   expect(await marker('Lisbon')).toHaveAccessibleName('Lisbon: Pearls 90%, cheap, disputed prices')
 })
 
+// ---- Size and zoom ----
+
+/** jsdom has no layout: says how large the map's frame is, in pixels. */
+function frameOf(width: number, height: number) {
+  const size = { contentRect: { width, height } } as ResizeObserverEntry
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe() {
+        this.callback([size], this)
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+}
+const PHONE = [341, 378] as const
+const NARROW_PHONE = [326, 378] as const
+const DESKTOP = [774, 624] as const
+
+/** What the markers have room for: `full`, `small`, `names` (dots and names) or `dots`. The style sheet shows or hides all names by it. */
+const detail = async () => (await screen.findByRole('group', { name: 'Map of the cities' })).dataset.detail
+
+/** The cities whose place is in a frame of this size. */
+const inView = async (width: number, height: number) =>
+  (await markers())
+    .getAllByRole('button')
+    .filter(({ style }) => {
+      const [x, y] = [parseFloat(style.left), parseFloat(style.top)]
+      return x >= 0 && x <= width && y >= 0 && y <= height
+    })
+    .map((button) => button.getAttribute('aria-label')!.split(':')[0])
+
+test('on a desktop the whole map is in view, with every name and %', async () => {
+  frameOf(...DESKTOP)
+  openAsMember('/map', { backend: withMarket() })
+
+  expect(await inView(...DESKTOP)).toHaveLength(40)
+  expect(await detail()).toBe('full')
+  expect(await marker('Lisbon')).toHaveTextContent('96%Lisbon')
+})
+
+test.each([PHONE, NARROW_PHONE])('on a phone the map starts with all but the American cities, named, and zooming in adds the prices (%i × %i)', async (...phone) => {
+  frameOf(...phone)
+  const { user } = openAsMember('/map', { backend: withMarket() })
+
+  const cities = await inView(...phone)
+  expect(cities).toHaveLength(32)
+  for (const city of ['Boston', 'Nassau', 'Jamaica', 'Santo Domingo', 'Panama City', 'Cayenne', 'Rio de Janeiro', 'Buenos Aires']) {
+    expect(cities).not.toContain(city)
+  }
+  expect(await detail()).toBe('names')
+  expect((await marker('Lisbon')).textContent).toBe('Lisbon')
+
+  await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+
+  expect(await detail()).toBe('full')
+  expect(await marker('Lisbon')).toHaveTextContent('96%Lisbon')
+})
+
+test('on a small laptop the names and the % are small', async () => {
+  frameOf(584, 471)
+  openAsMember('/map', { backend: withMarket() })
+
+  await markers()
+  expect(await detail()).toBe('small')
+  expect(await marker('Lisbon')).toHaveTextContent('96%Lisbon')
+})
+
+test('where not all names fit, none is shown', async () => {
+  frameOf(300, 250)
+  openAsMember('/map', { backend: withMarket() })
+
+  expect(await detail()).toBe('dots')
+})
+
+test('the map zooms out no further than to fill its frame, and the view can be reset', async () => {
+  frameOf(...PHONE)
+  const { user } = openAsMember('/map', { backend: withMarket() })
+  const start = await inView(...PHONE)
+  const button = (name: string) => screen.getByRole('button', { name })
+  expect(button('Zoom out')).toHaveAttribute('aria-disabled', 'true')
+
+  await user.click(button('Zoom in'))
+  await user.click(button('Zoom in'))
+  expect((await inView(...PHONE)).length).toBeLessThan(start.length)
+  await user.click(button('Zoom out'))
+  expect(button('Zoom out')).not.toHaveAttribute('aria-disabled', 'true')
+  await user.click(button('Reset view'))
+
+  expect(await inView(...PHONE)).toEqual(start)
+  expect(button('Zoom out')).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('a city outside the view is brought into it when it is opened from the list', async () => {
+  frameOf(...PHONE)
+  const { user } = openAsMember('/map', { backend: withMarket() })
+  expect(await inView(...PHONE)).not.toContain('Nassau')
+
+  await user.click(missing().getByRole('button', { name: 'Nassau' }))
+
+  expect(await inView(...PHONE)).toContain('Nassau')
+})
+
+test('a city under the zoom buttons is moved out from there when it is opened', async () => {
+  frameOf(...PHONE)
+  const { user } = openAsMember('/map', { backend: withMarket() })
+  await markers()
+
+  await user.click(missing().getByRole('button', { name: 'Darwin' }))
+
+  // The buttons take about 40 pixels on the right.
+  expect(parseFloat((await marker('Darwin')).style.left)).toBeLessThan(PHONE[0] - 40)
+})
+
+test('the keyboard stays on a zoom button that has nothing more to do', async () => {
+  frameOf(...PHONE)
+  const { user } = openAsMember('/map', { backend: withMarket() })
+  await markers()
+  await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+  screen.getByRole('button', { name: 'Zoom out' }).focus()
+
+  await user.keyboard('{Enter}{Enter}')
+
+  expect(await detail()).toBe('names')
+  expect(screen.getByRole('button', { name: 'Zoom out' })).toHaveFocus()
+})
+
+test('with a larger font in the browser, the names need more room', async () => {
+  frameOf(...DESKTOP)
+  document.documentElement.style.fontSize = '20px'
+  onTestFinished(() => document.documentElement.removeAttribute('style'))
+  openAsMember('/map', { backend: withMarket() })
+
+  expect(await detail()).toBe('small')
+})
+
 // ---- The good selector ----
 
-test('a chosen good recolours the cities by its %, in stock or not, and cities without a price for it are hollow', async () => {
+test('a chosen good recolours the cities by its %, in stock or not, and cities without a price for it have a question mark', async () => {
   const { user, unmount } = openAsMember('/map', { backend: withMarket() })
   await markers()
   expect(screen.getByRole('combobox', { name: 'Good' })).toHaveTextContent('Cheapest good')

@@ -25,6 +25,9 @@ const PATHS = {
   expand: 'M9 4H4v5M20 9V4h-5M4 15v5h5M15 20h5v-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6',
   compass: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm3.5-12.5-2 5-5 2 2-5 5-2Z',
   spinner: 'M12 3a9 9 0 1 0 9 9',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  reset: 'M4.5 5v5h5M5 10a7.5 7.5 0 1 1-.4 4.5',
   arrowRight: 'M5 12h14m0 0-5-5m5 5-5 5',
 } as const
 

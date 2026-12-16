@@ -148,7 +148,7 @@ The database schema doesn't change.
 83. As a member, I want each city with data coloured and labelled by its cheapest good that is in stock (by %), ignoring sold-out goods and goods with unknown stock, so that I see where buying is good.
 84. As a member, I want to pick a good and have every city coloured by that good's %, so that I can plan where to buy and sell it.
 85. As a member, I want cities with disputed prices marked, so that I know where to double-check.
-86. As a member on a phone, I want to pinch to zoom, pan, jump to a region, and see names once they fit, so that crowded Europe is readable.
+86. As a member on a phone, I want to pinch to zoom, pan, and see all city names at once, so that crowded Europe is readable.
 87. As a member, I want to tap a city and see its specialty good, how many prices are known, how many goods it is known to sell, disputes, when it was last read, and its prices, so that I get the city's picture in one place.
 88. As a member, I want a city's prices on the map to open their sources too, so that lineage works from the map.
 89. As a member, I want to jump from a city to the market list filtered to it, or to upload when there's no data, so that I can act on what I see.
@@ -325,15 +325,17 @@ The terms are the same as in the price-server spec:
     - each trade price opens the source sheet for that (city, good), matched against `GET /prices`
   - There is no money input.
 - **Map:**
-  - **Base map:** our own coastline map in the ledger style. Public-domain Natural Earth coastlines are simplified into a static SVG and cropped to the area of the 40 cities. Map colours are new theme contract keys.
-  - **City positions:** real longitudes and latitudes in a frontend data module, projected onto the map.
-  - The base image and the positions module can be swapped later, e.g. for a game screenshot with pixel positions.
+  - **Base map:** our own drawing in the ledger style, in the shape of the in-game map. Its coastlines are traced from a picture of that map into a static SVG; the game's art itself is not used. Map colours are theme contract keys.
+  - **City positions:** those of the in-game map, in a frontend data module. They aren't where the cities really are: the game spreads them out.
   - **Markers:**
-    - hollow when the city has no price this cycle
-    - otherwise filled and coloured by the price level of the city's **cheapest good with `current_stock > 0`**, labelled with its % once zoomed in
+    - a badge with the % of the city's **cheapest good with `current_stock > 0`**, coloured by its price level
+    - a light badge with a thick dark border and a `?` when the city has no price this cycle, or a `–` when nothing is known to be in stock
+    - a dot instead of the badge where there is no room for the %
     - a conflict dot when any of its prices is disputed
-  - **The good selector**, "Cheapest good" by default, recolours by the selected good's %. Cities without a price for that good turn hollow.
-  - Pinch to zoom, pan, and region buttons (Europe · Africa & Middle East · Asia & Oceania · Americas). Labels appear when they fit.
+  - **The good selector**, "Cheapest good" by default, recolours by the selected good's %. Cities without a price for that good get the `?`.
+  - **Names** show all at once or not at all. With less room, first they get smaller, then the % goes, then all names.
+  - **Size:** at least 380px high, but never higher than the space below the header. The map always fills its frame. A phone starts with all but the Americas in view.
+  - Pinch to zoom, pan, and buttons on the map: zoom in, zoom out, reset view.
   - **City panel** (bottom sheet on a phone, side panel from lg):
     - name and specialty good
     - "N prices known · M sold here", where M counts prices with a known stock
@@ -404,7 +406,7 @@ The terms are the same as in the price-server spec:
     - the three upload lists, the filters, and the admin-only Needs review list
     - the editor: a draft of field changes, deletions, additions and a new capture time becoming exactly one `PATCH`; errors mapped to fields; 409 disabling edit; the rights of uploader, admin and member
     - the source sheet's sources and the disputed "All readings" collection
-    - the cheapest-good rule (only `current_stock > 0`) and the good selector on the map; the city panel counts
+    - the cheapest-good rule (only `current_stock > 0`) and the good selector on the map; what the map shows at which size, its zoom buttons, and that no name covers another; the city panel counts
     - the analyzer forms building the right `/routes` query; the weight total; links from trade prices to sources
     - alliance creation, rotation replacing the stored admin token, and deletion
 - **Server: the existing Seam 1**, with the whole server in-process, a real Postgres and HTTP requests. It gets three additions:
@@ -429,7 +431,7 @@ The terms are the same as in the price-server spec:
 - **An installable PWA**, and sharing from the phone's gallery into the app (Web Share Target).
 - **The worker stopping early** when its job is cancelled.
 - **A grace period for link rotation.** The risk of a lost rotate response is accepted, and the operator command is the recovery path.
-- **Using the reference site's map image or the game's map art.** The map uses our own coastline drawing, and the base image can be swapped later.
+- **Using the reference site's map image or the game's map art.** The map is our own drawing. Only its coastlines and city positions follow the in-game map.
 - **Server push** (SSE or WebSocket). The app polls.
 - **Other themes, a dark mode, and languages other than English.**
 - **Browser end-to-end tests.**

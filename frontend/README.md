@@ -211,27 +211,30 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
 
 ## Map
 
-`/map` shows the 40 cities on a coastline drawing of our own, loaded with `GET /coverage` and
-`GET /prices` through `useCycleData()`. `?item=` in the address is the chosen good.
+`/map` shows the 40 cities on a drawing of our own in the shape of the in-game map, loaded
+with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the address is the chosen good.
 
 - **How a city is marked** (`markCity()` in `src/lib/mapView.ts`): by the %
   of its cheapest good with `current_stock > 0`, or of the chosen good, in stock or
-  not. A city without such a price is hollow. One that has prices, but nothing known
-  to be in stock, is grey.
-- **`src/lib/cityFacts.ts`** has each city's longitude, latitude, region and
-  specialty good (the table in [`../README.md`](../README.md)).
-  `src/lib/mapProjection.ts` turns a longitude and latitude into a place on the drawing.
+  not. A city without such a price has a light badge with a `?`. One that has prices, but
+  nothing known to be in stock, has a `–`.
+- **`src/lib/cityFacts.ts`** has each city's place on the in-game map, the side its name is
+  on, and its specialty good (the table in [`../README.md`](../README.md)).
 - **The drawing**, `src/assets/coastline.svg`, has only shapes. The page draws
-  its parts with `<use>` and colours them from the theme (`color-map-…`).
-  `scripts/generate-coastline.mjs` makes it from the public-domain Natural Earth
-  coastlines, with the same projection: after a change of the projection, run
-  it again as its header says.
-- **To use another picture**, replace the drawing in `WorldMap.tsx`, and
-  `MAP_SIZE` and `project()` with the size of the picture and the positions on it.
-- **Pan and zoom** (`src/lib/usePanZoom.ts`, `src/lib/mapViewport.ts`): while the
-  whole map is in view, one finger scrolls the page. Labels show where they
-  cover neither a marker nor each other. jsdom has no layout, so try changes here
-  in a browser, with touch too.
+  them with `<use>` and colours them from the theme (`color-map-…`).
+  `scripts/trace-coastline.py` traces them from a picture of the in-game map, which is
+  the game's art and stays out of the repository. Where ships, towns and names cover the coast,
+  the script has it drawn by hand.
+- **Names show all at once or not at all** (`detailAt()` in `src/lib/mapViewport.ts`). With
+  less room, first badges and names get smaller, then the badge becomes a dot without the %, then all
+  names are hidden. `src/lib/mapNames.test.ts` checks that no name covers another one or a
+  marker at any zoom. It knows the sizes from the style sheet and the widths of the names, so change
+  it with them.
+- **Size:** the frame is at least 380px high, but never higher than the space below the header,
+  and the map always fills it. On a phone it starts with all but the Americas in view.
+- **Pan and zoom** (`src/lib/usePanZoom.ts`, `src/lib/mapViewport.ts`): while the map can't
+  move up or down, swiping that way scrolls the page. jsdom has no layout, so try
+  changes here in a browser, with touch too.
 - **The city panel** isn't modal: the map stays usable next to it, or above it on a phone.
 
 ## Commands
@@ -275,7 +278,7 @@ and commit the result after changing the contract.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
   draft of an upload's changes, the URL state of the market, uploads, analyzer and map pages,
-  the map's cities, projection and viewport, the remembered ship, and hooks for loading data.
+  the map's cities and viewport, the remembered ship, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links and their rotation, the token store, and `useAccess()`.
@@ -289,7 +292,9 @@ Tests drive the whole app the way a user does. Each renders the app at a URL
 in jsdom with `renderApp(url)`, and checks only what a user or the server
 could see: the page, local storage, and the HTTP requests that went out. They
 never reach into component state, hooks or module internals, so they survive
-refactoring.
+refactoring. There is one exception, because jsdom has no layout:
+`src/lib/mapNames.test.ts` works out where the names on the map are. For the same reason,
+the map's tests give its frame a size and read which detail it chose from `data-detail`.
 
 The fake backend (`src/fake/`) answers every API call. Mock Service Worker
 intercepts `fetch` and `XMLHttpRequest`, and the handlers answer from

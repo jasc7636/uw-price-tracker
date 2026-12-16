@@ -1,68 +1,62 @@
 import type { City, Item } from '../api/types'
+import type { Point } from './mapViewport'
 
-export type Region = 'Europe' | 'Africa & Middle East' | 'Asia & Oceania' | 'Americas'
+export type NameSide = 'right' | 'left' | 'above' | 'below'
 
 export interface CityFacts {
-  longitude: number
-  latitude: number
-  region: Region
+  /** Where the city is on the in-game map, in pixels of the picture the coastline was traced from. */
+  position: Point
+  /** The side of its marker the city's name is on. mapNames.test.ts checks that no name covers anything. */
+  nameSide: NameSide
   /** The one good the city always sells cheaply (README.md, "About Uncharted Waters"). */
   specialty: Item
 }
 
-const city = (region: Region, latitude: number, longitude: number, specialty: Item): CityFacts => ({ region, latitude, longitude, specialty })
+const city = (x: number, y: number, nameSide: NameSide, specialty: Item): CityFacts => ({ position: { x, y }, nameSide, specialty })
 
-/** Where each city is in the real world, and what the game fixes about it. A name that isn't one city stands for its main port of the time. */
+/** What the game fixes about each city. The game spreads the cities out, so they aren't where they really are. */
 export const CITY_FACTS: Record<City, CityFacts> = {
-  Stockholm: city('Europe', 59.33, 18.07, 'Carpets'),
-  Copenhagen: city('Europe', 55.68, 12.57, 'Pearls'),
-  Hamburg: city('Europe', 53.55, 9.99, 'Porcelain'),
-  Amsterdam: city('Europe', 52.37, 4.9, 'Cloth'),
-  London: city('Europe', 51.51, -0.13, 'Firearms'),
-  Nantes: city('Europe', 47.22, -1.55, 'Alcohol'),
-  Marseille: city('Europe', 43.3, 5.37, 'Firearms'),
-  Lisbon: city('Europe', 38.72, -9.14, 'Medicine'),
-  Seville: city('Europe', 37.39, -5.98, 'Tobacco'),
-  Venice: city('Europe', 45.44, 12.32, 'Porcelain'),
-  Athens: city('Europe', 37.98, 23.73, 'Paper'),
-  Istanbul: city('Europe', 41.01, 28.98, 'Dye'),
+  Stockholm: city(988, 62, 'right', 'Carpets'),
+  Copenhagen: city(862, 125, 'right', 'Pearls'),
+  Hamburg: city(790, 220, 'right', 'Porcelain'),
+  Amsterdam: city(699, 220, 'above', 'Cloth'),
+  London: city(563, 218, 'left', 'Firearms'),
+  Nantes: city(634, 322, 'left', 'Alcohol'),
+  Marseille: city(724, 410, 'below', 'Firearms'),
+  Lisbon: city(450, 468, 'above', 'Medicine'),
+  Seville: city(582, 527, 'below', 'Tobacco'),
+  Venice: city(889, 407, 'above', 'Porcelain'),
+  Athens: city(988, 455, 'right', 'Paper'),
+  Istanbul: city(1105, 355, 'right', 'Dye'),
 
-  'Las Palmas': city('Africa & Middle East', 28.12, -15.43, 'Fish'),
-  // São Jorge da Mina (Elmina) on the Gold Coast: the game lists it among the African cities.
-  'St. George’s': city('Africa & Middle East', 5.08, -1.35, 'Diamonds'),
-  Tunis: city('Africa & Middle East', 36.81, 10.18, 'Peanuts'),
-  Alexandria: city('Africa & Middle East', 31.2, 29.92, 'Medicine'),
-  Luanda: city('Africa & Middle East', -8.84, 13.23, 'Tin'),
-  'Cape Town': city('Africa & Middle East', -33.92, 18.42, 'Gold'),
-  // The Island of Mozambique.
-  Mozambique: city('Africa & Middle East', -15.03, 40.73, 'Agate'),
-  Basrah: city('Africa & Middle East', 30.51, 47.78, 'Carpets'),
-  Aden: city('Africa & Middle East', 12.79, 45.02, 'Pearls'),
+  'Las Palmas': city(431, 762, 'right', 'Fish'),
+  'St. George’s': city(398, 907, 'right', 'Diamonds'),
+  Tunis: city(717, 689, 'left', 'Peanuts'),
+  Alexandria: city(920, 712, 'right', 'Medicine'),
+  Luanda: city(655, 1222, 'right', 'Tin'),
+  'Cape Town': city(736, 1410, 'right', 'Gold'),
+  Mozambique: city(1057, 1099, 'right', 'Agate'),
+  Basrah: city(1324, 755, 'right', 'Carpets'),
+  Aden: city(1336, 862, 'left', 'Pearls'),
 
-  Kolkata: city('Asia & Oceania', 22.57, 88.36, 'Agate'),
-  Calicut: city('Asia & Oceania', 11.25, 75.78, 'Diamonds'),
-  // Colombo.
-  Ceylon: city('Asia & Oceania', 6.93, 79.85, 'Tea Leaves'),
-  Malacca: city('Asia & Oceania', 2.19, 102.25, 'Bananas'),
-  Brunei: city('Asia & Oceania', 4.89, 114.94, 'Fish'),
-  Manila: city('Asia & Oceania', 14.6, 120.98, 'Gold'),
-  Quanzhou: city('Asia & Oceania', 24.87, 118.68, 'Cloth'),
-  Hangzhou: city('Asia & Oceania', 30.25, 120.17, 'Paper'),
-  // Tokyo.
-  Edo: city('Asia & Oceania', 35.68, 139.77, 'Alcohol'),
-  Darwin: city('Asia & Oceania', -12.46, 130.84, 'Tea Leaves'),
-  Pinjarra: city('Asia & Oceania', -32.63, 115.87, 'Meat'),
+  Kolkata: city(1225, 552, 'left', 'Agate'),
+  Calicut: city(1251, 668, 'right', 'Diamonds'),
+  Ceylon: city(1452, 856, 'right', 'Tea Leaves'),
+  Malacca: city(1379, 1184, 'right', 'Bananas'),
+  Brunei: city(1517, 1046, 'above', 'Fish'),
+  Manila: city(1552, 591, 'right', 'Gold'),
+  Quanzhou: city(1411, 505, 'above', 'Cloth'),
+  Hangzhou: city(1546, 323, 'above', 'Paper'),
+  Edo: city(1632, 501, 'left', 'Alcohol'),
+  Darwin: city(1567, 1350, 'above', 'Tea Leaves'),
+  Pinjarra: city(1437, 1398, 'left', 'Meat'),
 
-  Boston: city('Americas', 42.36, -71.06, 'Leather'),
-  Nassau: city('Americas', 25.05, -77.35, 'Tin'),
-  // Kingston.
-  Jamaica: city('Americas', 17.97, -76.79, 'Tobacco'),
-  'Santo Domingo': city('Americas', 18.47, -69.89, 'Peanuts'),
-  'Panama City': city('Americas', 8.98, -79.52, 'Bananas'),
-  Cayenne: city('Americas', 4.92, -52.31, 'Dye'),
-  'Rio de Janeiro': city('Americas', -22.91, -43.17, 'Leather'),
-  'Buenos Aires': city('Americas', -34.6, -58.38, 'Meat'),
+  Boston: city(266, 161, 'below', 'Leather'),
+  Nassau: city(118, 193, 'above', 'Tin'),
+  Jamaica: city(125, 343, 'right', 'Tobacco'),
+  'Santo Domingo': city(229, 450, 'below', 'Peanuts'),
+  'Panama City': city(149, 723, 'below', 'Bananas'),
+  Cayenne: city(163, 988, 'right', 'Dye'),
+  'Rio de Janeiro': city(213, 1238, 'right', 'Leather'),
+  'Buenos Aires': city(78, 1413, 'right', 'Meat'),
 }
-
-/** In the order the map offers them. */
-export const REGIONS: Region[] = ['Europe', 'Africa & Middle East', 'Asia & Oceania', 'Americas']
