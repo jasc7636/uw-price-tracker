@@ -53,6 +53,15 @@ $hairline: 1px;
 $overlay-stroke: 3px;
 $overlay-stroke-thin: 1.5px;
 $overlay-dash: 4 4;
+$map-marker: 0.875rem;
+// Seen from afar, the cities of Europe are close together.
+$map-marker-far: 0.5rem;
+$map-marker-target: 1.75rem;
+$map-flag: 0.4375rem;
+$map-label-gap: 0.5625rem;
+$map-shallows: 7px;
+$city-panel-width: 24rem;
+$city-sheet-height: 55vh;
 
 // Breakpoints (min-width)
 $breakpoints: (
@@ -63,6 +72,7 @@ $breakpoints: (
 
 // Layers
 $z-header: 10;
+$z-sheet: 20;
 $z-dialog: 50;
 $z-lightbox: 55;
 $z-popover: 60;

@@ -1,6 +1,7 @@
 import type {
   Alliance,
   City,
+  Coverage,
   Item,
   Observation,
   ObservationList,
@@ -20,6 +21,8 @@ import type {
 export interface Api {
   getAlliance(): Promise<Alliance>
   listPrices(): Promise<PriceList>
+  /** Every city and how many prices it has: those without any first, then by fewest. */
+  getCoverage(): Promise<Coverage>
   /** The current prices as a CSV file. */
   getPricesCsv(): Promise<Blob>
   /** The best routes, at most `limit` of them, which may be up to MAX_ROUTES. */
@@ -160,6 +163,7 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
   return {
     getAlliance: () => get<Alliance>('/alliances'),
     listPrices: () => get<PriceList>('/prices'),
+    getCoverage: () => get<Coverage>('/coverage'),
     getPricesCsv: async () => (await request('/prices?format=csv')).blob(),
     listRoutes: ({ capacity, legs, useStock, from, onBoard }, limit) => {
       const params = new URLSearchParams({ capacity: String(capacity), legs: String(legs), use_stock: String(useStock), limit: String(limit) })

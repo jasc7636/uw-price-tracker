@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'wouter'
 import { useAccess } from '../access/AccessProvider'
-import { useUploads } from '../uploads/UploadsProvider'
+import { useStartUpload } from '../uploads/useStartUpload'
 import styles from './AppBar.module.scss'
 import { Button } from './Button'
 import { Select } from './Field'
@@ -18,23 +18,10 @@ const NAV = [
 /** A nav entry is current on its own page and on the pages below it (/uploads/:id). */
 const isCurrent = (location: string, href: string) => location === href || location.startsWith(`${href}/`)
 
-/** Opens the file picker on the uploads page, where the files can be followed. */
 function UploadButton() {
-  const { pickFiles } = useUploads()
-  const [, navigate] = useLocation()
-  const leave = useLeave()
+  const startUpload = useStartUpload()
   return (
-    <Button
-      variant="primary"
-      icon="upload"
-      aria-label="Upload screenshots"
-      onClick={() =>
-        leave(() => {
-          navigate('/uploads')
-          pickFiles()
-        })
-      }
-    >
+    <Button variant="primary" icon="upload" aria-label="Upload screenshots" onClick={startUpload}>
       <span className={styles.uploadLabel}>Upload</span>
     </Button>
   )

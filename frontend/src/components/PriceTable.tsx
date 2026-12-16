@@ -73,6 +73,39 @@ function SortHeader({
   )
 }
 
+/** Prices as a list of rows, for narrow places. */
+export function PriceRows({ prices, onOpen, hideCity }: { prices: Price[]; onOpen: (p: Price) => void; /** They are all of one city. */ hideCity?: boolean }) {
+  return (
+    <ul className={styles.list}>
+      {prices.map((p) => (
+        <li key={`${p.city}|${p.item}`}>
+          <button type="button" className={styles.row} onClick={() => onOpen(p)}>
+            <span className={styles.rowMain}>
+              <span className={styles.good}>{p.item}</span>
+              {!hideCity && (
+                <>
+                  <br />
+                  <span className={styles.cityCell}>{p.city}</span>
+                </>
+              )}
+            </span>
+            <span className={styles.rowPrice}>
+              <PctMeter pct={p.price_pct} size="lg" compact />
+              <span className={styles.priceSmall}>at {formatNumber(p.price)}</span>
+            </span>
+            <span className={styles.rowMeta}>
+              <Icon name="crate" />
+              <Stock price={p} inline />
+              <span className={styles.when}>· {formatAgo(p.captured_at)}</span>
+              <Flags price={p} />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function PriceTable({
   prices,
   sort,
@@ -140,29 +173,9 @@ export function PriceTable({
         </tbody>
       </table>
 
-      <ul className={styles.list}>
-        {prices.map((p) => (
-          <li key={`${p.city}|${p.item}`}>
-            <button type="button" className={styles.row} onClick={() => onOpen(p)}>
-              <span className={styles.rowMain}>
-                <span className={styles.good}>{p.item}</span>
-                <br />
-                <span className={styles.cityCell}>{p.city}</span>
-              </span>
-              <span className={styles.rowPrice}>
-                <PctMeter pct={p.price_pct} size="lg" compact />
-                <span className={styles.priceSmall}>at {formatNumber(p.price)}</span>
-              </span>
-              <span className={styles.rowMeta}>
-                <Icon name="crate" />
-                <Stock price={p} inline />
-                <span className={styles.when}>· {formatAgo(p.captured_at)}</span>
-                <Flags price={p} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className={styles.narrow}>
+        <PriceRows prices={prices} onOpen={onOpen} />
+      </div>
     </div>
   )
 }

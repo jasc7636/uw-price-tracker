@@ -6,7 +6,7 @@ Radix UI primitives and wouter for routing. The spec is
 
 So far it has the access to an alliance (links, stored alliances, the landing
 page), the market page, uploading with the lists of uploads, the page of one
-upload, where it can be corrected, and the analyzer. The other pages are placeholders; the tickets in
+upload, where it can be corrected, the analyzer and the map. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -171,6 +171,31 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
   loaded together with the prices, because a trade has no source of its own: its
   price opens the source of the current price of that city and good.
 
+## Map
+
+`/map` shows the 40 cities on a coastline drawing of our own, loaded with `GET /coverage` and
+`GET /prices` through `useCycleData()`. `?item=` in the address is the chosen good.
+
+- **How a city is marked** (`markCity()` in `src/lib/mapView.ts`): by the %
+  of its cheapest good with `current_stock > 0`, or of the chosen good, in stock or
+  not. A city without such a price is hollow. One that has prices, but nothing known
+  to be in stock, is grey.
+- **`src/lib/cityFacts.ts`** has each city's longitude, latitude, region and
+  specialty good (the table in [`../README.md`](../README.md)).
+  `src/lib/mapProjection.ts` turns a longitude and latitude into a place on the drawing.
+- **The drawing**, `src/assets/coastline.svg`, has only shapes. The page draws
+  its parts with `<use>` and colours them from the theme (`color-map-…`).
+  `scripts/generate-coastline.mjs` makes it from the public-domain Natural Earth
+  coastlines, with the same projection: after a change of the projection, run
+  it again as its header says.
+- **To use another picture**, replace the drawing in `WorldMap.tsx`, and
+  `MAP_SIZE` and `project()` with the size of the picture and the positions on it.
+- **Pan and zoom** (`src/lib/usePanZoom.ts`, `src/lib/mapViewport.ts`): while the
+  whole map is in view, one finger scrolls the page. Labels show where they
+  cover neither a marker nor each other. jsdom has no layout, so try changes here
+  in a browser, with touch too.
+- **The city panel** isn't modal: the map stays usable next to it, or above it on a phone.
+
 ## Commands
 
 ```sh
@@ -211,8 +236,8 @@ and commit the result after changing the contract.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
-  draft of an upload's changes, the URL state of the market, uploads and analyzer pages,
-  the remembered ship, and hooks for loading data.
+  draft of an upload's changes, the URL state of the market, uploads, analyzer and map pages,
+  the map's cities, projection and viewport, the remembered ship, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
@@ -248,7 +273,7 @@ errors, cycles and consensus. A request no handler answers fails the test.
 - It has the endpoints the pages use so far: alliance, prices (also as CSV),
   uploads, the observations list (filters `id`, `city`, `item`, `status`,
   `cycle` and `needs_review`, and paging), one observation, changing and deleting
-  one, media, and routes. Each new page extends it.
+  one, media, routes, and coverage (only as JSON). Each new page extends it.
 - Its routes (`src/fake/routes.ts`) follow the rules of the contract, but come from
   a simpler search than the server's. They are the same for the same prices, not
   always the best ones.

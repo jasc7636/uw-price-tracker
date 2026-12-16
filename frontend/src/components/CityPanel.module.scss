@@ -1,0 +1,73 @@
+@use '@/styles' as *;
+
+.panel {
+  @include surface(raised);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  left: 0;
+  max-height: $city-sheet-height;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: $space-4;
+  position: fixed;
+  right: 0;
+  z-index: $z-sheet;
+
+  &[data-state='open'] {
+    animation: enter $duration-base $easing;
+  }
+
+  // Beside the map, as high as it is.
+  @include bp-up('lg') {
+    inset: 0;
+    max-height: none;
+    position: absolute;
+    z-index: auto;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY($space-8);
+  }
+}
+
+.head {
+  align-items: start;
+  display: flex;
+  gap: $space-3;
+  justify-content: space-between;
+}
+
+.title {
+  @include text-display($font-size-xl);
+  color: $color-text-heading;
+  outline: none;
+}
+
+.specialty {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+}
+
+.facts {
+  @include text-body($font-size-sm);
+  align-items: center;
+  color: $color-text;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1 $space-3;
+}
+
+.prices {
+  border: $border-width solid $color-divider;
+  border-radius: $radius-md;
+}
+
+.empty {
+  @include text-body;
+  color: $color-text-muted;
+}

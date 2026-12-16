@@ -1,7 +1,7 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
+import type { Alliance, Coverage, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
 import { cutOffPngFile, mp4File, pngFile } from '../test/files'
 import { setMarket } from '../test/market'
 import { server } from '../test/server'
@@ -127,6 +127,32 @@ describe('prices', () => {
     const alliance = (await (await get('/alliances')).json()) as Alliance
     expect(alliance.stats).toMatchObject({ observations: 6, observations_processing: 0, conflicts: 1 })
     expect(alliance.stats.prices).toBeGreaterThan(20)
+  })
+})
+
+describe('coverage', () => {
+  const coverage = async () => (await (await get('/coverage')).json()) as Coverage
+
+  test('lists every city, those without prices first, then by fewest prices, equal ones by name', async () => {
+    setMarket(backend, { Lisbon: { Pearls: [750, 10], Tin: [350, 5] }, Calicut: { Pearls: [750, 10] }, Boston: { Tin: [350, 5] } })
+    const { valid_until, summary, cities } = await coverage()
+    expect(valid_until).toBe('2026-12-01T14:00:00.000Z')
+    expect(summary).toEqual({ cities_total: 40, with_prices: 3, without_prices: 37 })
+    expect(cities.slice(0, 3).map((c) => c.city)).toEqual(['Aden', 'Alexandria', 'Amsterdam'])
+    expect(cities.slice(-3).map((c) => [c.city, c.prices])).toEqual([['Boston', 1], ['Calicut', 1], ['Lisbon', 2]])
+    expect(cities.at(-1)!.items_missing).toHaveLength(18)
+    expect(cities.at(-1)!.items_missing).not.toContain('Pearls')
+  })
+
+  test('tells the disputed prices of a city, and when the newest stock was captured', async () => {
+    const boston = (await coverage()).cities.find((c) => c.city === 'Boston')!
+    const newest = (await (await get(`/observations/${seededId(1)}`)).json()) as Observation
+    expect(boston).toMatchObject({ conflicts: 1, last_captured_at: newest.captured_at })
+
+    setMarket(backend, { Lisbon: { Pearls: [750, null] } })
+    const cities = (await coverage()).cities
+    expect(cities.find((c) => c.city === 'Lisbon')).toMatchObject({ prices: 1, conflicts: 0, last_captured_at: null })
+    expect(cities.find((c) => c.city === 'Aden')).toMatchObject({ prices: 0, conflicts: 0, last_captured_at: null })
   })
 })
 

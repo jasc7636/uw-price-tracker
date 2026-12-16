@@ -1,7 +1,8 @@
 // The fake backend's in-memory state, and the API views derived from it the
 // way the API contract describes them (consensus, cycles, counts).
+import rules from '../../../rules/rules.json'
 import type { components } from '../api/schema'
-import type { Alliance, City, Editor, Item, Observation, ObservationSummary, Price, Reading, ReadingStatus, Screen } from '../api/types'
+import type { Alliance, City, Coverage, Editor, Item, Observation, ObservationSummary, Price, Reading, ReadingStatus, Screen } from '../api/types'
 import { cycleAt } from './clock'
 
 type S = components['schemas']
@@ -170,6 +171,26 @@ export function consensus(state: State, allianceId: string, now: Date) {
   }
   prices.sort((a, b) => a.city.localeCompare(b.city) || a.item.localeCompare(b.item))
   return { prices, statusOf }
+}
+
+/** How many prices each city has: cities without any first, then by fewest, equal ones by name. */
+export function coverageOf(state: State, allianceId: string, now: Date): Omit<Coverage, 'valid_until'> {
+  const { prices } = consensus(state, allianceId, now)
+  const capturedAt = new Map(state.observations.map((o) => [o.id, o.captured_at]))
+  const cities = (rules.cities as City[]).map((city) => {
+    const known = prices.filter((p) => p.city === city)
+    const stockTimes = known.flatMap((p) => (p.current_stock_source ? [capturedAt.get(p.current_stock_source.observation_id)!] : []))
+    return {
+      city,
+      prices: known.length,
+      items_missing: rules.items.map((i) => i.name as Item).filter((item) => !known.some((p) => p.item === item)),
+      conflicts: known.filter((p) => p.conflict).length,
+      last_captured_at: stockTimes.sort().at(-1) ?? null,
+    }
+  })
+  cities.sort((a, b) => a.prices - b.prices || (a.city < b.city ? -1 : 1))
+  const without = cities.filter((c) => c.prices === 0).length
+  return { summary: { cities_total: cities.length, with_prices: cities.length - without, without_prices: without }, cities }
 }
 
 export function observationView(state: State, obs: StoredObservation, now: Date): Observation {

@@ -1,0 +1,257 @@
+@use '@/styles' as *;
+
+.map {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+}
+
+.regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.frame {
+  background: $color-map-sea;
+  border: $border-width solid $color-border-strong;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-surface;
+  cursor: grab;
+  // Markers and labels at the edge are cut off, and stay below the header. Not `hidden`:
+  // that would still scroll to a focused marker outside, away from the drawing.
+  isolation: isolate;
+  overflow: clip;
+  position: relative;
+  // Scrolled to when a city opens: below the header, and above the sheet of a phone.
+  scroll-margin: $header-clearance-phone 0 $city-sheet-height;
+  touch-action: none;
+  user-select: none;
+
+  @include bp-up('lg') {
+    scroll-margin: $header-clearance 0 $space-4;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  // There is nothing to move yet: one finger scrolls the page.
+  &[data-whole] {
+    cursor: default;
+    touch-action: pan-y;
+  }
+}
+
+.base {
+  height: 100%;
+  inset: 0;
+  // It is painted above the space around the markers, which must get the taps.
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+}
+
+.grid {
+  fill: none;
+  stroke: $color-map-grid;
+  stroke-width: $hairline;
+}
+
+.shallows {
+  fill: none;
+  stroke: $color-map-shallows;
+  stroke-linejoin: round;
+  stroke-width: $map-shallows;
+}
+
+.land {
+  fill: $color-map-land;
+  stroke: $color-map-coast;
+  stroke-linejoin: round;
+  stroke-width: $hairline;
+}
+
+// As large as a finger needs, with the city's place in its middle.
+.marker {
+  @include button-reset;
+  height: $map-marker-target;
+  margin: calc($map-marker-target / -2);
+  // Markers overlap. What they show gets the taps, and only then the space around it.
+  pointer-events: none;
+  position: absolute;
+  width: $map-marker-target;
+
+  > * {
+    pointer-events: auto;
+    position: absolute;
+  }
+
+  // The space around the dot, behind the dots of all markers.
+  &::before {
+    content: '';
+    inset: 0;
+    pointer-events: auto;
+    position: absolute;
+    z-index: -1;
+  }
+
+  > .dot {
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  > .flag {
+    left: 50%;
+    top: 50%;
+    transform: translate(20%, -120%);
+  }
+
+  &:hover,
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    // Only the label is raised: the space around the dot would cover other dots.
+    .label {
+      visibility: visible;
+      z-index: 1;
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+
+    > .dot {
+      @include focus-ring;
+    }
+  }
+
+  &[aria-expanded='true'] > .dot {
+    outline: $border-width-strong solid $color-accent;
+    outline-offset: $border-width-strong;
+  }
+}
+
+.dot {
+  background: $color-map-unknown;
+  border: $border-width-strong solid $color-surface-raised;
+  border-radius: $radius-pill;
+  box-shadow: $shadow-button;
+  display: inline-block;
+  flex: none;
+  height: $map-marker;
+  width: $map-marker;
+
+  &[data-level='buy'] {
+    background: $color-buy;
+  }
+
+  &[data-level='neutral'] {
+    background: $color-neutral;
+  }
+
+  &[data-level='sell'] {
+    background: $color-sell;
+  }
+
+  &[data-level='none'] {
+    background: transparent;
+    border-color: $color-border-strong;
+    box-shadow: none;
+  }
+
+  [data-far] & {
+    border-width: $border-width;
+    height: $map-marker-far;
+    width: $map-marker-far;
+  }
+}
+
+.flag {
+  background: $color-conflict;
+  border: $border-width solid $color-surface-raised;
+  border-radius: $radius-pill;
+  display: inline-block;
+  flex: none;
+  height: $map-flag;
+  width: $map-flag;
+}
+
+.label {
+  @include text-body($font-size-sm);
+  color: $color-text-heading;
+  line-height: $line-height-tight;
+  // Keeps the name readable on the coast and the grid.
+  text-shadow:
+    0 0 $border-width-strong $color-map-land,
+    0 0 $border-width-strong $color-map-land,
+    0 0 $space-1 $color-map-land;
+  visibility: hidden;
+  white-space: nowrap;
+
+  &:not([data-fits]) {
+    pointer-events: none;
+  }
+
+  &[data-fits] {
+    visibility: visible;
+  }
+
+  &[data-side='right'] {
+    left: calc(50% + $space-3);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  &[data-side='left'] {
+    right: calc(50% + $space-3);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  &[data-side='below'] {
+    left: 50%;
+    top: calc(50% + $map-label-gap);
+    transform: translateX(-50%);
+  }
+
+  &[data-side='above'] {
+    bottom: calc(50% + $map-label-gap);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+.pct {
+  @include text-data($font-size-sm, $weight-bold);
+
+  [data-level='buy'] & {
+    color: $color-buy;
+  }
+
+  [data-level='neutral'] & {
+    color: $color-neutral;
+  }
+
+  [data-level='sell'] & {
+    color: $color-sell;
+  }
+}
+
+.legend {
+  @include text-body($font-size-xs);
+  color: $color-page-text-muted;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1 $space-4;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    align-items: center;
+    display: inline-flex;
+    gap: $space-2;
+  }
+}

@@ -21,6 +21,8 @@ $keys: (
   'color-overlay-box', 'color-overlay-other', 'color-overlay-dim', 'color-overlay-hover',
   'color-overlay-label', 'color-overlay-label-text',
   'color-scrim', 'color-lightbox',
+  // Colours: the map. 'color-map-unknown' marks a city where nothing is known to be in stock.
+  'color-map-sea', 'color-map-land', 'color-map-coast', 'color-map-shallows', 'color-map-grid', 'color-map-unknown',
   // Backgrounds (background-image layers, or none)
   'bg-page', 'bg-surface', 'bg-header', 'bg-button-primary', 'bg-button-primary-hover',
   // Shadows and frames (box-shadow / text-shadow values, or none)

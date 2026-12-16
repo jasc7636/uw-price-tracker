@@ -170,14 +170,16 @@
 }
 
 // Narrow screens: a list.
+.narrow {
+  @include bp-up('md') {
+    display: none;
+  }
+}
+
 .list {
   list-style: none;
   margin: 0;
   padding: 0;
-
-  @include bp-up('md') {
-    display: none;
-  }
 }
 
 .row {
