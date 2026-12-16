@@ -1,13 +1,8 @@
 # Frontend
 
 The web app for alliance members: React 19, Vite, TypeScript, SCSS modules,
-Radix UI primitives and wouter for routing. The spec is
-`.scratch/frontend/spec.md`.
-
-It has the access to an alliance (links, stored alliances, the landing page),
-starting an alliance, the market page, uploading with the lists of uploads, the page of one
-upload, where it can be corrected, the analyzer, the map and the alliance page. What is
-left is in the tickets in `.scratch/frontend/issues/`. The Go server serves the built files from `/`, on the same origin as
+Radix UI primitives and wouter for routing. 
+The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
 cached: "Web app" in [`../server/README.md`](../server/README.md).

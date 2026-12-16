@@ -38,8 +38,7 @@ On a host with Docker, with DNS for your domain pointing to it and ports 80 and 
 cp .env.example .env     # fill in DOMAIN, POSTGRES_PASSWORD, MEMBER_TOKEN_KEY, WORKER_DB_PASSWORD
 mkdir -p media           # uploaded files; on Linux: sudo chown 65532:65532 media
 docker compose up -d --build
-# then open https://<DOMAIN>/ for the web app; alliances are created through the API so far:
-curl -X POST https://<DOMAIN>/api/v1/alliances -H 'Content-Type: application/json' -d '{"name":"My Alliance"}'
+# then open https://<DOMAIN>/ and start an alliance there
 ```
 
 `compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files go to `./media` on the host, which the server mounts read-write and the workers read-only; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
