@@ -90,9 +90,9 @@ export function WorldMap({ marks, opened, onOpen }: WorldMapProps) {
               // The keyboard also reaches the cities outside the view.
               onFocus={(event) => event.currentTarget.matches(':focus-visible') && change((view, frame) => showing(view, frame, position))}
             >
-              <span className={styles.badge} data-level={level}>
+              <span className={styles.badge} data-level={level} data-disputed={disputed || undefined}>
                 {hasBadges && (pct === null ? NO_PCT[level] : `${pct}%`)}
-                {disputed && <span className={styles.flag} />}
+                {disputed && <span className={styles.tape} />}
               </span>
               <span className={styles.name} data-side={nameSide}>
                 {city}
@@ -135,7 +135,10 @@ export function MapLegend({ chosenGood }: { chosenGood: boolean }) {
         </li>
       ))}
       <li>
-        <span className={styles.flag} /> Disputed prices
+        <span className={styles.badge} data-level="none" data-disputed>
+          <span className={styles.tape} />
+        </span>
+        Disputed prices
       </li>
     </ul>
   )

@@ -1,6 +1,6 @@
 // The names on the map: at every zoom that shows them, none covers another one or a marker.
-// The dot of disputed prices is left out: where cities are close, it may touch the space
-// under a name. This is checked here and not in the app, because jsdom has no layout.
+// Disputed prices make a marker 2 or 3 pixels larger. That is left out: where cities are
+// close, its points may touch the empty space around a name. This is checked here and not in the app, because jsdom has no layout.
 import { expect, test } from 'vitest'
 import type { City } from '../api/types'
 import { CITY_FACTS } from './cityFacts'
@@ -19,16 +19,17 @@ const NAME_WIDTHS: Record<City, number> = {
 }
 
 // The sizes in pixels that WorldMap.module.scss gives the markers and names: change both.
-const SIZES: Record<Exclude<Detail, 'dots'>, { font: number; marker: { width: number; height: number } }> = {
-  full: { font: 15, marker: { width: 38, height: 20 } },
-  small: { font: 13, marker: { width: 34, height: 18 } },
-  names: { font: 13, marker: { width: 16, height: 16 } },
+// `point` is how far the pointed ends of a marker reach in; `pct` is how wide a % with three digits is.
+const SIZES: Record<Exclude<Detail, 'dots'>, { font: number; marker: { width: number; height: number; point: number }; pct: number }> = {
+  full: { font: 15, marker: { width: 40, height: 23, point: 7 }, pct: 30 },
+  small: { font: 13, marker: { width: 36, height: 20, point: 6 }, pct: 28 },
+  names: { font: 13, marker: { width: 18, height: 18, point: 9 }, pct: 0 },
 }
 /** A little more than the theme's. */
 const LINE_HEIGHT = 1.2
 /** From a marker to a name beside it, and to one above or below. */
 const BESIDE = 4
-const ABOVE = 1
+const ABOVE = 2
 
 interface Box {
   of: City
@@ -39,15 +40,29 @@ interface Box {
 }
 const overlap = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
+interface Marker {
+  of: City
+  x: number
+  y: number
+  width: number
+  height: number
+  point: number
+}
+/** Whether a box reaches into the pointed shape of a marker, whose middle is at x, y. The outermost pixel of a point may touch the empty space around a name. */
+function covers(box: Box, { x, y, width, height, point }: Marker) {
+  const away = { x: Math.max(0, box.x - x, x - box.x - box.width), y: Math.max(0, box.y - y, y - box.y - box.height) }
+  return away.y < height / 2 && away.x < width / 2 - ((point + 1) * away.y) / (height / 2)
+}
+
 function boxesAt(mapWidth: number, detail: Exclude<Detail, 'dots'>) {
   const { font, marker } = SIZES[detail]
   const scale = mapWidth / MAP_SIZE.width
-  const markers: Box[] = []
+  const markers: Marker[] = []
   const names: Box[] = []
   for (const city of CITIES) {
     const { position, nameSide } = CITY_FACTS[city]
     const [x, y] = [position.x * scale, position.y * scale]
-    markers.push({ of: city, x: x - marker.width / 2, y: y - marker.height / 2, ...marker })
+    markers.push({ of: city, x, y, ...marker })
     const width = NAME_WIDTHS[city] * font
     const height = font * LINE_HEIGHT
     const places = {
@@ -62,7 +77,7 @@ function boxesAt(mapWidth: number, detail: Exclude<Detail, 'dots'>) {
 }
 
 test('the less room there is, the less the map shows: first the % goes, then all names', () => {
-  expect([1200, 650, 649, 550, 549, 460, 459].map(detailAt)).toEqual(['full', 'full', 'small', 'small', 'names', 'names', 'dots'])
+  expect([1200, 740, 739, 640, 639, 460, 459].map(detailAt)).toEqual(['full', 'full', 'small', 'small', 'names', 'names', 'dots'])
 })
 
 test('at no zoom does a name cover another name or marker, or leave the map', () => {
@@ -73,10 +88,29 @@ test('at no zoom does a name cover another name or marker, or leave the map', ()
     const { markers, names } = boxesAt(width, detail)
     const height = (width * MAP_SIZE.height) / MAP_SIZE.width
     names.forEach((name, i) => {
-      const covered = [...names.slice(i + 1), ...markers.filter((m) => m.of !== name.of)].filter((other) => overlap(name, other))
+      const covered = [
+        ...names.slice(i + 1).filter((other) => overlap(name, other)),
+        ...markers.filter((marker) => marker.of !== name.of && covers(name, marker)),
+      ]
       problems.push(...covered.map((other) => `${width}px: ${name.of} covers ${other.of}`))
       if (name.x < 0 || name.y < 0 || name.x + name.width > width || name.y + name.height > height) problems.push(`${width}px: ${name.of} leaves the map`)
     })
+  }
+  expect(problems).toEqual([])
+})
+
+test('no marker covers the % of another one', () => {
+  const problems: string[] = []
+  for (let width = 640; width < 1500; width += 5) {
+    const detail = detailAt(width)
+    if (detail !== 'full' && detail !== 'small') throw new Error(`no % at ${width}px`)
+    const { markers } = boxesAt(width, detail)
+    const { pct } = SIZES[detail]
+    for (const { of, x, y } of markers) {
+      // Figures are about 9 pixels high.
+      const number = { of, x: x - pct / 2, y: y - 4.5, width: pct, height: 9 }
+      problems.push(...markers.filter((other) => other.of !== of && covers(number, other)).map((other) => `${width}px: ${other.of} covers the % of ${of}`))
+    }
   }
   expect(problems).toEqual([])
 })

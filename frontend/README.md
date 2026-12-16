@@ -217,7 +217,7 @@ with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the
 - **How a city is marked** (`markCity()` in `src/lib/mapView.ts`): by the %
   of its cheapest good with `current_stock > 0`, or of the chosen good, in stock or
   not. A city without such a price has a light badge with a `?`. One that has prices, but
-  nothing known to be in stock, has a `–`.
+  nothing known to be in stock, has a `–`. Disputed prices give the badge a striped edge.
 - **`src/lib/cityFacts.ts`** has each city's place on the in-game map, the side its name is
   on, and its specialty good (the table in [`../README.md`](../README.md)).
 - **The drawing**, `src/assets/coastline.svg`, has only shapes. The page draws
@@ -226,9 +226,9 @@ with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the
   the game's art and stays out of the repository. Where ships, towns and names cover the coast,
   the script has it drawn by hand.
 - **Names show all at once or not at all** (`detailAt()` in `src/lib/mapViewport.ts`). With
-  less room, first badges and names get smaller, then the badge becomes a dot without the %, then all
+  less room, first badges and names get smaller, then the badge becomes a diamond without the %, then all
   names are hidden. `src/lib/mapNames.test.ts` checks that no name covers another one or a
-  marker at any zoom. It knows the sizes from the style sheet and the widths of the names, so change
+  marker at any zoom, and no marker the % of another one. It knows the sizes from the style sheet and the widths of the names, so change
   it with them.
 - **Size:** the frame is at least 380px high, but never higher than the space below the header,
   and the map always fills it. On a phone it starts with all but the Americas in view.

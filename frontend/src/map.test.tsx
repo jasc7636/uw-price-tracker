@@ -131,12 +131,16 @@ test.each([PHONE, NARROW_PHONE])('on a phone the map starts with all but the Ame
 
   await user.click(screen.getByRole('button', { name: 'Zoom in' }))
 
-  expect(await detail()).toBe('full')
+  expect(await detail()).toBe('small')
   expect(await marker('Lisbon')).toHaveTextContent('96%Lisbon')
+
+  await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+
+  expect(await detail()).toBe('full')
 })
 
-test('on a small laptop the names and the % are small', async () => {
-  frameOf(584, 471)
+test('on a smaller map the names and the % are small', async () => {
+  frameOf(680, 548)
   openAsMember('/map', { backend: withMarket() })
 
   await markers()
@@ -209,7 +213,7 @@ test('with a larger font in the browser, the names need more room', async () => 
   onTestFinished(() => document.documentElement.removeAttribute('style'))
   openAsMember('/map', { backend: withMarket() })
 
-  expect(await detail()).toBe('small')
+  expect(await detail()).toBe('names')
 })
 
 // ---- The good selector ----

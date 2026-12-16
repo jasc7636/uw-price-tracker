@@ -328,10 +328,10 @@ The terms are the same as in the price-server spec:
   - **Base map:** our own drawing in the ledger style, in the shape of the in-game map. Its coastlines are traced from a picture of that map into a static SVG; the game's art itself is not used. Map colours are theme contract keys.
   - **City positions:** those of the in-game map, in a frontend data module. They aren't where the cities really are: the game spreads them out.
   - **Markers:**
-    - a badge with the % of the city's **cheapest good with `current_stock > 0`**, coloured by its price level
-    - a light badge with a thick dark border and a `?` when the city has no price this cycle, or a `–` when nothing is known to be in stock
-    - a dot instead of the badge where there is no room for the %
-    - a conflict dot when any of its prices is disputed
+    - a badge with pointed ends and the % of the city's **cheapest good with `current_stock > 0`**, coloured by its price level
+    - a light badge with a thick dark edge and a `?` when the city has no price this cycle, or a `–` when nothing is known to be in stock
+    - a diamond instead of the badge where there is no room for the %
+    - an edge of gold and dark stripes, like warning tape, when any of its prices is disputed
   - **The good selector**, "Cheapest good" by default, recolours by the selected good's %. Cities without a price for that good get the `?`.
   - **Names** show all at once or not at all. With less room, first they get smaller, then the % goes, then all names.
   - **Size:** at least 380px high, but never higher than the space below the header. The map always fills its frame. A phone starts with all but the Americas in view.

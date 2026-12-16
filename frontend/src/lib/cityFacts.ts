@@ -52,7 +52,7 @@ export const CITY_FACTS: Record<City, CityFacts> = {
   Pinjarra: city(1437, 1398, 'left', 'Meat'),
 
   Boston: city(266, 161, 'below', 'Leather'),
-  Nassau: city(118, 193, 'above', 'Tin'),
+  Nassau: city(118, 193, 'below', 'Tin'),
   Jamaica: city(125, 343, 'right', 'Tobacco'),
   'Santo Domingo': city(229, 450, 'below', 'Peanuts'),
   'Panama City': city(149, 723, 'below', 'Bananas'),

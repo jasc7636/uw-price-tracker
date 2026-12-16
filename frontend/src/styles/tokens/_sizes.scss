@@ -59,15 +59,23 @@ $overlay-dash: 4 4;
 $map-height: 23.75rem;
 $map-room: calc(100dvh - #{$header-height} - #{$space-4});
 // The markers of the map, from near to far. mapNames.test.ts knows these sizes too.
-$map-badge-width: 2.375rem;
-$map-badge-height: 1.25rem;
-$map-badge-width-small: 2.125rem;
-$map-badge-height-small: 1.125rem;
-$map-dot: 1rem;
-$map-dot-far: 0.875rem;
-$map-dot-center: 0.25rem;
+$map-badge-width: 2.5rem;
+$map-badge-height: 1.4375rem;
+$map-badge-point: 0.4375rem;
+$map-badge-width-small: 2.25rem;
+$map-badge-height-small: 1.25rem;
+$map-badge-point-small: 0.375rem;
+$map-badge-font-small: 0.75rem;
+$map-dot: 1.125rem;
+$map-dot-center: 0.125rem;
+// The edge of a marker with disputed prices, and how much larger it makes the marker.
+$map-tape: 3px;
+$map-tape-stripe: 3px;
+$map-tape-growth-x: 3px;
+$map-tape-growth-y: 2px;
+// Inside calc(), a zero needs its unit.
+$no-length: 0px;
 $map-marker-target: 1.75rem;
-$map-flag: 0.6875rem;
 $map-shallows: 7px;
 $city-panel-width: 24rem;
 $city-sheet-height: 55vh;

@@ -92,8 +92,8 @@ export type Detail = 'full' | 'small' | 'names' | 'dots'
  * font size of 16 pixels.
  */
 export function detailAt(mapWidth: number): Detail {
-  if (mapWidth >= 650) return 'full'
-  if (mapWidth >= 550) return 'small'
+  if (mapWidth >= 740) return 'full'
+  if (mapWidth >= 640) return 'small'
   if (mapWidth >= 460) return 'names'
   return 'dots'
 }
