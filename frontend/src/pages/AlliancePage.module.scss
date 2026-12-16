@@ -1,0 +1,15 @@
+@use '@/styles' as *;
+
+.panels {
+  display: grid;
+  gap: $space-5;
+
+  @include bp-up('md') {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.coverage {
+  @include text-data($font-size-lg, $weight-bold);
+  color: $color-text-heading;
+}

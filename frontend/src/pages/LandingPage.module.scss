@@ -1,11 +1,7 @@
 @use '@/styles' as *;
 
-.panel {
+.steps {
   @include surface;
-  display: flex;
-  flex-direction: column;
-  gap: $space-3;
-  min-width: 0;
   padding: $space-5;
 }
 
@@ -16,16 +12,6 @@
   @include bp-up('md') {
     grid-template-columns: 1fr 1fr;
   }
-}
-
-.heading {
-  @include text-display($font-size-lg);
-  color: $color-text-heading;
-}
-
-.text {
-  @include text-body($font-size-sm);
-  color: $color-text-muted;
 }
 
 .form {

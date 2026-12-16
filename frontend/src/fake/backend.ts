@@ -5,6 +5,7 @@
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import rules from '../../../rules/rules.json'
 import type { Coverage, ObservationList, PriceList, Problem, RouteList } from '../api/types'
+import { createAlliance } from './alliances'
 import { createClock, cycleAt, type Clock } from './clock'
 import { editObservation } from './edits'
 import { findRoutes } from './routes'
@@ -51,6 +52,13 @@ function problem(status: number, type: string, detail?: string, init?: { headers
     headers: { 'Content-Type': 'application/problem+json', ...init?.headers },
   })
 }
+
+/** Why a request was refused, as the modules behind the handlers tell it. */
+const refusal = (why: { status: number; type: string; detail: string; errors?: Problem['errors']; retryAfter?: number }) =>
+  problem(why.status, why.type, why.detail, {
+    errors: why.errors,
+    headers: why.retryAfter === undefined ? undefined : { 'Retry-After': String(why.retryAfter) },
+  })
 
 const STATUS_TEXT: Record<number, string> = {
   400: 'Bad Request',
@@ -153,6 +161,14 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
   }
 
   const handlers: HttpHandler[] = [
+    // Needs no token.
+    http.post(`${API}/alliances`, async ({ request }) => {
+      const body: unknown = await request.json().catch(() => null)
+      const answer = createAlliance(state, body, new URL(request.url).origin, clock.now())
+      if (answer.status === 201) return HttpResponse.json(answer.alliance, { status: 201 })
+      return refusal(answer)
+    }),
+
     http.get(
       `${API}/alliances`,
       allow(readers, ({ request, principal }) =>
@@ -269,10 +285,7 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
         const files = (await request.formData()).getAll('files').filter((part) => typeof part !== 'string')
         const answer = await receiveUpload(state, principal.allianceId, files, clock.now())
         if (answer.status === 202) return HttpResponse.json(answer.result, { status: 202 })
-        return problem(answer.status, answer.type, answer.detail, {
-          errors: 'errors' in answer ? answer.errors : undefined,
-          headers: 'retryAfter' in answer ? { 'Retry-After': String(answer.retryAfter) } : undefined,
-        })
+        return refusal(answer)
       }),
     ),
 

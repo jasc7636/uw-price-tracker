@@ -1,4 +1,4 @@
-import { Redirect, Route, Switch, useLocation } from 'wouter'
+import { Redirect, Route, Switch, useLocation, useRoute } from 'wouter'
 import { AccessProvider, useAccess } from './access/AccessProvider'
 import { LinkMessages } from './access/LinkMessages'
 import { AppBar } from './components/AppBar'
@@ -35,11 +35,13 @@ export function App() {
 
 function PageOutlet() {
   const [location] = useLocation()
+  const [starting] = useRoute('/new')
   const { alliance, link } = useAccess()
   if (link.step === 'checking') return <Page title="Opening your alliance…" />
   return (
     // A page's data and open dialogs belong to one alliance: another one starts it afresh. Filters in the URL stay.
-    <ErrorBoundary key={alliance?.allianceId} resetKey={location}>
+    // Not so /new: it makes its alliance the active one, and then still has to show the links.
+    <ErrorBoundary key={starting ? 'new' : alliance?.allianceId} resetKey={location}>
       <Switch>
         <Route path="/">{alliance ? <Redirect to="/prices" replace /> : <LandingPage />}</Route>
         <Route path="/new" component={NewAlliancePage} />

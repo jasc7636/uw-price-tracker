@@ -49,6 +49,12 @@
     grid-template-columns: repeat(4, auto);
     justify-content: end;
   }
+
+  &.detailed {
+    @include bp-up('sm') {
+      grid-template-columns: repeat(3, auto);
+    }
+  }
 }
 
 .stat {

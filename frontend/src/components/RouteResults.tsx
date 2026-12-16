@@ -7,6 +7,7 @@ import { useCycleData } from '../lib/useCycleData'
 import { useOpenPrice } from '../lib/useOpenPrice'
 import { Button, ButtonLink } from './Button'
 import { ErrorText } from './ErrorText'
+import { LoadState } from './LoadState'
 import { RouteCard } from './RouteCard'
 import styles from './RouteResults.module.scss'
 import { SourceSheet } from './SourceSheet'
@@ -79,16 +80,8 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   const refusal = data.status === 'done' ? data.value.refusal : null
   useEffect(() => onRefused(refusal), [refusal, onRefused])
 
-  if (data.status === 'loading') return <p className={styles.state}>Looking for routes…</p>
-  if (data.status === 'error') {
-    return (
-      <div className={styles.state}>
-        <p>The routes could not be loaded.</p>
-        <Button onClick={tryAgain} onPage>
-          Try again
-        </Button>
-      </div>
-    )
+  if (data.status !== 'done') {
+    return <LoadState status={data.status} loading="Looking for routes…" failed="The routes could not be loaded." onTryAgain={tryAgain} />
   }
   const { routes, hasMore } = data.value
   // The form tells why.

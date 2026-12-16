@@ -6,9 +6,10 @@ import type { StoredAlliance } from './access/tokenStore'
 import { createFakeBackend, type FakeBackend } from './fake/backend'
 import { SEED } from './fake/seed'
 import { loadImages } from './test/images'
+import { NORTHERN, SOUTHERN } from './test/member'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
-import { storeAlliances } from './test/storedAlliances'
+import { storeAlliances, stored } from './test/storedAlliances'
 
 // The page titles are in a <header> too, which Testing Library counts as a banner. The app's comes first.
 const appBar = () => screen.getAllByRole('banner')[0]!
@@ -103,21 +104,9 @@ test('text without a link in it is refused on the landing page, without asking t
 
 // ---- Merging a link into the stored alliances ----
 
-/** What local storage holds about access. */
-const stored = () => ({
-  alliances: JSON.parse(localStorage.getItem('uw.alliances') ?? '[]') as unknown[],
-  active: localStorage.getItem('uw.activeAlliance'),
-})
-
-const northern: StoredAlliance = { allianceId: SEED.alliance.id, name: 'Northern Traders', role: 'member', token: SEED.memberToken, invalid: false }
+const northern: StoredAlliance = NORTHERN
 const northernAdmin: StoredAlliance = { ...northern, role: 'admin', token: SEED.adminToken }
-const southern: StoredAlliance = {
-  allianceId: SEED.secondAlliance.id,
-  name: 'Southern Cross',
-  role: 'member',
-  token: SEED.secondMemberToken,
-  invalid: false,
-}
+const southern: StoredAlliance = SOUTHERN
 
 test('a link of a second alliance is added and made active', async () => {
   storeAlliances(northern)

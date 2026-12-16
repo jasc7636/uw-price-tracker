@@ -1,10 +1,11 @@
 import type { Alliance } from '../api/types'
-import { formatClock, formatCountdown } from '../lib/format'
+import { formatAgo, formatClock, formatCountdown } from '../lib/format'
 import styles from './CycleBar.module.scss'
 import { Icon } from './Icon'
 import { Tooltip } from './Tooltip'
 
-export function CycleBar({ validUntil, stats }: { validUntil: string; stats: Alliance['stats'] }) {
+/** When the current prices end, and what the alliance has this cycle. With `detailed`, also its uploads. */
+export function CycleBar({ validUntil, stats, detailed = false }: { validUntil: string; stats: Alliance['stats']; detailed?: boolean }) {
   return (
     <section className={styles.bar} aria-label="Current price cycle">
       <div className={styles.cycle}>
@@ -19,7 +20,7 @@ export function CycleBar({ validUntil, stats }: { validUntil: string; stats: All
           <div className={styles.countdown}>next reset in {formatCountdown(validUntil)}</div>
         </div>
       </div>
-      <dl className={styles.stats}>
+      <dl className={`${styles.stats} ${detailed ? styles.detailed : ''}`}>
         <div className={styles.stat}>
           <dt className={styles.label}>Cities</dt>
           <dd className={styles.value}>{stats.cities_with_prices}</dd>
@@ -39,6 +40,18 @@ export function CycleBar({ validUntil, stats }: { validUntil: string; stats: All
             {stats.observations_processing > 0 && <Icon name="spinner" className={styles.spin} />}
           </dd>
         </div>
+        {detailed && (
+          <>
+            <div className={styles.stat}>
+              <dt className={styles.label}>Uploads this cycle</dt>
+              <dd className={styles.value}>{stats.observations}</dd>
+            </div>
+            <div className={styles.stat}>
+              <dt className={styles.label}>Last upload</dt>
+              <dd className={styles.value}>{stats.last_upload_at ? formatAgo(stats.last_upload_at) : 'None yet'}</dd>
+            </div>
+          </>
+        )}
       </dl>
     </section>
   )

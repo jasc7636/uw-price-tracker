@@ -1,10 +1,10 @@
 import { useCallback, useMemo } from 'react'
 import { useApi } from '../api/context'
 import type { City, Item } from '../api/types'
-import { Button } from '../components/Button'
 import { CsvDownload } from '../components/CsvDownload'
 import { CycleBar } from '../components/CycleBar'
 import { SearchField, Select } from '../components/Field'
+import { LoadState } from '../components/LoadState'
 import { Page } from '../components/Page'
 import { PctRange } from '../components/PctRange'
 import { PriceTable } from '../components/PriceTable'
@@ -52,15 +52,7 @@ export function PricesPage() {
         subtitle="This cycle's prices from your alliance's uploads."
         before={<Welcome />}
       >
-        {data.status === 'loading' && <p className={styles.state}>Loading prices…</p>}
-        {data.status === 'error' && (
-          <div className={styles.state}>
-            <p>Prices could not be loaded.</p>
-            <Button onClick={tryAgain} onPage>
-              Try again
-            </Button>
-          </div>
-        )}
+        <LoadState status={data.status} loading="Loading prices…" failed="Prices could not be loaded." onTryAgain={tryAgain} />
         {data.status === 'done' && (
           <>
             <CycleBar validUntil={data.value.valid_until} stats={data.value.stats} />

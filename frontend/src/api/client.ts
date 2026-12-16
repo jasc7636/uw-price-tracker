@@ -1,5 +1,6 @@
 import type {
   Alliance,
+  AllianceCreated,
   City,
   Coverage,
   Item,
@@ -99,6 +100,19 @@ export const MAX_PAGE = 200
 /** The most routes one request may ask for. */
 export const MAX_ROUTES = 50
 
+const addressOf = (path: string) => new URL(`${BASE}${path}`, location.origin)
+
+/** Creates an alliance. The only call without a token: the answer has the first ones. Errors are those of createApi(). */
+export async function createAlliance(name: string): Promise<AllianceCreated> {
+  const response = await fetch(addressOf('/alliances'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!response.ok) throw await errorFrom(response)
+  return (await response.json()) as AllianceCreated
+}
+
 /** A POST over XMLHttpRequest: unlike fetch, it tells how much of the body was sent. */
 function post(url: URL, token: string, body: FormData, onProgress: (sent: number) => void): Promise<Response> {
   return new Promise((resolve, reject) => {
@@ -133,8 +147,6 @@ interface ApiListeners {
  * ApiError; when the server can't be reached, fetch's own error comes through.
  */
 export function createApi(token: string, { onUnauthorized, onMissing }: ApiListeners = {}): Api {
-  const addressOf = (path: string) => new URL(`${BASE}${path}`, location.origin)
-
   async function checked(response: Response): Promise<Response> {
     if (response.status === 401) onUnauthorized?.()
     if (!response.ok) throw await errorFrom(response)

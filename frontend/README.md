@@ -4,10 +4,10 @@ The web app for alliance members: React 19, Vite, TypeScript, SCSS modules,
 Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
-So far it has the access to an alliance (links, stored alliances, the landing
-page), the market page, uploading with the lists of uploads, the page of one
-upload, where it can be corrected, the analyzer and the map. The other pages are placeholders; the tickets in
-`.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
+It has the access to an alliance (links, stored alliances, the landing page),
+starting an alliance, the market page, uploading with the lists of uploads, the page of one
+upload, where it can be corrected, the analyzer, the map and the alliance page. What is
+left is in the tickets in `.scratch/frontend/issues/`. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
 cached: "Web app" in [`../server/README.md`](../server/README.md).
@@ -35,6 +35,28 @@ There are no accounts: an alliance's link carries its token in the fragment
   `Authorization: Bearer …`. Only the media URLs for `<img>` and `<video>`
   carry it as `?token=`, through `api.mediaUrl()`. Error answers become an
   `ApiError`.
+
+## Starting an alliance and the alliance page
+
+- **`/new`** sends `POST /alliances` with `createAlliance()`, the only call without
+  a token. The new admin link is stored and its alliance made active before the
+  links are shown. Every other page starts afresh when the active alliance
+  changes. `/new` doesn't (`PageOutlet` in `src/App.tsx`), or the links would
+  be gone at once.
+- **The links exist nowhere else**, so they are shown also when the device can't
+  store them. An alliance that is ready only after the user left `/new` is
+  stored, but the app stays with the alliance it shows.
+- **A name** has 1 to 64 characters, counted as the server does: an emoji is one.
+- **A `429`** tells the time of day to try again. The button stays usable, because
+  the limit is per network, and a phone can change that.
+- **`AllianceLink`** shows a link with Copy, and for the member link Share,
+  where the browser has a share sheet. Copy needs https or localhost; elsewhere the
+  link is selected, to be copied by hand.
+- **`/alliance`** loads `GET /alliances` and `GET /coverage` through
+  `useCycleData()`. "This device" comes from the token store alone, so an
+  alliance can also be forgotten while the server can't be reached.
+- **Uploads that can still be corrected** are those with an edit token here. An
+  admin can correct the others too.
 
 ## Market page
 
@@ -270,7 +292,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   storage and the requests.
 - For a network failure or a delayed answer, which the state can't express, a
   test puts its own handler in front of `backend.handlers`.
-- It has the endpoints the pages use so far: alliance, prices (also as CSV),
+- It has the endpoints the pages use so far: alliance (reading and creating, with
+  the limit per hour in `backend.state.limits`), prices (also as CSV),
   uploads, the observations list (filters `id`, `city`, `item`, `status`,
   `cycle` and `needs_review`, and paging), one observation, changing and deleting
   one, media, routes, and coverage (only as JSON). Each new page extends it.

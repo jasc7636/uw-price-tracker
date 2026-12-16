@@ -13,6 +13,16 @@ export function formatClock(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
+/** The time of day, to the minute, from which something may be tried again that has to wait for `seconds`, a number rounded up. */
+export function formatClockAfter(seconds: number): string {
+  const minute = Math.ceil((Date.now() + (seconds - 1) * 1000) / 60_000)
+  return formatClock(new Date(minute * 60_000).toISOString())
+}
+
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
@@ -34,6 +44,7 @@ export function formatAgo(iso: string, now = Date.now()): string {
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${minutes} min ago`
   const hours = Math.floor(minutes / 60)
+  if (hours >= 48) return `${Math.floor(hours / 24)} days ago`
   return `${hours} h ${minutes % 60} min ago`
 }
 

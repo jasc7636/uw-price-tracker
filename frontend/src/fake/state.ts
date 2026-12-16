@@ -56,6 +56,8 @@ export interface State {
   /** Every valid token and what it allows. A rotated token is removed. */
   tokens: Map<string, Principal>
   observations: StoredObservation[]
+  /** When alliances were created within the last hour, oldest first. */
+  creations: number[]
   /** The server's configured limits, with its defaults. */
   limits: {
     maxFileBytes: number
@@ -64,6 +66,8 @@ export interface State {
     /** Files waiting for or in processing, of one alliance and of all. */
     queuePerAlliance: number
     queueTotal: number
+    /** Alliances one client may create within an hour. */
+    alliancesPerHour: number
   }
 }
 

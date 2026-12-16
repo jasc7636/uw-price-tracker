@@ -36,10 +36,10 @@ export interface TokenStore {
   read(): StoredAccess
   /**
    * Stores the alliance of an opened link, in place of what was stored for it,
-   * and makes it active. A member link replaces an admin link only with
+   * and makes it active, unless `activate` is false. A member link replaces an admin link only with
    * `downgrade`: otherwise nothing changes, and the admin entry is returned.
    */
-  merge(opened: StoredAlliance, options?: { downgrade?: boolean }): StoredAlliance | null
+  merge(opened: StoredAlliance, options?: { downgrade?: boolean; activate?: boolean }): StoredAlliance | null
   /** Makes a stored alliance the active one. */
   activate(allianceId: string): void
   /** Marks the alliance with this token invalid. Does nothing when its token was replaced in the meantime. */
@@ -103,12 +103,12 @@ export function createTokenStore(): TokenStore {
 
   return {
     read,
-    merge(opened, { downgrade = false } = {}) {
+    merge(opened, { downgrade = false, activate = true } = {}) {
       const { alliances } = read()
       const stored = alliances.find((a) => a.allianceId === opened.allianceId)
       if (stored?.role === 'admin' && opened.role === 'member' && !downgrade) return stored
       write(stored ? alliances.map((a) => (a === stored ? opened : a)) : [...alliances, opened])
-      localStorage.setItem(ACTIVE_KEY, opened.allianceId)
+      if (activate) localStorage.setItem(ACTIVE_KEY, opened.allianceId)
       notify()
       return null
     },

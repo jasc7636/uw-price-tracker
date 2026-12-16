@@ -1,7 +1,7 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, Coverage, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
+import type { Alliance, AllianceCreated, Coverage, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
 import { cutOffPngFile, mp4File, pngFile } from '../test/files'
 import { setMarket } from '../test/market'
 import { server } from '../test/server'
@@ -69,6 +69,57 @@ describe('tokens', () => {
   test('a bearer token and a different ?token= are a 400', async () => {
     const response = await get(`/prices?token=${SEED.adminToken}`)
     expect(response.status).toBe(400)
+  })
+})
+
+describe('creating an alliance', () => {
+  const create = (body: unknown) =>
+    fetch(appUrl('/api/v1/alliances'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+  test('needs no token, and answers with both links of a new, empty alliance', async () => {
+    const response = await create({ name: 'Eastern Winds' })
+    expect(response.status).toBe(201)
+    const created = (await response.json()) as AllianceCreated
+    expect(created).toMatchObject({ name: 'Eastern Winds', created_at: expect.stringContaining('2026-12-01T12:30:0') })
+
+    const [memberToken, adminToken] = [created.member_url, created.admin_url].map((url) => url.replace(`${location.origin}/#`, ''))
+    expect(memberToken).toMatch(/^uwm_[\w-]{43}$/)
+    expect(adminToken).toMatch(/^uwa_[\w-]{43}$/)
+    const asMember = (await (await get('/alliances', memberToken)).json()) as Alliance
+    expect(asMember).toMatchObject({ id: created.id, name: 'Eastern Winds', role: 'member', member_url: created.member_url, stats: { prices: 0 } })
+    expect(((await (await get('/alliances', adminToken)).json()) as Alliance).role).toBe('admin')
+  })
+
+  test.each([
+    ['a blank name', { name: ' ' }],
+    ['a name of 65 characters', { name: '⚓'.repeat(65) }],
+  ])('%s is a 422 for the name', async (_, body) => {
+    const response = await create(body)
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ type: '/problems/validation', errors: [{ pointer: '/name' }] })
+  })
+
+  test('a name of 64 characters is taken, a body without one is a 400', async () => {
+    expect((await create({ name: '🌊'.repeat(64) })).status).toBe(201)
+    expect((await create({})).status).toBe(400)
+  })
+
+  test('is a 429 at the limit, until the first creation is an hour old', async () => {
+    backend.state.limits.alliancesPerHour = 2
+    await create({ name: 'First' })
+    backend.clock.advance(20 * 60_000)
+    await create({ name: 'Second' })
+    backend.clock.advance(10 * 60_000)
+
+    const refused = await create({ name: 'Third' })
+    expect(refused.status).toBe(429)
+    expect(await refused.json()).toMatchObject({ type: '/problems/too-many-requests' })
+    const wait = Number(refused.headers.get('Retry-After'))
+    expect(wait).toBeGreaterThan(1790)
+    expect(wait).toBeLessThanOrEqual(1800)
+
+    backend.clock.advance(wait * 1000)
+    expect((await create({ name: 'Third' })).status).toBe(201)
   })
 })
 

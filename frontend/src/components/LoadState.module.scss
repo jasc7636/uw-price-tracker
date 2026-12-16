@@ -1,0 +1,12 @@
+@use '@/styles' as *;
+
+.state {
+  @include text-body;
+  color: $color-page-text-muted;
+  padding: $space-12 0;
+  text-align: center;
+
+  button {
+    margin-top: $space-4;
+  }
+}

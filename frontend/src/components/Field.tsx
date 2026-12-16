@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useId, type ReactNode, type Ref } from 'react'
 import * as RadixSelect from '@radix-ui/react-select'
 import * as ToggleGroup from '@radix-ui/react-toggle-group'
 import styles from './Field.module.scss'
@@ -64,8 +64,16 @@ function Labelled({
   )
 }
 
-/** A labelled text input. With `digits` it takes a whole number, and nothing else. */
-export function TextField({ value, onChange, placeholder, digits, autoFocus, ...labels }: FieldProps & { placeholder?: string; digits?: boolean }) {
+/** A labelled text input. With `digits` it takes a whole number, and nothing else. With `capitalize`, phones start each word with a capital. */
+export function TextField({
+  value,
+  onChange,
+  placeholder,
+  digits,
+  capitalize,
+  autoFocus,
+  ...labels
+}: FieldProps & { placeholder?: string; digits?: boolean; capitalize?: boolean }) {
   return (
     <Labelled
       {...labels}
@@ -75,7 +83,7 @@ export function TextField({ value, onChange, placeholder, digits, autoFocus, ...
           type="text"
           inputMode={digits ? 'numeric' : undefined}
           autoComplete="off"
-          autoCapitalize="none"
+          autoCapitalize={capitalize ? 'words' : 'none'}
           spellCheck={false}
           value={value}
           placeholder={placeholder}
@@ -84,6 +92,13 @@ export function TextField({ value, onChange, placeholder, digits, autoFocus, ...
         />
       )}
     />
+  )
+}
+
+/** A labelled text to take elsewhere. It can't be changed, and is selected as a whole. */
+export function ReadOnlyField({ value, label, ref }: Pick<FieldProps, 'value' | 'label'> & { ref?: Ref<HTMLInputElement> }) {
+  return (
+    <Labelled label={label} input={(tied) => <input {...tied} ref={ref} type="text" readOnly value={value} onFocus={(e) => e.target.select()} />} />
   )
 }
 

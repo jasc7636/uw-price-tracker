@@ -3,9 +3,10 @@ import { useAccess } from '../access/AccessProvider'
 import { findToken } from '../access/link'
 import type { StoredAlliance } from '../access/tokenStore'
 import { Button, ButtonLink } from '../components/Button'
-import { ConfirmDialog } from '../components/ConfirmDialog'
 import { TextField } from '../components/Field'
+import { ForgetDialog } from '../components/ForgetDialog'
 import { Page } from '../components/Page'
+import { Panel } from '../components/Panel'
 import { Steps } from '../components/Steps'
 import styles from './LandingPage.module.scss'
 
@@ -17,20 +18,18 @@ export function LandingPage() {
       subtitle="Members upload screenshots of the markets in Uncharted Waters. The prices are read from them and shown to the whole alliance, until the next price reset."
     >
       <BrokenLinks />
-      <section className={styles.panel} aria-label="How this works">
+      <section className={styles.steps} aria-label="How this works">
         <Steps />
       </section>
       <div className={styles.ways}>
         <OpenLink />
-        <section className={styles.panel}>
-          <h2 className={styles.heading}>No alliance yet?</h2>
-          <p className={styles.text}>Choose a name and you get a link to share with your members.</p>
+        <Panel title="No alliance yet?" text="Choose a name and you get a link to share with your members.">
           <div>
             <ButtonLink href="/new" iconAfter="arrowRight">
               Start a new alliance
             </ButtonLink>
           </div>
-        </section>
+        </Panel>
       </div>
     </Page>
   )
@@ -38,16 +37,12 @@ export function LandingPage() {
 
 /** The stored alliances whose link was replaced by their admin, or that were deleted. */
 function BrokenLinks() {
-  const { alliances, forget } = useAccess()
+  const { alliances } = useAccess()
   const [forgetting, setForgetting] = useState<StoredAlliance | null>(null)
   const broken = alliances.filter((a) => a.invalid)
   if (broken.length === 0) return null
   return (
-    <section className={styles.panel} aria-labelledby="broken-links">
-      <h2 id="broken-links" className={styles.heading}>
-        Links that no longer work
-      </h2>
-      <p className={styles.text}>Ask your admin for the new link, then open it or paste it below.</p>
+    <Panel title="Links that no longer work" text="Ask your admin for the new link, then open it or paste it below.">
       <ul className={styles.broken}>
         {broken.map((alliance) => (
           <li key={alliance.allianceId} className={styles.brokenItem}>
@@ -58,21 +53,8 @@ function BrokenLinks() {
           </li>
         ))}
       </ul>
-      {forgetting && (
-        <ConfirmDialog
-          title={`Forget ${forgetting.name}?`}
-          confirmLabel="Forget"
-          onConfirm={() => {
-            forget(forgetting.allianceId)
-            setForgetting(null)
-          }}
-          onCancel={() => setForgetting(null)}
-        >
-          This removes the alliance from this device. You need its link to get back in, and you won't be able to correct your uploads
-          from here any more.
-        </ConfirmDialog>
-      )}
-    </section>
+      {forgetting && <ForgetDialog alliance={forgetting} onClose={() => setForgetting(null)} />}
+    </Panel>
   )
 }
 
@@ -89,9 +71,7 @@ function OpenLink() {
   }
 
   return (
-    <section className={styles.panel}>
-      <h2 className={styles.heading}>Open your alliance</h2>
-      <p className={styles.text}>Open the link your alliance shares, or paste it here.</p>
+    <Panel title="Open your alliance" text="Open the link your alliance shares, or paste it here.">
       <form className={styles.form} onSubmit={submit} noValidate>
         <TextField
           label="Alliance link"
@@ -109,6 +89,6 @@ function OpenLink() {
           </Button>
         </div>
       </form>
-    </section>
+    </Panel>
   )
 }

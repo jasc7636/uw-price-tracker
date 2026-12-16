@@ -4,6 +4,7 @@ import type { City, Item, Price } from '../api/types'
 import { Button } from '../components/Button'
 import { CityPanel } from '../components/CityPanel'
 import { Select } from '../components/Field'
+import { LoadState } from '../components/LoadState'
 import { Page } from '../components/Page'
 import { SourceSheet } from '../components/SourceSheet'
 import { MapLegend, WorldMap } from '../components/WorldMap'
@@ -53,15 +54,7 @@ export function MapPage() {
   return (
     <>
       <Page title="Map" subtitle="Where your alliance has prices this cycle, and where buying is good.">
-        {data.status === 'loading' && <p className={styles.state}>Loading the map…</p>}
-        {data.status === 'error' && (
-          <div className={styles.state}>
-            <p>The map could not be loaded.</p>
-            <Button onClick={tryAgain} onPage>
-              Try again
-            </Button>
-          </div>
-        )}
+        <LoadState status={data.status} loading="Loading the map…" failed="The map could not be loaded." onTryAgain={tryAgain} />
         {data.status === 'done' && (
           <>
             <div className={styles.good}>

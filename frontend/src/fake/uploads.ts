@@ -2,6 +2,7 @@
 // queue with its caps, and the worker that reads one file after another as
 // the backend's clock moves on.
 import type { Rejection, UploadedFile, UploadResult } from '../api/types'
+import { ulid } from './ids'
 import { ocrResult } from './seed'
 import type { State, StoredObservation } from './state'
 
@@ -58,14 +59,6 @@ function check(bytes: ArrayBuffer, type: FileType | null, { maxFileBytes, maxVid
 async function hashOf(bytes: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
-
-const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-const base32 = (n: number, length: number) =>
-  Array.from({ length }, (_, i) => CROCKFORD[Math.floor(n / 32 ** (length - 1 - i)) % 32]).join('')
-
-let created = 0
-/** A new ID. Later ones sort after earlier ones. */
-const ulid = (now: Date) => base32(now.getTime(), 10) + base32(++created, 16)
 
 const isPending = (o: StoredObservation) => o.status === 'queued' || o.status === 'processing'
 
