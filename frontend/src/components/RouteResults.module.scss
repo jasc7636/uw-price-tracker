@@ -1,0 +1,28 @@
+@use '@/styles' as *;
+
+.routes {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  list-style: none;
+  padding: 0;
+}
+
+.state {
+  @include text-body;
+  color: $color-page-text-muted;
+  padding: $space-12 0;
+  text-align: center;
+
+  button,
+  a {
+    margin-top: $space-4;
+  }
+}
+
+.more {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+}

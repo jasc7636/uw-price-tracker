@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useApi } from '../api/context'
-import type { City, Item, Price } from '../api/types'
+import type { City, Item } from '../api/types'
 import { Button } from '../components/Button'
 import { CsvDownload } from '../components/CsvDownload'
 import { CycleBar } from '../components/CycleBar'
@@ -13,6 +13,7 @@ import { Welcome } from '../components/Welcome'
 import { useMarketView } from '../lib/marketView'
 import { nextSort, SORT_OPTIONS, sortOption, sortPrices } from '../lib/sort'
 import { useCycleData } from '../lib/useCycleData'
+import { useOpenPrice } from '../lib/useOpenPrice'
 import styles from './PricesPage.module.scss'
 
 /** The names a filter offers: those with a price, and the chosen one, which a link may bring without any. */
@@ -26,14 +27,9 @@ export function PricesPage() {
   }, [api])
   const { data, tryAgain } = useCycleData(load, (market) => market.valid_until)
   const [{ query, city, item, range, sort }, changeView] = useMarketView()
-  const [opened, setOpened] = useState<Price | null>(null)
 
   const prices = data.status === 'done' ? data.value.prices : []
-  // The open source follows its price, and closes when the price is gone, so that a later one doesn't open it again.
-  const openPrice = prices.find((p) => p.city === opened?.city && p.item === opened.item) ?? null
-  useEffect(() => {
-    if (!openPrice) setOpened(null)
-  }, [openPrice])
+  const [openPrice, setOpenPrice] = useOpenPrice(prices)
 
   const cities = useMemo(() => choices(prices.map((p) => p.city), city), [prices, city])
   const items = useMemo(() => choices(prices.map((p) => p.item), item), [prices, item])
@@ -91,11 +87,11 @@ export function PricesPage() {
               </div>
               <CsvDownload />
             </div>
-            <PriceTable prices={shown} sort={sort} onSort={(key) => changeView({ sort: nextSort(sort, key) })} onOpen={setOpened} />
+            <PriceTable prices={shown} sort={sort} onSort={(key) => changeView({ sort: nextSort(sort, key) })} onOpen={setOpenPrice} />
           </>
         )}
       </Page>
-      <SourceSheet price={openPrice} onClose={() => setOpened(null)} />
+      <SourceSheet price={openPrice} onClose={() => setOpenPrice(null)} />
     </>
   )
 }

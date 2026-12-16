@@ -1,8 +1,9 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, Observation, ObservationList, PriceList, UploadResult } from '../api/types'
+import type { Alliance, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
 import { cutOffPngFile, mp4File, pngFile } from '../test/files'
+import { setMarket } from '../test/market'
 import { server } from '../test/server'
 import { appUrl } from '../test/url'
 import { createFakeBackend, type FakeBackend } from './backend'
@@ -508,6 +509,124 @@ describe('editing an observation', () => {
     const response = await patch(change)
     expect(response.status).toBe(400)
     expect(((await response.json()) as { errors: { pointer: string }[] }).errors[0]!.pointer).toBe(pointer)
+  })
+})
+
+describe('routes', () => {
+  const routes = async (query: string) => (await (await get(`/routes?${query}`)).json()) as RouteList
+
+  /** Tea Leaves weigh 37 a unit, Tobacco 50 and Dye 20. */
+  const twoCities = () =>
+    setMarket(backend, {
+      Lisbon: { 'Tea Leaves': [400, 10], Tobacco: [400, 1000], Dye: [300, 5] },
+      Boston: { 'Tea Leaves': [500, 10], Tobacco: [500, 0], Dye: [200, null] },
+    })
+
+  test('fill the hold with the best gain per weight, limited by the stock, and never with a good of unknown stock', async () => {
+    twoCities()
+    expect(await routes('capacity=1000')).toEqual({
+      valid_until: '2026-12-01T14:00:00.000Z',
+      routes: [
+        {
+          rank: 1,
+          net_gain: 2200,
+          gain_per_capacity: 2.2,
+          stops: [
+            {
+              city: 'Lisbon',
+              sell: [],
+              buy: [
+                { item: 'Tea Leaves', quantity: 10, price: 400, amount: 4000 },
+                { item: 'Tobacco', quantity: 12, price: 400, amount: 4800 },
+              ],
+            },
+            {
+              city: 'Boston',
+              sell: [
+                { item: 'Tea Leaves', quantity: 10, price: 500, amount: 5000 },
+                { item: 'Tobacco', quantity: 12, price: 500, amount: 6000 },
+              ],
+              buy: [],
+            },
+          ],
+          warnings: [],
+        },
+      ],
+    })
+  })
+
+  test('without use_stock buy as much as fits, also of sold-out goods, but still none of unknown stock', async () => {
+    setMarket(backend, { Lisbon: { 'Tea Leaves': [400, 0], Dye: [300, 1] }, Boston: { 'Tea Leaves': [500, 10], Dye: [200, null] } })
+    expect((await routes('capacity=1000')).routes).toEqual([])
+    const [route, ...others] = (await routes('capacity=1000&use_stock=false')).routes
+    expect(route).toMatchObject({ net_gain: 2700, stops: [{ city: 'Lisbon', buy: [{ item: 'Tea Leaves', quantity: 27 }] }, { city: 'Boston' }] })
+    expect(others).toEqual([])
+  })
+
+  test('from a city sell the goods on board there or on the way, at their full price', async () => {
+    setMarket(backend, { Lisbon: { Tobacco: [400, 1000] }, Boston: { Tobacco: [500, 0], Dye: [200, null] } })
+    const { routes: found } = await routes('capacity=1000&from=Lisbon&items=Dye:40')
+    // The Dye takes 800 of the hold until it is sold in Boston.
+    expect(found).toEqual([
+      expect.objectContaining({
+        net_gain: 4 * 100 + 40 * 200,
+        stops: [
+          { city: 'Lisbon', sell: [], buy: [{ item: 'Tobacco', quantity: 4, price: 400, amount: 1600 }] },
+          {
+            city: 'Boston',
+            sell: [
+              { item: 'Tobacco', quantity: 4, price: 500, amount: 2000 },
+              { item: 'Dye', quantity: 40, price: 200, amount: 8000 },
+            ],
+            buy: [],
+          },
+        ],
+      }),
+    ])
+  })
+
+  test('are ranked by net gain, at most `limit`, 10 by default, with at most `legs` sailings', async () => {
+    const { routes: found } = await routes('capacity=50000&legs=3')
+    expect(found.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    const gains = found.map((r) => r.net_gain)
+    expect(gains).toEqual([...gains].sort((a, b) => b - a))
+    expect(Math.max(...found.map((r) => r.stops.length))).toBe(4)
+    for (const { stops } of found) {
+      expect(stops[0]!.sell).toEqual([])
+      expect(stops.at(-1)!.buy).toEqual([])
+    }
+    const more = (await routes('capacity=50000&legs=3&limit=50')).routes
+    expect(more).toHaveLength(50)
+    expect(more.slice(0, 10)).toEqual(found)
+  })
+
+  test('warn about disputed prices', async () => {
+    const { routes: found } = await routes('capacity=5000000&from=Basrah&limit=50')
+    const toBoston = found.find((r) => r.stops[1]!.city === 'Boston')!
+    expect(toBoston.stops[1]!.sell).toContainEqual({ item: 'Pearls', quantity: 7465, price: 813, amount: 6_069_045 })
+    expect(toBoston.warnings).toEqual(['Price for Pearls in Boston has conflicting readings'])
+  })
+
+  test.each([
+    ['', 400],
+    ['capacity=0', 400],
+    ['capacity=1.5', 400],
+    ['capacity=100&legs=6', 400],
+    ['capacity=100&limit=51', 400],
+    ['capacity=100&from=Atlantis', 400],
+    ['capacity=100&use_stock=maybe', 400],
+    ['capacity=100&items=Moonstone:1', 400],
+    ['capacity=100&items=Dye', 400],
+    ['capacity=100&items=Dye:-1', 400],
+    ['capacity=100&items=Dye:5', 200],
+    ['capacity=100&items=Dye:6', 422],
+    ['capacity=100&items=Dye:3&items=Dye:3', 422],
+    [`capacity=100&${['Agate', 'Alcohol', 'Bananas', 'Carpets', 'Diamonds', 'Dye', 'Fish', 'Gold', 'Meat'].map((i) => `items=${i}:0`).join('&')}`, 200],
+    [`capacity=1000&${['Agate', 'Alcohol', 'Bananas', 'Carpets', 'Diamonds', 'Dye', 'Fish', 'Gold', 'Meat'].map((i) => `items=${i}:1`).join('&')}`, 422],
+  ])('%s: %i', async (query, status) => {
+    const response = await get(`/routes?${query}`)
+    expect(response.status).toBe(status)
+    if (status !== 200) expect(await response.json()).toMatchObject({ type: status === 422 ? '/problems/validation' : '/problems/bad-request', detail: expect.any(String) })
   })
 })
 

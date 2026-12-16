@@ -18,9 +18,13 @@ const RETRY_MS = 30_000
  * stays until the new data is there. When a reload fails, it is tried again, and
  * the old data stays for as long as it is valid. The component renders at least once a minute.
  *
- * `load` must keep its identity for as long as it loads the same data.
+ * `load` must keep its identity for as long as it loads the same data. `reload`
+ * loads it now, keeps the old data meanwhile, and tells whether that worked.
  */
-export function useCycleData<T>(load: () => Promise<T>, validUntil: (value: T) => string): { data: AsyncState<T>; tryAgain: () => void } {
+export function useCycleData<T>(
+  load: () => Promise<T>,
+  validUntil: (value: T) => string,
+): { data: AsyncState<T>; tryAgain: () => void; reload: () => Promise<boolean> } {
   const allianceId = useAccess().alliance?.allianceId
   const now = useNow()
   const [data, setData] = useState<AsyncState<T>>({ status: 'loading' })
@@ -35,17 +39,19 @@ export function useCycleData<T>(load: () => Promise<T>, validUntil: (value: T) =
   const reload = useCallback(() => {
     const id = ++request.current
     askedAt.current = Date.now()
-    load().then(
+    return load().then(
       (value) => {
-        if (id !== request.current) return
+        if (id !== request.current) return true
         setFailedAt(null)
         setData({ status: 'done', value })
+        return true
       },
       (error: Error) => {
-        if (id !== request.current) return
+        if (id !== request.current) return false
         askedAt.current = 0
         setFailedAt(Date.now())
         setData((old) => (old.status === 'done' && Date.parse(endOf.current(old.value)) > Date.now() ? old : { status: 'error', error }))
+        return false
       },
     )
   }, [load])
@@ -81,5 +87,5 @@ export function useCycleData<T>(load: () => Promise<T>, validUntil: (value: T) =
     reload()
   }, [reload])
 
-  return { data, tryAgain }
+  return { data, tryAgain, reload }
 }

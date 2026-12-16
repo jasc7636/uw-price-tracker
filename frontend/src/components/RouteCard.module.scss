@@ -1,0 +1,122 @@
+@use '@/styles' as *;
+
+.card {
+  @include surface;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  min-width: 0;
+  padding: $space-4 $space-5;
+}
+
+.head {
+  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-5;
+  justify-content: space-between;
+}
+
+.title {
+  @include text-display($font-size-lg);
+  color: $color-text-heading;
+}
+
+.rank {
+  color: $color-accent-text;
+}
+
+.gains {
+  display: flex;
+  gap: $space-5;
+}
+
+.label {
+  @include text-label;
+  color: $color-text-muted;
+}
+
+.gain {
+  @include text-data($font-size-lg, $weight-bold);
+  color: $color-text-heading;
+}
+
+.stops {
+  display: grid;
+  gap: $space-3;
+  list-style: none;
+  padding: 0;
+
+  @include bp-up('md') {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include bp-up('lg') {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.stop {
+  border-left: $border-width-strong solid $color-accent;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  min-width: 0;
+  padding-left: $space-3;
+}
+
+.city {
+  @include text-display($font-size-md);
+  color: $color-text-heading;
+}
+
+.idle {
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+}
+
+.action {
+  @include text-label;
+  color: $color-text-muted;
+}
+
+.goods {
+  list-style: none;
+  padding: 0;
+}
+
+.trade {
+  @include text-body($font-size-sm);
+  align-items: baseline;
+  border-bottom: $border-width solid $color-divider;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 $space-3;
+  justify-content: space-between;
+}
+
+.good {
+  font-weight: $weight-bold;
+}
+
+.sum {
+  @include text-data($font-size-sm);
+  color: $color-text-muted;
+}
+
+.price {
+  @include button-reset;
+  @include focusable;
+  color: $color-accent-text;
+  padding: $space-2 $space-1;
+  text-decoration: underline;
+
+  &:hover {
+    color: $color-accent-hover;
+  }
+}
+
+.amount {
+  color: $color-text;
+  font-weight: $weight-bold;
+}

@@ -1,0 +1,41 @@
+@use '@/styles' as *;
+
+.goods {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  min-width: 0;
+
+  @include bp-up('md') {
+    max-width: $sheet-width;
+  }
+}
+
+.title {
+  @include text-display($font-size-md);
+  color: $color-text-heading;
+}
+
+.row {
+  align-items: start;
+  display: grid;
+  gap: $space-2;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
+}
+
+// Next to the inputs: below their labels.
+.remove {
+  margin-top: $space-5;
+}
+
+.foot {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-4;
+}
+
+.weight {
+  @include text-data($font-size-sm);
+  color: $color-text-muted;
+}

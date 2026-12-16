@@ -4,9 +4,10 @@
 // endpoints the pages use so far; later work extends it.
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import rules from '../../../rules/rules.json'
-import type { ObservationList, PriceList, Problem } from '../api/types'
+import type { ObservationList, PriceList, Problem, RouteList } from '../api/types'
 import { createClock, cycleAt, type Clock } from './clock'
 import { editObservation } from './edits'
+import { findRoutes } from './routes'
 import { seed } from './seed'
 import {
   API,
@@ -172,6 +173,18 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
         )
         if (params.get('format') === 'csv') return new HttpResponse(pricesCsv(prices), { headers: { 'Content-Type': 'text/csv' } })
         const body: PriceList = { valid_until: cycleAt(now).end.toISOString(), prices }
+        return HttpResponse.json(body)
+      }),
+    ),
+
+    http.get(
+      `${API}/routes`,
+      allow(readers, ({ request, principal }) => {
+        const now = clock.now()
+        const { prices } = consensus(state, principal.allianceId, now)
+        const answer = findRoutes(prices, new URL(request.url).searchParams)
+        if (answer.status !== 200) return problem(answer.status, answer.type, answer.detail)
+        const body: RouteList = { valid_until: cycleAt(now).end.toISOString(), routes: answer.routes }
         return HttpResponse.json(body)
       }),
     ),

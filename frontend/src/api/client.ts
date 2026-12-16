@@ -9,6 +9,8 @@ import type {
   PriceList,
   Problem,
   Rejection,
+  RouteList,
+  RouteQuestion,
   UploadedFile,
   UploadFilter,
   UploadResult,
@@ -20,6 +22,8 @@ export interface Api {
   listPrices(): Promise<PriceList>
   /** The current prices as a CSV file. */
   getPricesCsv(): Promise<Blob>
+  /** The best routes, at most `limit` of them, which may be up to MAX_ROUTES. */
+  listRoutes(question: RouteQuestion, limit: number): Promise<RouteList>
   /** The newest uploads of this cycle with a reading of the city and one of the good, not necessarily the same one. */
   listCurrentUploads(city: City, item: Item): Promise<ObservationList>
   /**
@@ -89,6 +93,8 @@ const BASE = '/api/v1'
 const MAX_IDS = 200
 /** The most uploads one page may have. */
 export const MAX_PAGE = 200
+/** The most routes one request may ask for. */
+export const MAX_ROUTES = 50
 
 /** A POST over XMLHttpRequest: unlike fetch, it tells how much of the body was sent. */
 function post(url: URL, token: string, body: FormData, onProgress: (sent: number) => void): Promise<Response> {
@@ -155,6 +161,12 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     getAlliance: () => get<Alliance>('/alliances'),
     listPrices: () => get<PriceList>('/prices'),
     getPricesCsv: async () => (await request('/prices?format=csv')).blob(),
+    listRoutes: ({ capacity, legs, useStock, from, onBoard }, limit) => {
+      const params = new URLSearchParams({ capacity: String(capacity), legs: String(legs), use_stock: String(useStock), limit: String(limit) })
+      if (from) params.set('from', from)
+      for (const { item, quantity } of onBoard) params.append('items', `${item}:${quantity}`)
+      return get<RouteList>(`/routes?${params}`)
+    },
     listCurrentUploads: (city, item) =>
       get<ObservationList>(`/observations?${new URLSearchParams({ city, item, cycle: 'current', limit: '200' })}`),
     listAllianceUploads: (filter, page) => {

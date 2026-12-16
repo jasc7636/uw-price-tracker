@@ -1,0 +1,15 @@
+@use '@/styles' as *;
+
+.panel {
+  @include surface;
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  min-width: 0;
+  padding: $space-4 $space-5;
+}
+
+.content {
+  @include focusable;
+  min-width: 0;
+}

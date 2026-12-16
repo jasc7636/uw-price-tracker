@@ -96,6 +96,22 @@
   color: $color-conflict;
 }
 
+.checkbox {
+  @include text-body($font-size-sm);
+  align-items: center;
+  color: $color-text;
+  cursor: pointer;
+  display: flex;
+  gap: $space-2;
+
+  input {
+    @include focusable;
+    accent-color: $color-accent;
+    height: $icon-md;
+    width: $icon-md;
+  }
+}
+
 .trigger {
   @extend %control;
   cursor: pointer;

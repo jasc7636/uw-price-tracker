@@ -1,0 +1,536 @@
+// The analyzer: both forms and the request they send, their inputs in the URL, the remembered ship, and the routes.
+import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { afterEach, expect, test, vi } from 'vitest'
+import { createFakeBackend } from './fake/backend'
+import { SEED_MEDIA } from './fake/seed'
+import { setMarket, type Market } from './test/market'
+import type { UserEvent } from '@testing-library/user-event'
+import { openAsMember } from './test/member'
+import { server } from './test/server'
+import { renderApp } from './test/renderApp'
+import { passSeconds, startAt } from './test/time'
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+/** What the app asked of GET /routes, one entry per request. */
+const routeQueries = (requests: Request[]) =>
+  requests.filter((r) => new URL(r.url).pathname === '/api/v1/routes').map((r) => [...new URL(r.url).searchParams].map(([k, v]) => `${k}=${v}`).sort())
+
+const cards = () => within(screen.getByRole('list', { name: 'Routes' })).getAllByRole('article')
+const loaded = () => screen.findByRole('list', { name: 'Routes' })
+
+const capacity = () => screen.getByRole('textbox', { name: 'Capacity' })
+const find = () => screen.getByRole('button', { name: 'Find routes' })
+
+// ---- Best routes ----
+
+test('"Best routes" asks for routes from anywhere, with two legs and limited by stock unless told otherwise', async () => {
+  const { user, requests } = openAsMember('/routes')
+  expect(screen.getByRole('tab', { name: 'Best routes' })).toHaveAttribute('aria-selected', 'true')
+
+  await user.type(capacity(), '12000')
+  expect(routeQueries(requests)).toEqual([])
+  await user.click(find())
+  await loaded()
+  expect(routeQueries(requests)).toEqual([['capacity=12000', 'legs=2', 'limit=10', 'use_stock=true']])
+  expect(cards()).toHaveLength(10)
+
+  await user.click(screen.getByRole('radio', { name: '4' }))
+  await user.click(screen.getByText('More options'))
+  await user.click(screen.getByRole('checkbox', { name: 'Limit purchases by stock' }))
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+  expect(routeQueries(requests)[1]).toEqual(['capacity=12000', 'legs=4', 'limit=10', 'use_stock=false'])
+})
+
+test('"More options" stays open when the stock limit is switched off and on again', async () => {
+  const { user } = openAsMember('/routes')
+  await user.click(screen.getByText('More options'))
+  const limit = screen.getByRole('checkbox', { name: 'Limit purchases by stock' })
+
+  await user.click(limit)
+  await user.click(limit)
+
+  expect(limit).toBeChecked()
+  expect(limit).toBeVisible()
+})
+
+test('without a capacity nothing is asked, and the form says what is missing', async () => {
+  const { user, requests } = openAsMember('/routes')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  await user.click(find())
+
+  expect(capacity()).toBeInvalid()
+  expect(capacity()).toHaveAccessibleDescription("Enter your ship's capacity.")
+  expect(routeQueries(requests)).toEqual([])
+})
+
+// ---- Next move ----
+
+const openNextMove = (user: UserEvent) => user.click(screen.getByRole('tab', { name: 'Next move' }))
+const startCity = () => screen.getByRole('combobox', { name: 'Start city' })
+const goods = () => screen.queryAllByRole('group', { name: /^Good \d$/ })
+const goodOf = (row: HTMLElement) => within(row).getByRole('combobox', { name: 'Good' })
+const quantityOf = (row: HTMLElement) => within(row).getByRole('textbox', { name: 'Quantity' })
+const goodsOnBoard = () => goods().map((row) => [(goodOf(row) as HTMLSelectElement).value, (quantityOf(row) as HTMLInputElement).value])
+
+async function addGood(user: UserEvent, good: string, quantity: string) {
+  await user.click(screen.getByRole('button', { name: 'Add a good' }))
+  const row = goods().at(-1)!
+  await user.selectOptions(goodOf(row), good)
+  await user.type(quantityOf(row), quantity)
+}
+
+test('"Next move" asks for routes from a city with the goods on board, with one leg unless told otherwise', async () => {
+  const { user, requests } = openAsMember('/routes')
+  await openNextMove(user)
+  await user.selectOptions(startCity(), 'Calicut')
+  await user.type(capacity(), '12000')
+  await addGood(user, 'Tobacco', '120')
+  await addGood(user, 'Tea Leaves', '40')
+  await user.click(find())
+  await loaded()
+
+  expect(routeQueries(requests)).toEqual([
+    ['capacity=12000', 'from=Calicut', 'items=Tea Leaves:40', 'items=Tobacco:120', 'legs=1', 'limit=10', 'use_stock=true'],
+  ])
+  for (const card of cards()) expect(within(card).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Calicut')
+})
+
+test('"Next move" says what is missing on each input, and ignores an empty row', async () => {
+  const { user, requests } = openAsMember('/routes?tab=next')
+  await addGood(user, 'Tobacco', '0')
+  await user.click(screen.getByRole('button', { name: 'Add a good' }))
+  await user.type(quantityOf(goods()[1]!), '5')
+  await user.click(screen.getByRole('button', { name: 'Add a good' }))
+  await user.click(find())
+
+  expect(startCity()).toHaveAccessibleDescription('Choose the city you are in.')
+  expect(capacity()).toHaveAccessibleDescription("Enter your ship's capacity.")
+  expect(quantityOf(goods()[0]!)).toHaveAccessibleDescription('Enter how many you have.')
+  expect(goodOf(goods()[1]!)).toHaveAccessibleDescription('Choose a good.')
+  expect(goodOf(goods()[2]!)).toBeValid()
+  expect(quantityOf(goods()[2]!)).toBeValid()
+  expect(routeQueries(requests)).toEqual([])
+})
+
+test('the weight of the goods on board is added up while typing; more than the ship carries is flagged and not sent', async () => {
+  const { user, requests } = openAsMember('/routes?tab=next')
+  await user.selectOptions(startCity(), 'Calicut')
+  await user.type(capacity(), '1000')
+  await addGood(user, 'Dye', '40')
+  expect(screen.getByText('Weight: 800 of 1,000')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  await addGood(user, 'Tobacco', '5')
+  expect(screen.getByText('Weight: 1,050 of 1,000')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('50 more than your ship carries.')
+  expect(find()).toBeDisabled()
+  await user.type(capacity(), '{Enter}')
+  expect(routeQueries(requests)).toEqual([])
+
+  await user.click(screen.getByRole('button', { name: 'Remove Tobacco' }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(1))
+})
+
+test('at most 8 different goods can be on board, and each is offered once', async () => {
+  const { user } = openAsMember('/routes?tab=next')
+  const names = ['Agate', 'Alcohol', 'Bananas', 'Carpets', 'Cloth', 'Diamonds', 'Dye', 'Fish']
+  for (const name of names) await addGood(user, name, '1')
+
+  expect(screen.getByRole('button', { name: 'Add a good' })).toBeDisabled()
+  expect(within(goodOf(goods()[0]!)).queryByRole('option', { name: 'Fish' })).not.toBeInTheDocument()
+  expect(within(goodOf(goods()[0]!)).getByRole('option', { name: 'Agate' })).toBeInTheDocument()
+})
+
+test('goods the server refuses are flagged on the goods on board', async () => {
+  const { user } = openAsMember('/prices')
+  const detail = 'The goods on board weigh more than the capacity.'
+  server.use(
+    http.get('/api/v1/routes', () =>
+      HttpResponse.json(
+        { type: '/problems/validation', title: 'Unprocessable Entity', status: 422, detail },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    ),
+  )
+  await user.click(screen.getByRole('link', { name: 'Analyzer' }))
+  await openNextMove(user)
+  await user.selectOptions(startCity(), 'Calicut')
+  await user.type(capacity(), '1000')
+  await addGood(user, 'Dye', '40')
+  await user.click(find())
+
+  const onBoard = within(screen.getByRole('group', { name: 'Goods on board' }))
+  expect(await onBoard.findByRole('alert')).toHaveTextContent(detail)
+  expect(screen.queryByText('The routes could not be loaded.')).not.toBeInTheDocument()
+
+  await user.type(quantityOf(goods()[0]!), '{Backspace}')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+// ---- The inputs in the URL ----
+
+const query = () => [...new URLSearchParams(location.search)].map(([k, v]) => `${k}=${v}`)
+
+test('a link to "Best routes" reproduces its inputs and its routes', async () => {
+  const { user, unmount } = openAsMember('/routes')
+  await user.type(capacity(), '12000')
+  await user.click(screen.getByRole('radio', { name: '3' }))
+  await user.click(screen.getByText('More options'))
+  await user.click(screen.getByRole('checkbox', { name: 'Limit purchases by stock' }))
+  await user.click(find())
+  await loaded()
+  expect(query()).toEqual(['capacity=12000', 'legs=3', 'use_stock=false'])
+  const found = cards().map((card) => card.textContent)
+  unmount()
+  localStorage.removeItem('uw.ship')
+
+  const { requests } = renderApp(location.pathname + location.search)
+  await loaded()
+
+  expect(routeQueries(requests)).toEqual([['capacity=12000', 'legs=3', 'limit=10', 'use_stock=false']])
+  expect(cards().map((card) => card.textContent)).toEqual(found)
+  expect(capacity()).toHaveValue('12000')
+  expect(screen.getByRole('radio', { name: '3' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Limit purchases by stock' })).not.toBeChecked()
+})
+
+test('a link to "Next move" reproduces its inputs and its routes', async () => {
+  const { user, unmount } = openAsMember('/routes?tab=next')
+  await user.selectOptions(startCity(), 'Santo Domingo')
+  await user.type(capacity(), '12000')
+  await addGood(user, 'Tea Leaves', '40')
+  await addGood(user, 'Dye', '7')
+  await user.click(screen.getByRole('radio', { name: '2' }))
+  await user.click(find())
+  await loaded()
+  expect(query()).toEqual(['tab=next', 'from=Santo Domingo', 'capacity=12000', 'legs=2', 'items=Tea Leaves:40', 'items=Dye:7'])
+  const found = cards().map((card) => card.textContent)
+  unmount()
+  localStorage.removeItem('uw.ship')
+
+  renderApp(location.pathname + location.search)
+  await loaded()
+
+  expect(cards().map((card) => card.textContent)).toEqual(found)
+  expect(screen.getByRole('tab', { name: 'Next move' })).toHaveAttribute('aria-selected', 'true')
+  expect(startCity()).toHaveValue('Santo Domingo')
+  expect(capacity()).toHaveValue('12000')
+  expect(goodsOnBoard()).toEqual([
+    ['Tea Leaves', '40'],
+    ['Dye', '7'],
+  ])
+})
+
+test('a link with a start city is a "Next move", and values that mean nothing are ignored', async () => {
+  const { requests } = openAsMember('/routes?from=Calicut&capacity=900&legs=9&items=Moonstone:3&items=Dye&items=Dye:2&items=Dye:3')
+  await loaded()
+
+  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Calicut', 'items=Dye:5', 'legs=1', 'limit=10', 'use_stock=true']])
+})
+
+test('a link with more on board than the ship carries is not sent, but flagged', async () => {
+  const { requests } = openAsMember('/routes?from=Calicut&capacity=100&items=Dye:6')
+
+  expect(screen.getByRole('alert')).toHaveTextContent('20 more than your ship carries.')
+  expect(find()).toBeDisabled()
+  expect(routeQueries(requests)).toEqual([])
+})
+
+test('Back leads to the question before, with its routes', async () => {
+  const { user, requests } = openAsMember('/routes?capacity=12000')
+  await loaded()
+  await user.clear(capacity())
+  await user.type(capacity(), '500')
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+
+  history.back()
+
+  await waitFor(() => expect(capacity()).toHaveValue('12000'))
+  await waitFor(() => expect(routeQueries(requests).at(-1)).toContain('capacity=12000'))
+})
+
+test('inputs that were not asked with are gone after Back and Forward: the form shows what the routes answer', async () => {
+  const { user, requests } = openAsMember('/routes?capacity=500')
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(1))
+  await user.clear(capacity())
+  await user.type(capacity(), '12000')
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+  await user.clear(capacity())
+  await user.type(capacity(), '77')
+
+  history.back()
+  await waitFor(() => expect(capacity()).toHaveValue('500'))
+  history.forward()
+
+  await waitFor(() => expect(location.search).toBe('?capacity=12000'))
+  await waitFor(() => expect(capacity()).toHaveValue('12000'))
+})
+
+// ---- The remembered ship ----
+
+test('capacity, start city and goods on board are filled in on the next visit, without asking for routes', async () => {
+  const { user, unmount } = openAsMember('/routes?tab=next')
+  await user.selectOptions(startCity(), 'Calicut')
+  await user.type(capacity(), '12000')
+  await addGood(user, 'Tobacco', '120')
+  await user.click(screen.getByRole('button', { name: 'Add a good' }))
+  unmount()
+
+  const { requests } = renderApp('/routes')
+  expect(capacity()).toHaveValue('12000')
+  await openNextMove(user)
+
+  expect(startCity()).toHaveValue('Calicut')
+  expect(capacity()).toHaveValue('12000')
+  expect(goodsOnBoard()).toEqual([['Tobacco', '120']])
+  expect(routeQueries(requests)).toEqual([])
+})
+
+test("a shared link neither mixes with the remembered ship nor replaces it", async () => {
+  const ship = JSON.stringify({ capacity: '12000', from: 'Calicut', goods: [{ item: 'Tobacco', quantity: '120' }] })
+  localStorage.setItem('uw.ship', ship)
+  const { user, requests } = openAsMember('/routes?from=Athens&capacity=900')
+  await loaded()
+
+  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Athens', 'legs=1', 'limit=10', 'use_stock=true']])
+  expect(goodsOnBoard()).toEqual([])
+  expect(localStorage.getItem('uw.ship')).toBe(ship)
+
+  await user.click(screen.getByRole('link', { name: 'Analyzer' }))
+  expect(capacity()).toHaveValue('12000')
+})
+
+/** Puts a ship into local storage, as an earlier visit left it. */
+const storeShip = () =>
+  localStorage.setItem('uw.ship', JSON.stringify({ capacity: '12000', from: 'Calicut', goods: [{ item: 'Tobacco', quantity: '120' }] }))
+const storedGoods = () => JSON.parse(localStorage.getItem('uw.ship')!).goods
+
+test("trying something with the goods of a shared link keeps the user's own, until they ask for routes with them", async () => {
+  storeShip()
+  const { user, requests } = openAsMember('/routes?from=Athens&capacity=900&items=Dye:5')
+  await loaded()
+
+  await addGood(user, 'Meat', '3')
+  expect(storedGoods()).toEqual([{ item: 'Tobacco', quantity: '120' }])
+
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+  expect(storedGoods()).toEqual([
+    { item: 'Dye', quantity: '5' },
+    { item: 'Meat', quantity: '3' },
+  ])
+})
+
+test("asking a shared link's question with more legs keeps the user's own goods", async () => {
+  storeShip()
+  const { user, requests } = openAsMember('/routes?from=Athens&capacity=900&items=Dye:5')
+  await loaded()
+
+  await user.click(screen.getByRole('radio', { name: '2' }))
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+
+  expect(storedGoods()).toEqual([{ item: 'Tobacco', quantity: '120' }])
+})
+
+test("from a shared link, the other tab has the user's own ship, not its goods in the link's", async () => {
+  storeShip()
+  const { user } = openAsMember('/routes?capacity=900')
+  await openNextMove(user)
+
+  expect(capacity()).toHaveValue('12000')
+  expect(goodsOnBoard()).toEqual([['Tobacco', '120']])
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('without a remembered ship, the other tab keeps the capacity of the link', async () => {
+  const { user } = openAsMember('/routes?capacity=900')
+  await openNextMove(user)
+
+  expect(capacity()).toHaveValue('900')
+})
+
+test.each(['not json', 'null', '{"capacity":5,"from":"Atlantis","goods":[{"item":"Moonstone","quantity":"1"},null]}'])(
+  'a remembered ship that cannot be read is ignored: %s',
+  (stored) => {
+    localStorage.setItem('uw.ship', stored)
+    openAsMember('/routes?tab=next')
+
+    expect(capacity()).toHaveValue('')
+    expect(startCity()).toHaveValue('')
+    expect(goodsOnBoard()).toEqual([])
+  },
+)
+
+// ---- The routes ----
+
+/** Opens a page with these prices and no others. */
+function openMarket(url: string, market: Market) {
+  const backend = createFakeBackend()
+  setMarket(backend, market)
+  return openAsMember(url, { backend })
+}
+
+/** Tobacco weighs 50 a unit, Dye 20. */
+const THREE_CITIES: Market = {
+  Lisbon: { Tobacco: [400, 1000] },
+  Boston: { Tobacco: [500, null], Dye: [200, 5000] },
+  Edo: { Tobacco: [450, null], Dye: [300, null] },
+}
+
+test('a route tells what to sell and then buy at every stop, and what it gains', async () => {
+  openMarket('/routes?capacity=1000', THREE_CITIES)
+  await loaded()
+
+  const best = within(screen.getByRole('article', { name: '1. Lisbon → Boston → Edo' }))
+  expect(best.getByText('Net gain').nextSibling).toHaveTextContent('7,000')
+  expect(best.getByText('Per capacity').nextSibling).toHaveTextContent('7.00')
+  const stops = best.getAllByRole('heading', { level: 3 }).map((city) => city.parentElement!.textContent)
+  expect(stops).toEqual([
+    'LisbonBuyTobacco 20 × 400 = 8,000',
+    'BostonSellTobacco 20 × 500 = 10,000then buyDye 50 × 200 = 10,000',
+    'EdoSellDye 50 × 300 = 15,000',
+  ])
+})
+
+test("a route shows its warnings", async () => {
+  openAsMember('/routes?capacity=5000000')
+  await loaded()
+
+  expect(screen.getAllByText('Price for Pearls in Boston has conflicting readings').length).toBeGreaterThan(0)
+})
+
+test('"Show more" asks for ten more routes at a time, up to 50, and keeps the ones there are', async () => {
+  const { user, requests } = openAsMember('/routes?capacity=12000')
+  await loaded()
+  const first = cards().map((card) => card.textContent)
+  const more = () => screen.queryByRole('button', { name: 'Show more' })
+
+  await user.click(more()!)
+  expect(cards().length).toBeGreaterThanOrEqual(10)
+  await waitFor(() => expect(cards()).toHaveLength(20))
+  expect(cards().slice(0, 10).map((card) => card.textContent)).toEqual(first)
+
+  for (const count of [30, 40, 50]) {
+    await user.click(more()!)
+    await waitFor(() => expect(cards()).toHaveLength(count))
+  }
+  expect(more()).not.toBeInTheDocument()
+  expect(routeQueries(requests).map((q) => q.find((p) => p.startsWith('limit=')))).toEqual(['limit=10', 'limit=20', 'limit=30', 'limit=40', 'limit=50'])
+})
+
+test('there is no "Show more" when there are no more', async () => {
+  openMarket('/routes?capacity=1000', THREE_CITIES)
+  await loaded()
+
+  expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+})
+
+test('when more routes cannot be loaded the first ones stay, and it can be tried again', async () => {
+  const { user } = openAsMember('/routes?capacity=12000')
+  await loaded()
+  server.use(http.get('/api/v1/routes', () => HttpResponse.error(), { once: true }))
+
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('More routes could not be loaded.')
+  expect(cards()).toHaveLength(10)
+  await user.click(screen.getByRole('button', { name: 'Show more' }))
+  await waitFor(() => expect(cards()).toHaveLength(20))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('routes that could not be loaded can be asked for again', async () => {
+  const { user } = openAsMember('/prices')
+  server.use(http.get('/api/v1/routes', () => HttpResponse.error(), { once: true }))
+  await user.click(screen.getByRole('link', { name: 'Analyzer' }))
+  await user.type(capacity(), '12000')
+  await user.click(find())
+
+  expect(await screen.findByText('The routes could not be loaded.')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+  await loaded()
+})
+
+test('a trade price opens the source it was read from', async () => {
+  const { user } = openMarket('/routes?capacity=1000', THREE_CITIES)
+  await loaded()
+  const best = within(cards()[0]!)
+
+  await user.click(best.getByRole('button', { name: '500, source of Tobacco in Boston' }))
+
+  const source = within(await screen.findByRole('dialog', { name: 'Tobacco in Boston' }))
+  expect(source.getByText('at 500')).toBeInTheDocument()
+  expect(await source.findByRole('link', { name: 'Open upload' })).toHaveAttribute('href', `/uploads/${SEED_MEDIA[0].id}?reading=r_002`)
+})
+
+test('after the reset the routes of the old prices are gone', async () => {
+  startAt('2026-12-01T13:50:00Z')
+  openAsMember('/routes?capacity=12000')
+  await loaded()
+
+  await passSeconds(11 * 60)
+
+  expect(await screen.findByText('There are no prices yet this cycle.')).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Routes' })).not.toBeInTheDocument()
+})
+
+test('routes from before a reset are asked for again soon, when their prices came after it', async () => {
+  startAt('2026-12-01T14:00:00Z')
+  const { user, requests } = openMarket('/routes', {})
+  server.use(
+    http.get('/api/v1/routes', () => HttpResponse.json({ valid_until: '2026-12-01T14:00:00.000Z', routes: [] }), { once: true }),
+  )
+  await user.type(capacity(), '1000')
+  await user.click(find())
+  await screen.findByText('There are no prices yet this cycle.')
+  expect(routeQueries(requests)).toHaveLength(1)
+
+  await passSeconds(60)
+
+  expect(routeQueries(requests)).toHaveLength(2)
+})
+
+// ---- No routes ----
+
+test.each<[string, string, Market]>([
+  ['no price at all', 'There are no prices yet this cycle.', {}],
+  ['one city only', 'Only Boston has prices this cycle. A route needs prices in two cities.', { Boston: { Tobacco: [400, 10] } }],
+  [
+    'nothing worth buying',
+    'No trade gains anything: no good that a city is known to have in stock, and that fits your ship, sells for more in another one.',
+    { Lisbon: { Tobacco: [400, null] }, Boston: { Tobacco: [500, 10] } },
+  ],
+])('without routes the page says why: %s', async (_, reason, market) => {
+  openMarket('/routes?capacity=1000', market)
+
+  expect(await screen.findByText(reason)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Upload screenshots' })).toHaveAttribute('href', '/uploads')
+  expect(screen.queryByRole('list', { name: 'Routes' })).not.toBeInTheDocument()
+})
+
+test('from a start city with nothing to gain in reach, the page does not claim that of every city', async () => {
+  const { user } = openMarket('/routes?capacity=1000&from=Boston', { Lisbon: { Tobacco: [400, 10] }, Boston: { Tobacco: [500, 10] } })
+  expect(await screen.findByText('No route from Boston with at most 1 sailing gains anything. Try more sailings.')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('radio', { name: '2' }))
+  await user.click(find())
+  expect(await screen.findByRole('article', { name: '1. Boston → Lisbon → Boston' })).toBeInTheDocument()
+})
+
+test('from a start city without prices, the page says that', async () => {
+  openMarket('/routes?capacity=1000&from=Edo', { Lisbon: { Tobacco: [400, 10] }, Boston: { Tobacco: [500, 10] } })
+
+  expect(await screen.findByText("There are no prices for Edo yet this cycle, so it isn't known what to buy there.")).toBeInTheDocument()
+})

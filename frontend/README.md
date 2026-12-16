@@ -5,8 +5,8 @@ Radix UI primitives and wouter for routing. The spec is
 `.scratch/frontend/spec.md`.
 
 So far it has the access to an alliance (links, stored alliances, the landing
-page), the market page, uploading with the lists of uploads, and the page of one
-upload, where it can be corrected. The other pages are placeholders; the tickets in
+page), the market page, uploading with the lists of uploads, the page of one
+upload, where it can be corrected, and the analyzer. The other pages are placeholders; the tickets in
 `.scratch/frontend/issues/` fill them. The Go server serves the built files from `/`, on the same origin as
 the API (`/api/v1`): the server image runs `npm run build` and serves `dist/`,
 and every route of the app can be loaded directly. How, and how it is
@@ -148,6 +148,29 @@ Its uploader and admins have "Edit" and "Delete upload" on the page.
   are the browser's own selects, and a `ReadingEditor` renders only when its own
   props change. Keep the functions it gets stable.
 
+## Analyzer
+
+`/routes` asks `GET /routes` for the best trade routes. "Best routes" start
+anywhere; "Next move" starts in the city the user is in, with the goods on board.
+
+- **The address holds the question** the routes answer, so a link to it gives
+  the same ones: `capacity`, `legs`, `use_stock=false`, and for "Next move"
+  `tab=next`, `from` and one `items=<good>:<quantity>` per good. Defaults are left
+  out. A link with `from` is a "Next move" also without `tab`. Inputs get into
+  the address with "Find routes", each question as a history entry.
+  `src/lib/analyzerView.ts` reads, checks and writes it.
+- **Local storage:** `uw.ship` holds the capacity, the last start city and the
+  goods on board, as the user typed them (`src/lib/ship.ts`). They fill in what
+  an address without a complete question lacks, and nothing is asked with them
+  until the user does. A link with a question is taken as it is, and opening it
+  doesn't change the ship. Someone else's goods, from a link, replace the user's own
+  only when the user changed them and asked for routes with them.
+- **Too heavy, or more than 8 goods:** shown at once, and not sent. If the server
+  still refuses the goods (a `422`), its reason shows at the same place.
+- **The routes** stay fresh like prices do, through `useCycleData()`. They are
+  loaded together with the prices, because a trade has no source of its own: its
+  price opens the source of the current price of that city and good.
+
 ## Commands
 
 ```sh
@@ -188,8 +211,8 @@ and commit the result after changing the contract.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
-  draft of an upload's changes, the URL state of the market and uploads pages, and
-  hooks for loading data.
+  draft of an upload's changes, the URL state of the market, uploads and analyzer pages,
+  the remembered ship, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links, the token store, and `useAccess()`.
@@ -225,7 +248,12 @@ errors, cycles and consensus. A request no handler answers fails the test.
 - It has the endpoints the pages use so far: alliance, prices (also as CSV),
   uploads, the observations list (filters `id`, `city`, `item`, `status`,
   `cycle` and `needs_review`, and paging), one observation, changing and deleting
-  one, and media. Each new page extends it.
+  one, media, and routes. Each new page extends it.
+- Its routes (`src/fake/routes.ts`) follow the rules of the contract, but come from
+  a simpler search than the server's. They are the same for the same prices, not
+  always the best ones.
+- `setMarket()` in `src/test/market.ts` replaces the seeded prices with a few
+  that a test can work out by hand.
 - Uploaded files are checked by their bytes, as on the server, and read one
   after another as the clock moves on. A file with "fail" in its name fails.
   `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`

@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, MAX_ROUTES } from '../api/client'
+import { useApi } from '../api/context'
+import type { Price, Route, RouteQuestion } from '../api/types'
+import { MAX_LEGS } from '../lib/analyzerView'
+import { useCycleData } from '../lib/useCycleData'
+import { useOpenPrice } from '../lib/useOpenPrice'
+import { Button, ButtonLink } from './Button'
+import { ErrorText } from './ErrorText'
+import { RouteCard } from './RouteCard'
+import styles from './RouteResults.module.scss'
+import { SourceSheet } from './SourceSheet'
+
+/** How many routes there are at first, and how many "Show more" adds. */
+const PAGE = 10
+
+/** Why there are no routes. */
+function whyNone(prices: Price[], { from, legs, onBoard, useStock }: RouteQuestion): string {
+  const cities = new Set(prices.map((p) => p.city))
+  const [first] = cities
+  if (!first) return 'There are no prices yet this cycle.'
+  if (cities.size === 1 && (!from || from === first)) return `Only ${first} has prices this cycle. A route needs prices in two cities.`
+  if (from && !cities.has(from) && onBoard.length === 0) {
+    return `There are no prices for ${from} yet this cycle, so it isn't known what to buy there.`
+  }
+  if (from) {
+    const more = legs < MAX_LEGS ? ' Try more sailings.' : ''
+    return `No route from ${from} with at most ${legs} ${legs === 1 ? 'sailing' : 'sailings'} gains anything.${more}`
+  }
+  return `No trade gains anything: no good that a city is known to ${useStock ? 'have in stock' : 'sell'}, and that fits your ship, sells for more in another one.`
+}
+
+/** The routes that answer a question, and the prices they were made from. */
+function useRoutes(question: RouteQuestion) {
+  const api = useApi()
+  /** How many routes the next request asks for. */
+  const limit = useRef(PAGE)
+  const load = useCallback(async () => {
+    const asked = limit.current
+    const [answer, { prices, valid_until }] = await Promise.all([
+      // A refusal is an answer too: asking the same again would change nothing.
+      api.listRoutes(question, asked).catch((error: unknown) => {
+        if (error instanceof ApiError && (error.status === 400 || error.status === 422)) return error
+        throw error
+      }),
+      api.listPrices(),
+    ])
+    if (answer instanceof ApiError) return { refusal: answer, routes: [], hasMore: false, prices, valid_until }
+    const { routes } = answer
+    // One of the two may be from before a reset that just happened: then both are loaded again.
+    const end = answer.valid_until < valid_until ? answer.valid_until : valid_until
+    return { refusal: null, routes, hasMore: routes.length === asked && asked < MAX_ROUTES, prices, valid_until: end }
+  }, [api, question])
+  const { data, tryAgain, reload } = useCycleData(load, (found) => found.valid_until)
+
+  /** The request for more routes than the ones in `shown`. It is over once others are shown. */
+  const [more, setMore] = useState<{ shown: Route[]; failed: boolean } | null>(null)
+  const showMore = async (shown: Route[]) => {
+    limit.current = Math.min(shown.length + PAGE, MAX_ROUTES)
+    setMore({ shown, failed: false })
+    setMore((await reload()) ? null : { shown, failed: true })
+  }
+  const asking = data.status === 'done' && more?.shown === data.value.routes ? more : null
+  return { data, tryAgain, showMore, loadingMore: asking?.failed === false, moreFailed: asking?.failed === true }
+}
+
+interface RouteResultsProps {
+  question: RouteQuestion
+  /** The server refused the question, and says why; null once it answers it. Must keep its identity. */
+  onRefused: (error: ApiError | null) => void
+}
+
+/** The routes that answer a question, best first. Give it a key: another question starts afresh. */
+export function RouteResults({ question, onRefused }: RouteResultsProps) {
+  const { data, tryAgain, showMore, loadingMore, moreFailed } = useRoutes(question)
+  const prices = data.status === 'done' ? data.value.prices : []
+  const [openPrice, setOpenPrice] = useOpenPrice(prices)
+
+  const refusal = data.status === 'done' ? data.value.refusal : null
+  useEffect(() => onRefused(refusal), [refusal, onRefused])
+
+  if (data.status === 'loading') return <p className={styles.state}>Looking for routes…</p>
+  if (data.status === 'error') {
+    return (
+      <div className={styles.state}>
+        <p>The routes could not be loaded.</p>
+        <Button onClick={tryAgain} onPage>
+          Try again
+        </Button>
+      </div>
+    )
+  }
+  const { routes, hasMore } = data.value
+  // The form tells why.
+  if (refusal) return null
+  if (routes.length === 0) {
+    return (
+      <div className={styles.state}>
+        <p>{whyNone(prices, question)}</p>
+        <ButtonLink href="/uploads" onPage>
+          Upload screenshots
+        </ButtonLink>
+      </div>
+    )
+  }
+  return (
+    <>
+      <ol className={styles.routes} aria-label="Routes">
+        {routes.map((route) => (
+          <li key={route.stops.map((s) => s.city).join('|')}>
+            <RouteCard route={route} prices={prices} onOpen={setOpenPrice} />
+          </li>
+        ))}
+      </ol>
+      {hasMore && (
+        <div className={styles.more}>
+          <Button disabled={loadingMore} onClick={() => showMore(routes)} onPage>
+            {loadingMore ? 'Loading…' : 'Show more'}
+          </Button>
+          <ErrorText>{moreFailed && 'More routes could not be loaded.'}</ErrorText>
+        </div>
+      )}
+      <SourceSheet price={openPrice} onClose={() => setOpenPrice(null)} />
+    </>
+  )
+}

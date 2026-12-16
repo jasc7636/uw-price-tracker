@@ -1,0 +1,41 @@
+@use '@/styles' as *;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+}
+
+.fields {
+  align-items: start;
+  display: grid;
+  gap: $space-3;
+
+  @include bp-up('md') {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.legs {
+  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+}
+
+.label {
+  @include text-label;
+  color: $color-text-muted;
+}
+
+.summary {
+  @include text-body($font-size-sm);
+  @include focusable;
+  color: $color-text-muted;
+  cursor: pointer;
+  width: fit-content;
+}
+
+.more[open] .summary {
+  margin-bottom: $space-2;
+}
