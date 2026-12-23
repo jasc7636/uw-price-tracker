@@ -1,4 +1,4 @@
-// The analyzer: both forms and the request they send, their inputs in the URL, the remembered ship, and the routes.
+// The analyzer: both forms and the request they send, the calculation mode, their inputs in the URL, the remembered ship, and the routes.
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -24,10 +24,13 @@ const loaded = () => screen.findByRole('list', { name: 'Routes' })
 
 const capacity = () => screen.getByRole('textbox', { name: 'Capacity' })
 const find = () => screen.getByRole('button', { name: 'Find routes' })
+const calculationMode = () => screen.getByRole('radiogroup', { name: 'Calculation mode' })
+const modeOption = (name: string) => within(calculationMode()).getByRole('radio', { name })
+const NO_STOCK_LIMIT = 'Stock is not checked: the cities may not have this much for sale.'
 
 // ---- Best routes ----
 
-test('"Best routes" asks for routes from anywhere, with two legs and limited by stock unless told otherwise', async () => {
+test('"Best routes" asks for routes from anywhere, with two legs and the current stock unless told otherwise', async () => {
   const { user, requests } = openAsMember('/routes')
   expect(screen.getByRole('tab', { name: 'Best routes' })).toHaveAttribute('aria-selected', 'true')
 
@@ -35,27 +38,36 @@ test('"Best routes" asks for routes from anywhere, with two legs and limited by 
   expect(routeQueries(requests)).toEqual([])
   await user.click(find())
   await loaded()
-  expect(routeQueries(requests)).toEqual([['capacity=12000', 'legs=2', 'limit=10', 'use_stock=true']])
+  expect(routeQueries(requests)).toEqual([['capacity=12000', 'legs=2', 'limit=10', 'stock=current']])
   expect(cards()).toHaveLength(10)
 
   await user.click(screen.getByRole('radio', { name: '4' }))
-  await user.click(screen.getByText('More options'))
-  await user.click(screen.getByRole('checkbox', { name: 'Limit purchases by stock' }))
+  await user.click(modeOption('No stock limit'))
   await user.click(find())
   await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
-  expect(routeQueries(requests)[1]).toEqual(['capacity=12000', 'legs=4', 'limit=10', 'use_stock=false'])
+  expect(routeQueries(requests)[1]).toEqual(['capacity=12000', 'legs=4', 'limit=10', 'stock=ignore'])
+  expect(screen.queryByText('More options')).not.toBeInTheDocument()
 })
 
-test('"More options" stays open when the stock limit is switched off and on again', async () => {
+test('the calculation mode is "Current stock" on both tabs, and one line under it says what the selected one does', async () => {
   const { user } = openAsMember('/routes')
-  await user.click(screen.getByText('More options'))
-  const limit = screen.getByRole('checkbox', { name: 'Limit purchases by stock' })
+  expect(modeOption('Current stock')).toBeChecked()
+  expect(calculationMode()).toHaveAccessibleDescription('At most the stock last seen.')
+  expect(screen.queryByText(NO_STOCK_LIMIT)).not.toBeInTheDocument()
 
-  await user.click(limit)
-  await user.click(limit)
+  await user.click(modeOption('Restocked'))
+  expect(calculationMode()).toHaveAccessibleDescription(
+    'Up to the highest stock seen this cycle, as if you used a restock ticket at every visit.',
+  )
+  expect(screen.queryByText(NO_STOCK_LIMIT)).not.toBeInTheDocument()
 
-  expect(limit).toBeChecked()
-  expect(limit).toBeVisible()
+  await user.click(modeOption('No stock limit'))
+  expect(calculationMode()).toHaveAccessibleDescription(NO_STOCK_LIMIT)
+  expect(screen.getByText(NO_STOCK_LIMIT)).toBeVisible()
+
+  await openNextMove(user)
+  expect(modeOption('Current stock')).toBeChecked()
+  expect(screen.queryByText(NO_STOCK_LIMIT)).not.toBeInTheDocument()
 })
 
 test('without a capacity nothing is asked, and the form says what is missing', async () => {
@@ -96,9 +108,21 @@ test('"Next move" asks for routes from a city with the goods on board, with one 
   await loaded()
 
   expect(routeQueries(requests)).toEqual([
-    ['capacity=12000', 'from=Calicut', 'items=Tea Leaves:40', 'items=Tobacco:120', 'legs=1', 'limit=10', 'use_stock=true'],
+    ['capacity=12000', 'from=Calicut', 'items=Tea Leaves:40', 'items=Tobacco:120', 'legs=1', 'limit=10', 'stock=current'],
   ])
   for (const card of cards()) expect(within(card).getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Calicut')
+})
+
+test('"Next move" asks for routes in the calculation mode picked, and keeps it in the address', async () => {
+  const { user, requests } = openAsMember('/routes?tab=next')
+  await user.selectOptions(startCity(), 'Calicut')
+  await user.type(capacity(), '900')
+  await user.click(modeOption('Restocked'))
+  await user.click(find())
+  await loaded()
+
+  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Calicut', 'legs=1', 'limit=10', 'stock=restock']])
+  expect(query()).toEqual(['tab=next', 'from=Calicut', 'capacity=900', 'stock=restock'])
 })
 
 test('"Next move" says what is missing on each input, and ignores an empty row', async () => {
@@ -183,11 +207,10 @@ test('a link to "Best routes" reproduces its inputs and its routes', async () =>
   const { user, unmount } = openAsMember('/routes')
   await user.type(capacity(), '12000')
   await user.click(screen.getByRole('radio', { name: '3' }))
-  await user.click(screen.getByText('More options'))
-  await user.click(screen.getByRole('checkbox', { name: 'Limit purchases by stock' }))
+  await user.click(modeOption('Restocked'))
   await user.click(find())
   await loaded()
-  expect(query()).toEqual(['capacity=12000', 'legs=3', 'use_stock=false'])
+  expect(query()).toEqual(['capacity=12000', 'legs=3', 'stock=restock'])
   const found = cards().map((card) => card.textContent)
   unmount()
   localStorage.removeItem('uw.ship')
@@ -195,11 +218,11 @@ test('a link to "Best routes" reproduces its inputs and its routes', async () =>
   const { requests } = renderApp(location.pathname + location.search)
   await loaded()
 
-  expect(routeQueries(requests)).toEqual([['capacity=12000', 'legs=3', 'limit=10', 'use_stock=false']])
+  expect(routeQueries(requests)).toEqual([['capacity=12000', 'legs=3', 'limit=10', 'stock=restock']])
   expect(cards().map((card) => card.textContent)).toEqual(found)
   expect(capacity()).toHaveValue('12000')
   expect(screen.getByRole('radio', { name: '3' })).toBeChecked()
-  expect(screen.getByRole('checkbox', { name: 'Limit purchases by stock' })).not.toBeChecked()
+  expect(modeOption('Restocked')).toBeChecked()
 })
 
 test('a link to "Next move" reproduces its inputs and its routes', async () => {
@@ -233,7 +256,15 @@ test('a link with a start city is a "Next move", and values that mean nothing ar
   const { requests } = openAsMember('/routes?from=Calicut&capacity=900&legs=9&items=Moonstone:3&items=Dye&items=Dye:2&items=Dye:3')
   await loaded()
 
-  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Calicut', 'items=Dye:5', 'legs=1', 'limit=10', 'use_stock=true']])
+  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Calicut', 'items=Dye:5', 'legs=1', 'limit=10', 'stock=current']])
+})
+
+test.each(['stock=everything', 'use_stock=false', 'stock=current', 'stock='])('a link with %s opens with "Current stock"', async (param) => {
+  const { requests } = openAsMember(`/routes?capacity=900&${param}`)
+  await loaded()
+
+  expect(routeQueries(requests)).toEqual([['capacity=900', 'legs=2', 'limit=10', 'stock=current']])
+  expect(modeOption('Current stock')).toBeChecked()
 })
 
 test('a link with more on board than the ship carries is not sent, but flagged', async () => {
@@ -302,7 +333,7 @@ test("a shared link neither mixes with the remembered ship nor replaces it", asy
   const { user, requests } = openAsMember('/routes?from=Athens&capacity=900')
   await loaded()
 
-  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Athens', 'legs=1', 'limit=10', 'use_stock=true']])
+  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Athens', 'legs=1', 'limit=10', 'stock=current']])
   expect(goodsOnBoard()).toEqual([])
   expect(localStorage.getItem('uw.ship')).toBe(ship)
 
@@ -507,17 +538,24 @@ test('routes from before a reset are asked for again soon, when their prices cam
 test.each<[string, string, Market]>([
   ['no price at all', 'There are no prices yet this cycle.', {}],
   ['one city only', 'Only Boston has prices this cycle. A route needs prices in two cities.', { Boston: { Tobacco: [400, 10] } }],
-  [
-    'nothing worth buying',
-    'No trade gains anything: no good that a city is known to have in stock, and that fits your ship, sells for more in another one.',
-    { Lisbon: { Tobacco: [400, null] }, Boston: { Tobacco: [500, 10] } },
-  ],
 ])('without routes the page says why: %s', async (_, reason, market) => {
   openMarket('/routes?capacity=1000', market)
 
   expect(await screen.findByText(reason)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Upload screenshots' })).toHaveAttribute('href', '/uploads')
   expect(screen.queryByRole('list', { name: 'Routes' })).not.toBeInTheDocument()
+})
+
+test.each([
+  ['Current stock', '', 'is known to have in stock'],
+  ['No stock limit', '&stock=ignore', 'is known to sell'],
+  ['Restocked', '&stock=restock', 'has stocked this cycle'],
+])('when no trade gains anything in "%s", the page names what limits buying', async (_, param, limit) => {
+  openMarket(`/routes?capacity=1000${param}`, { Lisbon: { Tobacco: [400, null] }, Boston: { Tobacco: [500, 10] } })
+
+  expect(
+    await screen.findByText(`No trade gains anything: no good that a city ${limit}, and that fits your ship, sells for more in another one.`),
+  ).toBeInTheDocument()
 })
 
 test('from a start city with nothing to gain in reach, the page does not claim that of every city', async () => {

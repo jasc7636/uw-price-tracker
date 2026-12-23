@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'wouter'
 import type { ApiError } from '../api/client'
-import type { Item, RouteQuestion } from '../api/types'
+import type { Item, RouteQuestion, StockMode } from '../api/types'
 import { formatNumber } from './format'
 import { isCity, isItem, unitWeight } from './rules'
 import { areRemembered, isDigits, NO_SHIP, readShip, rememberShip, type GoodOnBoard, type Ship } from './ship'
@@ -13,14 +13,17 @@ export type AnalyzerTab = 'best' | 'next'
 export interface AnalyzerInputs extends Ship {
   tab: AnalyzerTab
   legs: number
-  /** Only "Best routes" lets the user choose. */
-  useStock: boolean
+  stock: StockMode
 }
 
 export const MAX_LEGS = 5
 /** The server takes no more different goods on board. */
 export const MAX_GOODS = 8
 const DEFAULT_LEGS: Record<AnalyzerTab, number> = { best: 2, next: 1 }
+/** The calculation modes, in the order the form offers them. */
+export const STOCK_MODES: StockMode[] = ['ignore', 'current', 'restock']
+const DEFAULT_STOCK: StockMode = 'current'
+const isStockMode = (value: string | null): value is StockMode => STOCK_MODES.includes(value as StockMode)
 
 /** What is wrong with the inputs, by input. */
 export interface AnalyzerProblems {
@@ -42,6 +45,7 @@ function readInputs(params: URLSearchParams, ship: Ship): AnalyzerInputs {
   const from = params.get('from')
   const capacity = params.get('capacity')
   const legs = Number(params.get('legs'))
+  const stock = params.get('stock')
   const goods = new Map<Item, number>()
   for (const entry of params.getAll('items')) {
     const [, name = null, quantity] = entry.match(/^(.+):(\d+)$/) ?? []
@@ -52,7 +56,7 @@ function readInputs(params: URLSearchParams, ship: Ship): AnalyzerInputs {
     from: isCity(from) ? from : ship.from,
     capacity: isDigits(capacity) ? capacity : ship.capacity,
     legs: Number.isInteger(legs) && legs >= 1 && legs <= MAX_LEGS ? legs : DEFAULT_LEGS[tab],
-    useStock: tab === 'next' || params.get('use_stock') !== 'false',
+    stock: isStockMode(stock) ? stock : DEFAULT_STOCK,
     goods: goods.size > 0 ? [...goods].map(([item, quantity]) => ({ item, quantity: String(quantity) })) : ship.goods,
   }
 }
@@ -61,12 +65,12 @@ function readInputs(params: URLSearchParams, ship: Ship): AnalyzerInputs {
 const emptyTab = (tab: AnalyzerTab) => new URLSearchParams(tab === 'next' ? { tab } : {})
 
 /** The query string of a question. Defaults are left out. */
-function writeQuestion(tab: AnalyzerTab, { from, capacity, legs, onBoard, useStock }: RouteQuestion): URLSearchParams {
+function writeQuestion(tab: AnalyzerTab, { from, capacity, legs, onBoard, stock }: RouteQuestion): URLSearchParams {
   const params = emptyTab(tab)
   if (from) params.set('from', from)
   params.set('capacity', String(capacity))
   if (legs !== DEFAULT_LEGS[tab]) params.set('legs', String(legs))
-  if (!useStock) params.set('use_stock', 'false')
+  if (stock !== DEFAULT_STOCK) params.set('stock', stock)
   for (const { item, quantity } of onBoard) params.append('items', `${item}:${quantity}`)
   return params
 }
@@ -81,7 +85,7 @@ const isCount = (digits: string) => Number(digits) >= 1 && Number.isSafeInteger(
  * What the inputs ask for: null when something is missing or wrong. What is
  * `missing` is said only once the user tried to submit, what is `wrong` at once.
  */
-function checkInputs({ tab, from, capacity, legs, useStock, goods }: AnalyzerInputs) {
+function checkInputs({ tab, from, capacity, legs, stock, goods }: AnalyzerInputs) {
   const missing: AnalyzerProblems = {}
   if (!isCount(capacity)) missing.capacity = "Enter your ship's capacity."
   const wrong: AnalyzerProblems = {}
@@ -103,7 +107,7 @@ function checkInputs({ tab, from, capacity, legs, useStock, goods }: AnalyzerInp
 
   const ok = Object.keys(missing).length === 0 && Object.keys(wrong).length === 0
   const question: RouteQuestion | null = ok
-    ? { capacity: Number(capacity), legs, useStock, from: tab === 'next' && from ? from : null, onBoard }
+    ? { capacity: Number(capacity), legs, stock, from: tab === 'next' && from ? from : null, onBoard }
     : null
   return { question, missing, wrong }
 }
@@ -152,7 +156,7 @@ export function useAnalyzer() {
      */
     change(now: Partial<Omit<AnalyzerInputs, 'tab'>>) {
       setDraft({ ...changed, address, inputs: { ...inputs, ...now } })
-      const { legs: _legs, useStock: _useStock, goods, ...ship } = now
+      const { legs: _legs, stock: _stock, goods, ...ship } = now
       if (goods && areRemembered(inputs.goods)) rememberShip({ goods })
       if (Object.keys(ship).length > 0) rememberShip(ship)
     },

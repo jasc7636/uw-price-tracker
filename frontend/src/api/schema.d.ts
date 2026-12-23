@@ -238,13 +238,22 @@ export interface paths {
          *     A good is bought in a city only if its current-cycle price there has
          *     a known `current_stock`. A price read only from the Sell tab or the
          *     Products Info popup has none (`current_stock: null`): cities buy
-         *     every good but sell only some, so such a good is never bought,
-         *     whatever `use_stock` says. Any price can be sold into.
+         *     every good but sell only some, so such a good is never bought, in
+         *     any `stock` mode. Any price can be sold into.
          *
          *     Quantities are limited by free capacity (item weights from the item
-         *     table) and, with `use_stock`, by `current_stock` in the buying city,
-         *     so a sold-out good (`0`) is never bought. Without `use_stock`,
-         *     sold-out goods are bought too, limited by free capacity only.
+         *     table) and by the `stock` mode:
+         *
+         *     - `ignore`: stock is not checked. Only free capacity limits a
+         *       purchase, so sold-out goods are bought too.
+         *     - `current` (default): a purchase is limited by `current_stock`, the
+         *       stock last seen in the buying city, so a sold-out good (`0`) is
+         *       never bought.
+         *     - `restock`: a purchase is limited by `max_stock` at every visit,
+         *       including repeat visits to a city, as if a restock ticket were used
+         *       each time. `max_stock` is the highest stock seen this cycle, not
+         *       necessarily the city's real maximum. A `max_stock` of `0` buys
+         *       nothing.
          */
         get: operations["listRoutes"];
         put?: never;
@@ -1340,7 +1349,12 @@ export interface operations {
                  *     ]
                  */
                 items?: string[];
-                use_stock?: boolean;
+                /**
+                 * @description How purchases are limited by a city's stock: `ignore` (free
+                 *     capacity only), `current` (the stock last seen) or `restock` (the
+                 *     highest stock seen this cycle, at every visit). See above.
+                 */
+                stock?: "ignore" | "current" | "restock";
                 limit?: number;
             };
             header?: never;

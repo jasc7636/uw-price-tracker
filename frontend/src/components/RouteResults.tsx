@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, MAX_ROUTES } from '../api/client'
 import { useApi } from '../api/context'
-import type { Price, Route, RouteQuestion } from '../api/types'
+import type { Price, Route, RouteQuestion, StockMode } from '../api/types'
 import { MAX_LEGS } from '../lib/analyzerView'
 import { useCycleData } from '../lib/useCycleData'
 import { useOpenPrice } from '../lib/useOpenPrice'
@@ -15,8 +15,15 @@ import { SourceSheet } from './SourceSheet'
 /** How many routes there are at first, and how many "Show more" adds. */
 const PAGE = 10
 
+/** What a city must be known for to buy a good there, in each calculation mode. */
+const BUYABLE: Record<StockMode, string> = {
+  ignore: 'is known to sell',
+  current: 'is known to have in stock',
+  restock: 'has stocked this cycle',
+}
+
 /** Why there are no routes. */
-function whyNone(prices: Price[], { from, legs, onBoard, useStock }: RouteQuestion): string {
+function whyNone(prices: Price[], { from, legs, onBoard, stock }: RouteQuestion): string {
   const cities = new Set(prices.map((p) => p.city))
   const [first] = cities
   if (!first) return 'There are no prices yet this cycle.'
@@ -28,7 +35,7 @@ function whyNone(prices: Price[], { from, legs, onBoard, useStock }: RouteQuesti
     const more = legs < MAX_LEGS ? ' Try more sailings.' : ''
     return `No route from ${from} with at most ${legs} ${legs === 1 ? 'sailing' : 'sailings'} gains anything.${more}`
   }
-  return `No trade gains anything: no good that a city is known to ${useStock ? 'have in stock' : 'sell'}, and that fits your ship, sells for more in another one.`
+  return `No trade gains anything: no good that a city ${BUYABLE[stock]}, and that fits your ship, sells for more in another one.`
 }
 
 /** The routes that answer a question, and the prices they were made from. */

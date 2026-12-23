@@ -135,16 +135,6 @@ export function ChoiceField({ value, onChange, options, autoFocus, ...labels }: 
   )
 }
 
-/** A choice between yes and no. */
-export function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: (checked: boolean) => void; label: string }) {
-  return (
-    <label className={styles.checkbox}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
-  )
-}
-
 const ALL = '__all__'
 
 export function Select({
@@ -196,11 +186,14 @@ export function Segmented<T extends string>({
   onChange,
   options,
   label,
+  describedBy,
 }: {
   value: T
   onChange: (v: T) => void
   options: { value: T; label: string }[]
   label: string
+  /** The id of what describes the choice. */
+  describedBy?: string
 }) {
   return (
     <ToggleGroup.Root
@@ -208,6 +201,7 @@ export function Segmented<T extends string>({
       className={styles.segmented}
       value={value}
       aria-label={label}
+      aria-describedby={describedBy}
       onValueChange={(v) => v && onChange(v as T)}
     >
       {options.map((o) => (

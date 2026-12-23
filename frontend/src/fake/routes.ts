@@ -3,7 +3,7 @@
 // best beginnings only, and goods on board are sold at the first stop with a
 // price for them. The same prices always give the same routes.
 import rules from '../../../rules/rules.json'
-import type { City, Item, Price, Route, RouteStop, Trade } from '../api/types'
+import type { City, Item, Price, Route, RouteStop, StockMode, Trade } from '../api/types'
 
 const WEIGHTS = new Map(rules.items.map((i) => [i.name, i.weight]))
 const MAX_LEGS = 5
@@ -12,12 +12,14 @@ const MAX_GOODS_ON_BOARD = 8
 /** How many beginnings the search goes on from, per sailing. */
 const MAX_BEGINNINGS = 500
 
+const STOCK_MODES: StockMode[] = ['ignore', 'current', 'restock']
+
 interface RouteRequest {
   capacity: number
   from: City | null
   legs: number
   onBoard: Map<Item, number>
-  useStock: boolean
+  stock: StockMode
   limit: number
 }
 
@@ -41,8 +43,8 @@ function readRequest(params: URLSearchParams): RouteRequest | Refusal {
   if (limit === null) return badRequest(`limit must be between 1 and ${MAX_LIMIT}.`)
   const from = params.get('from')
   if (from !== null && !rules.cities.includes(from)) return badRequest(`Unknown city "${from}".`)
-  const useStock = params.get('use_stock') ?? 'true'
-  if (!['true', 'false'].includes(useStock)) return badRequest('use_stock must be true or false.')
+  const stock = params.get('stock') ?? 'current'
+  if (!STOCK_MODES.includes(stock as StockMode)) return badRequest(`Unknown stock "${stock}": use ignore, current or restock.`)
 
   const onBoard = new Map<Item, number>()
   for (const entry of params.getAll('items')) {
@@ -53,7 +55,7 @@ function readRequest(params: URLSearchParams): RouteRequest | Refusal {
   }
   if (weightOf(onBoard) > capacity) return invalid('The goods on board weigh more than the capacity.')
   if (onBoard.size > MAX_GOODS_ON_BOARD) return invalid(`Routes take at most ${MAX_GOODS_ON_BOARD} different goods on board.`)
-  return { capacity, from: from as City | null, legs, onBoard, useStock: useStock === 'true', limit }
+  return { capacity, from: from as City | null, legs, onBoard, stock: stock as StockMode, limit }
 }
 
 const weightOf = (goods: Map<Item, number>) => [...goods].reduce((sum, [item, quantity]) => sum + quantity * WEIGHTS.get(item)!, 0)
@@ -70,21 +72,25 @@ const total = (trades: Trade[]) => trades.reduce((sum, t) => sum + t.amount, 0)
 const cities = (b: Beginning) => b.stops.map((s) => s.city).join('|')
 const bestFirst = (a: Beginning, b: Beginning) => b.gain - a.gain || (cities(a) < cities(b) ? -1 : 1)
 
-function search(prices: Price[], { capacity, from, legs, onBoard, useStock, limit }: RouteRequest): Route[] {
+function search(prices: Price[], { capacity, from, legs, onBoard, stock, limit }: RouteRequest): Route[] {
   const market = new Map<City, Map<Item, Price>>()
   for (const p of prices) market.set(p.city, (market.get(p.city) ?? new Map<Item, Price>()).set(p.item, p))
   const priceOf = (city: City, item: Item) => market.get(city)?.get(item)
 
-  /** What to buy in one city for another, best gain per weight first. Only a known stock shows that a city sells a good. */
+  /** The most units of a good a city sells on a visit. Only a known stock shows that a city sells a good. */
+  const purchaseLimit = (p: Price) =>
+    p.current_stock == null ? 0 : stock === 'ignore' ? Infinity : stock === 'restock' ? (p.max_stock ?? 0) : p.current_stock
+
+  /** What to buy in one city for another, best gain per weight first. */
   function purchases(a: City, b: City, free: number): Trade[] {
     const offers = [...(market.get(a)?.values() ?? [])].flatMap((p) => {
       const gain = (priceOf(b, p.item)?.price ?? 0) - p.price
       const weight = WEIGHTS.get(p.item)!
-      return gain > 0 && p.current_stock != null ? [{ p, weight, worth: gain / weight }] : []
+      return gain > 0 && purchaseLimit(p) > 0 ? [{ p, weight, worth: gain / weight }] : []
     })
     offers.sort((x, y) => y.worth - x.worth || x.p.item.localeCompare(y.p.item))
     return offers.flatMap(({ p, weight }) => {
-      const quantity = Math.min(Math.floor(free / weight), useStock ? p.current_stock! : Infinity)
+      const quantity = Math.min(Math.floor(free / weight), purchaseLimit(p))
       free -= quantity * weight
       return quantity > 0 ? [trade(p.item, quantity, p.price)] : []
     })

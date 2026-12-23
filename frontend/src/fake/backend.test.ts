@@ -686,12 +686,37 @@ describe('routes', () => {
     })
   })
 
-  test('without use_stock buy as much as fits, also of sold-out goods, but still none of unknown stock', async () => {
+  test('with stock=ignore buy as much as fits, also of sold-out goods, but still none of unknown stock', async () => {
     setMarket(backend, { Lisbon: { 'Tea Leaves': [400, 0], Dye: [300, 1] }, Boston: { 'Tea Leaves': [500, 10], Dye: [200, null] } })
     expect((await routes('capacity=1000')).routes).toEqual([])
-    const [route, ...others] = (await routes('capacity=1000&use_stock=false')).routes
+    expect((await routes('capacity=1000&stock=current')).routes).toEqual([])
+    const [route, ...others] = (await routes('capacity=1000&stock=ignore')).routes
     expect(route).toMatchObject({ net_gain: 2700, stops: [{ city: 'Lisbon', buy: [{ item: 'Tea Leaves', quantity: 27 }] }, { city: 'Boston' }] })
     expect(others).toEqual([])
+  })
+
+  test('with stock=restock buy up to the highest stock this cycle at every visit, but none of a highest stock of 0 or of unknown stock', async () => {
+    // Lisbon had 12 Tobacco this cycle, 2 now; it never had Tea Leaves. Fish weigh 5 a unit.
+    setMarket(backend, {
+      Lisbon: { Tobacco: [400, 2, 100, 12], 'Tea Leaves': [400, 0], Dye: [300, null], Fish: [80, 1000] },
+      Boston: { Tobacco: [500, 0], 'Tea Leaves': [500, 10], Dye: [400, 1000], Fish: [60, 1000] },
+    })
+    const tobacco = (quantity: number) => [{ item: 'Tobacco', quantity, price: 400, amount: quantity * 400 }]
+    expect((await routes('capacity=1000&from=Lisbon')).routes).toEqual([
+      expect.objectContaining({ net_gain: 200, stops: [{ city: 'Lisbon', sell: [], buy: tobacco(2) }, expect.objectContaining({ city: 'Boston' })] }),
+    ])
+    expect((await routes('capacity=1000&from=Lisbon&stock=restock')).routes).toEqual([
+      expect.objectContaining({ net_gain: 1200, stops: [{ city: 'Lisbon', sell: [], buy: tobacco(12) }, expect.objectContaining({ city: 'Boston' })] }),
+    ])
+    // Back in Lisbon, the route buys 12 Tobacco again.
+    const [best] = (await routes('capacity=1000&from=Lisbon&legs=3&stock=restock')).routes
+    expect(best).toMatchObject({ net_gain: 1200 + 200 * 20 + 1200 })
+    expect(best!.stops.map((s) => [s.city, s.buy])).toEqual([
+      ['Lisbon', tobacco(12)],
+      ['Boston', [{ item: 'Fish', quantity: 200, price: 60, amount: 12000 }]],
+      ['Lisbon', tobacco(12)],
+      ['Boston', []],
+    ])
   })
 
   test('from a city sell the goods on board there or on the way, at their full price', async () => {
@@ -745,7 +770,12 @@ describe('routes', () => {
     ['capacity=100&legs=6', 400],
     ['capacity=100&limit=51', 400],
     ['capacity=100&from=Atlantis', 400],
-    ['capacity=100&use_stock=maybe', 400],
+    ['capacity=100&stock=maybe', 400],
+    ['capacity=100&stock=', 400],
+    ['capacity=100&use_stock=maybe', 200],
+    ['capacity=100&stock=ignore', 200],
+    ['capacity=100&stock=current', 200],
+    ['capacity=100&stock=restock', 200],
     ['capacity=100&items=Moonstone:1', 400],
     ['capacity=100&items=Dye', 400],
     ['capacity=100&items=Dye:-1', 400],

@@ -186,8 +186,8 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     listPrices: () => get<PriceList>('/prices'),
     getCoverage: () => get<Coverage>('/coverage'),
     getPricesCsv: async () => (await request('/prices?format=csv')).blob(),
-    listRoutes: ({ capacity, legs, useStock, from, onBoard }, limit) => {
-      const params = new URLSearchParams({ capacity: String(capacity), legs: String(legs), use_stock: String(useStock), limit: String(limit) })
+    listRoutes: ({ capacity, legs, stock, from, onBoard }, limit) => {
+      const params = new URLSearchParams({ capacity: String(capacity), legs: String(legs), stock, limit: String(limit) })
       if (from) params.set('from', from)
       for (const { item, quantity } of onBoard) params.append('items', `${item}:${quantity}`)
       return get<RouteList>(`/routes?${params}`)

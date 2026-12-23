@@ -191,8 +191,17 @@ Its uploader and admins have "Edit" and "Delete upload" on the page.
 `/routes` asks `GET /routes` for the best trade routes. "Best routes" start
 anywhere; "Next move" starts in the city the user is in, with the goods on board.
 
+- **Calculation mode:** both tabs ask how a city's stock limits purchases, sent
+  as `stock`. "No stock limit" (`ignore`) checks no stock, only the capacity, and
+  its line under the control warns in the warning colour that the cities may not
+  have that much for sale. "Current stock" (`current`, the default) buys at most
+  the stock last seen. "Restocked" (`restock`) buys up to the highest stock seen
+  this cycle at every visit, as if a restock ticket were used each time. In every
+  mode a good is bought only where its stock is known. When no trade gains
+  anything, the page names what limits buying in the mode.
 - **The address holds the question** the routes answer, so a link to it gives
-  the same ones: `capacity`, `legs`, `use_stock=false`, and for "Next move"
+  the same ones: `capacity`, `legs`, `stock=ignore` or `stock=restock` (an unknown
+  value, or none, is Current stock; `use_stock` isn't read), and for "Next move"
   `tab=next`, `from` and one `items=<good>:<quantity>` per good. Defaults are left
   out. A link with `from` is a "Next move" also without `tab`. Inputs get into
   the address with "Find routes", each question as a history entry.
@@ -322,7 +331,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   a simpler search than the server's. They are the same for the same prices, not
   always the best ones.
 - `setMarket()` in `src/test/market.ts` replaces the seeded prices with a few
-  that a test can work out by hand.
+  that a test can work out by hand, each with its stock and, when it was higher
+  earlier in the cycle, its highest stock.
 - Uploaded files are checked by their bytes, as on the server, and read one
   after another as the clock moves on. A file with "fail" in its name fails.
   `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`

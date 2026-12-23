@@ -8,19 +8,25 @@
 
 .fields {
   align-items: start;
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: $space-3;
-
-  @include bp-up('md') {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
-.legs {
+// Text and choice fields share the row's room, down to a width they still read well at.
+.grow {
+  flex: 1 1 $field-min-width;
+  min-width: $field-min-width;
+}
+
+// Segmented choices keep their natural width.
+.choice {
   align-items: start;
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: $space-1;
+  max-width: 100%;
 }
 
 .label {
@@ -28,14 +34,15 @@
   color: $color-text-muted;
 }
 
-.summary {
-  @include text-body($font-size-sm);
-  @include focusable;
+// Wraps within the width of the choice above it, rather than widening it.
+.help {
+  @include text-body($font-size-xs);
   color: $color-text-muted;
-  cursor: pointer;
-  width: fit-content;
+  margin: 0;
+  min-width: 100%;
+  width: 0;
 }
 
-.more[open] .summary {
-  margin-bottom: $space-2;
+.warning {
+  color: $color-warning;
 }

@@ -1,15 +1,23 @@
-import { useState, type FormEvent } from 'react'
+import { useId, type FormEvent } from 'react'
 import type { ApiError } from '../api/client'
-import type { City } from '../api/types'
-import { MAX_LEGS, type AnalyzerInputs, type AnalyzerProblems } from '../lib/analyzerView'
+import type { City, StockMode } from '../api/types'
+import { MAX_LEGS, STOCK_MODES, type AnalyzerInputs, type AnalyzerProblems } from '../lib/analyzerView'
 import { CITIES } from '../lib/rules'
 import { Button } from './Button'
 import { ErrorText } from './ErrorText'
-import { ChoiceField, Checkbox, Segmented, TextField } from './Field'
+import { ChoiceField, Segmented, TextField } from './Field'
 import { GoodsOnBoard } from './GoodsOnBoard'
 import styles from './RouteForm.module.scss'
 
 const LEGS = Array.from({ length: MAX_LEGS }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
+
+/** Each calculation mode's name, and the line that says what it does. */
+const MODES: Record<StockMode, { label: string; help: string }> = {
+  ignore: { label: 'No stock limit', help: 'Stock is not checked: the cities may not have this much for sale.' },
+  current: { label: 'Current stock', help: 'At most the stock last seen.' },
+  restock: { label: 'Restocked', help: 'Up to the highest stock seen this cycle, as if you used a restock ticket at every visit.' },
+}
+const MODE_OPTIONS = STOCK_MODES.map((value) => ({ value, label: MODES[value].label }))
 
 interface RouteFormProps {
   inputs: AnalyzerInputs
@@ -26,7 +34,7 @@ export function RouteForm({ inputs, problems, refusal, onChange, onSubmit }: Rou
     e.preventDefault()
     onSubmit()
   }
-  const [moreOpen, setMoreOpen] = useState(false)
+  const helpId = useId()
   const next = inputs.tab === 'next'
   // A 422 is always about the goods on board: too heavy, or too many.
   const refusedGoods = next && refusal?.status === 422
@@ -34,28 +42,45 @@ export function RouteForm({ inputs, problems, refusal, onChange, onSubmit }: Rou
     <form className={styles.form} onSubmit={submit} noValidate>
       <div className={styles.fields}>
         {next && (
-          <ChoiceField
-            label="Start city"
-            value={inputs.from}
-            onChange={(from) => onChange({ from: from as City | '' })}
-            options={CITIES}
-            error={problems.from}
-          />
+          <div className={styles.grow}>
+            <ChoiceField
+              label="Start city"
+              value={inputs.from}
+              onChange={(from) => onChange({ from: from as City | '' })}
+              options={CITIES}
+              error={problems.from}
+            />
+          </div>
         )}
-        <TextField
-          label="Capacity"
-          digits
-          value={inputs.capacity}
-          onChange={(capacity) => onChange({ capacity })}
-          error={problems.capacity}
-          placeholder="Cargo weight your ship carries"
-        />
-        <div className={styles.legs}>
+        <div className={styles.grow}>
+          <TextField
+            label="Capacity"
+            digits
+            value={inputs.capacity}
+            onChange={(capacity) => onChange({ capacity })}
+            error={problems.capacity}
+            placeholder="Cargo weight your ship carries"
+          />
+        </div>
+        <div className={styles.choice}>
           <span className={styles.label}>Sailings, at most</span>
           <Segmented label="Sailings, at most" value={String(inputs.legs)} onChange={(legs) => onChange({ legs: Number(legs) })} options={LEGS} />
         </div>
+        <div className={styles.choice}>
+          <span className={styles.label}>Calculation mode</span>
+          <Segmented
+            label="Calculation mode"
+            value={inputs.stock}
+            onChange={(stock) => onChange({ stock })}
+            options={MODE_OPTIONS}
+            describedBy={helpId}
+          />
+          <p id={helpId} className={`${styles.help} ${inputs.stock === 'ignore' ? styles.warning : ''}`}>
+            {MODES[inputs.stock].help}
+          </p>
+        </div>
       </div>
-      {next ? (
+      {next && (
         <GoodsOnBoard
           goods={inputs.goods}
           capacity={inputs.capacity ? Number(inputs.capacity) : null}
@@ -63,11 +88,6 @@ export function RouteForm({ inputs, problems, refusal, onChange, onSubmit }: Rou
           rows={problems.rows}
           onChange={(goods) => onChange({ goods })}
         />
-      ) : (
-        <details className={styles.more} open={moreOpen || !inputs.useStock} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
-          <summary className={styles.summary}>More options</summary>
-          <Checkbox label="Limit purchases by stock" checked={inputs.useStock} onChange={(useStock) => onChange({ useStock })} />
-        </details>
       )}
       <ErrorText>{refusal && !refusedGoods && refusal.message}</ErrorText>
       <div>

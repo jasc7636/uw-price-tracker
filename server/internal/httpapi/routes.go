@@ -21,6 +21,13 @@ const (
 	maxRouteLimit     = 50
 )
 
+// stockModes maps the stock parameter to the route engine's modes.
+var stockModes = map[api.ListRoutesParamsStock]routes.Mode{
+	api.ListRoutesParamsStockIgnore:  routes.Ignore,
+	api.ListRoutesParamsStockCurrent: routes.Current,
+	api.ListRoutesParamsStockRestock: routes.Restock,
+}
+
 // ListRoutes returns the most profitable routes from the current cycle's
 // prices.
 func (s *Server) ListRoutes(ctx context.Context, req api.ListRoutesRequestObject) (api.ListRoutesResponseObject, error) {
@@ -42,7 +49,7 @@ func (s *Server) ListRoutes(ctx context.Context, req api.ListRoutesRequestObject
 	}
 
 	params := req.Params
-	r := routes.Request{Capacity: params.Capacity, Legs: defaultLegs, UseStock: true, Limit: defaultRouteLimit}
+	r := routes.Request{Capacity: params.Capacity, Legs: defaultLegs, Limit: defaultRouteLimit}
 	if r.Capacity < 1 {
 		return badRequest("capacity must be at least 1.")
 	}
@@ -64,8 +71,12 @@ func (s *Server) ListRoutes(ctx context.Context, req api.ListRoutesRequestObject
 		}
 		r.Limit = *params.Limit
 	}
-	if params.UseStock != nil {
-		r.UseStock = *params.UseStock
+	if params.Stock != nil {
+		mode, ok := stockModes[*params.Stock]
+		if !ok {
+			return badRequest(fmt.Sprintf("Unknown stock %q: use ignore, current or restock.", *params.Stock))
+		}
+		r.Stock = mode
 	}
 	if params.Items != nil {
 		r.OnBoard = map[string]int{}

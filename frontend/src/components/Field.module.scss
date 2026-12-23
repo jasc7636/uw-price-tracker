@@ -96,22 +96,6 @@
   color: $color-conflict;
 }
 
-.checkbox {
-  @include text-body($font-size-sm);
-  align-items: center;
-  color: $color-text;
-  cursor: pointer;
-  display: flex;
-  gap: $space-2;
-
-  input {
-    @include focusable;
-    accent-color: $color-accent;
-    height: $icon-md;
-    width: $icon-md;
-  }
-}
-
 .trigger {
   @extend %control;
   cursor: pointer;
@@ -168,7 +152,9 @@
   box-shadow: $shadow-inset;
   display: inline-flex;
   gap: $space-1;
-  height: $control-height;
+  max-width: 100%;
+  // Grows when a label wraps on a narrow screen.
+  min-height: $control-height;
   padding: $space-1;
 }
 
@@ -178,7 +164,7 @@
   @include focusable;
   border-radius: $radius-sm;
   color: $color-text-muted;
-  padding: 0 $space-3;
+  padding: $space-1 $space-3;
 
   &:hover {
     color: $color-text;

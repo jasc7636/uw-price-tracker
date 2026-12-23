@@ -13,12 +13,13 @@
 // the Sell tab or the Products Info popup alone has no stock. Any price can
 // be sold into.
 //
-// Quantities are limited by the free capacity and, when asked, by that
-// stock, so a sold-out good is then not bought. Each sailing's hold is
-// filled greedily by gain per unit of weight. Each visit to a city may buy
-// up to its current stock: what an earlier visit bought isn't subtracted,
-// since the game's refill tokens restock a city. Goods with an unknown
-// weight are left out.
+// Quantities are limited by the free capacity and by the request's Mode:
+// Ignore checks no stock, so sold-out goods are bought too; Current limits
+// a purchase by the stock last seen, Restock by the highest stock seen this
+// cycle. In both, a stock of 0 buys nothing, and each visit to a city may
+// buy up to that stock: what an earlier visit bought isn't subtracted.
+// Each sailing's hold is filled greedily by gain per unit of weight. Goods
+// with an unknown weight are left out.
 //
 // Every stop trades something, except a requested start city: a stop that
 // neither sells nor buys would be a detour. The last stop sells something.
@@ -56,9 +57,25 @@ type Request struct {
 	From     string         // start city; empty to start anywhere
 	Legs     int            // most sailings
 	OnBoard  map[string]int // goods already on board, by quantity
-	UseStock bool           // limit purchases by the current stock
+	Stock    Mode           // how a city's stock limits purchases
 	Limit    int            // most routes
 }
+
+// Mode is how a city's stock limits purchases. In every mode a good is
+// bought only where its stock is known. The zero value, Current, is the
+// default.
+type Mode int
+
+const (
+	// Current limits a purchase by the stock last seen. It must stay first,
+	// as the zero value.
+	Current Mode = iota
+	// Ignore doesn't check stock: only the capacity limits a purchase.
+	Ignore
+	// Restock limits a purchase by the highest stock seen this cycle, at
+	// every visit, as if the city were restocked each time.
+	Restock
+)
 
 // Trade is a sale or a purchase of one good at one stop.
 type Trade struct {
@@ -234,16 +251,21 @@ func (s *search) has(city, item string) bool {
 // purchaseLimit returns the most units of p's good that its city sells on a
 // visit, and whether it sells any. Only a price with a known stock is a buy
 // offer, since the Sell tab and the Products Info popup show prices of goods
-// a city may not sell. With UseStock the stock limits the quantity, so a
-// sold-out good isn't bought; without it, only the capacity does.
+// a city may not sell. The mode says which stock limits the quantity: in
+// Current and Restock a good without any isn't bought; in Ignore only the
+// capacity limits it.
 func (s *search) purchaseLimit(p prices.Price) (int, bool) {
+	stock := p.CurrentStock
+	if s.req.Stock == Restock {
+		stock = p.MaxStock
+	}
 	switch {
-	case p.CurrentStock == nil:
+	case p.CurrentStock == nil || stock == nil:
 		return 0, false
-	case !s.req.UseStock:
+	case s.req.Stock == Ignore:
 		return math.MaxInt, true
 	default:
-		return *p.CurrentStock, *p.CurrentStock > 0
+		return *stock, *stock > 0
 	}
 }
 
