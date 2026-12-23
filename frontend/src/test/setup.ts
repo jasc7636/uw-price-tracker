@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { createLocks } from './locks'
 import { server } from './server'
@@ -14,6 +14,11 @@ window.ResizeObserver ??= class {
 Element.prototype.hasPointerCapture ??= () => false
 Element.prototype.releasePointerCapture ??= () => {}
 Element.prototype.scrollIntoView ??= () => {}
+
+// Waits end as soon as what they wait for is there. The time they may take is
+// for slow or busy machines, where jsdom runs several times slower: 1 s, the
+// default, made tests fail that pass alone.
+configure({ asyncUtilTimeout: 5000 })
 
 // A request no handler answers fails the test: the app must only call the API.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))

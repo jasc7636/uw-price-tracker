@@ -47,6 +47,8 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['src/test/setup.ts'],
+      // Room for waits of up to 5 s (see the setup) on a busy machine. Passing tests don't take longer.
+      testTimeout: 20_000,
       restoreMocks: true,
       unstubGlobals: true,
     },
