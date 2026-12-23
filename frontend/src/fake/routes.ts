@@ -152,8 +152,11 @@ function search(prices: Price[], { capacity, from, legs, onBoard, stock, limit }
     })
 }
 
-/** The best routes for a query of GET /routes, or the error the server would answer. */
-export function findRoutes(prices: Price[], params: URLSearchParams): { status: 200; routes: Route[] } | Refusal {
+/**
+ * The best routes for a query of GET /routes, and how many sailings they were searched for, or the error the server
+ * would answer. The fake has no time limit: it searches every sailing asked for.
+ */
+export function findRoutes(prices: Price[], params: URLSearchParams): { status: 200; routes: Route[]; searchedLegs: number } | Refusal {
   const request = readRequest(params)
-  return 'status' in request ? request : { status: 200, routes: search(prices, request) }
+  return 'status' in request ? request : { status: 200, routes: search(prices, request), searchedLegs: request.legs }
 }

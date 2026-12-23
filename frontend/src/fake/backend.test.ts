@@ -657,6 +657,7 @@ describe('routes', () => {
     twoCities()
     expect(await routes('capacity=1000')).toEqual({
       valid_until: '2026-12-01T14:00:00.000Z',
+      searched_legs: 1,
       routes: [
         {
           rank: 1,
@@ -702,7 +703,10 @@ describe('routes', () => {
       Boston: { Tobacco: [500, 1000], Fish: [60, 1000] },
     })
     const tobacco = (quantity: number) => [{ item: 'Tobacco', quantity, price: 400, amount: quantity * 400 }]
-    const [best] = (await routes('capacity=1000&from=Lisbon&legs=3')).routes
+    const { routes: found, searched_legs } = await routes('capacity=1000&from=Lisbon&legs=3')
+    // The fake has no time limit: it searches every sailing asked for.
+    expect(searched_legs).toBe(3)
+    const [best] = found
     expect(best).toMatchObject({ net_gain: 2000 + 4000 + 1000 })
     expect(best!.stops.map((s) => [s.city, s.buy])).toEqual([
       ['Lisbon', tobacco(20)],

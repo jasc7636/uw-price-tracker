@@ -19,6 +19,12 @@
   }
 }
 
+.cutShort {
+  @include text-body;
+  color: $color-warning;
+  margin: 0 0 $space-4;
+}
+
 .more {
   align-items: center;
   display: flex;

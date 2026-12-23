@@ -584,7 +584,7 @@ paths:
         `current` they are ranked by `net_gain` too, but are found by a
         faster search that need not find the best ones; and once a second
         of searching has passed, routes sail no further, so they may
-        have fewer than `legs` sailings.
+        have fewer than `legs` sailings: `searched_legs` tells how many.
       x-roles: [member, admin]
       parameters:
         - name: capacity
@@ -1542,10 +1542,19 @@ components:
 
     RouteList:
       type: object
-      required: [valid_until, routes]
+      required: [valid_until, searched_legs, routes]
       properties:
         valid_until:
           $ref: '#/components/schemas/ValidUntil'
+        searched_legs:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: |
+            How many sailings the routes were searched for: `legs`, unless
+            the search in `current` mode ran out of time and stopped after
+            fewer. Then no route has more sailings than this.
+          example: 10
         routes:
           type: array
           items:

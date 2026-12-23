@@ -541,6 +541,37 @@ test('a route tells what to sell and then buy at every stop, and what it gains',
   ])
 })
 
+const CUT_SHORT = /^The search took too long and stopped early: these routes have at most \d+ sailings?, not the \d+ asked for\.$/
+
+test('routes cut short by the time limit say so, with how many sailings they have at most', async () => {
+  const { user } = openMarket('/routes?capacity=1000', THREE_CITIES)
+  await loaded()
+  expect(screen.queryByText(CUT_SHORT)).not.toBeInTheDocument()
+  const route = {
+    rank: 1,
+    net_gain: 2000,
+    gain_per_capacity: 2,
+    stops: [
+      { city: 'Lisbon', sell: [], buy: [{ item: 'Tobacco', quantity: 20, price: 400, amount: 8000 }] },
+      { city: 'Boston', sell: [{ item: 'Tobacco', quantity: 20, price: 500, amount: 10000 }], buy: [] },
+    ],
+    warnings: [],
+  }
+  server.use(
+    http.get('/api/v1/routes', () => HttpResponse.json({ valid_until: '2099-01-01T00:00:00Z', searched_legs: 6, routes: [route] }), {
+      once: true,
+    }),
+  )
+
+  await setSailings(user, '10')
+  await user.click(find())
+
+  expect(await screen.findByText(CUT_SHORT)).toHaveTextContent(
+    'The search took too long and stopped early: these routes have at most 6 sailings, not the 10 asked for.',
+  )
+  expect(cards()).toHaveLength(1)
+})
+
 test("a route shows its warnings", async () => {
   openAsMember('/routes?capacity=5000000')
   await loaded()

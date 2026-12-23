@@ -205,7 +205,10 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
   city on earlier visits. "Restocked" (`restock`) buys up to the highest stock seen
   this cycle at every visit, as if a restock ticket were used each time. In every
   mode a good is bought only where its stock is known. When no trade gains
-  anything, the page names what limits buying in the mode.
+  anything, the page names what limits buying in the mode. When the server's
+  search ran out of time (`searched_legs` below the sailings asked for), a line
+  in the warning colour above the routes says so, and how many sailings they
+  have at most.
 - **The address holds the question** the routes answer, so a link to it gives
   the same ones: `capacity`, `legs`, `stock=ignore` or `stock=restock` (an unknown
   value, or none, is Current stock; `use_stock` isn't read), and for "Next move"

@@ -113,18 +113,26 @@ type Route struct {
 	Warnings []string
 }
 
+// Found is the answer to a Request.
+type Found struct {
+	Routes []Route
+	// Legs is how many sailings the routes were searched for: the request's
+	// Legs, unless the time limit stopped the search after fewer.
+	Legs int
+}
+
 // Find returns the best routes by net gain, at most req.Limit of them; in
 // Current mode good ones, not necessarily the best.
 // weights holds every good's weight, nil while unknown.
-func Find(ps []prices.Price, weights map[string]*int, req Request) ([]Route, error) {
+func Find(ps []prices.Price, weights map[string]*int, req Request) (Found, error) {
 	s, err := newSearch(ps, weights, req)
 	if err != nil {
-		return nil, err
+		return Found{}, err
 	}
 	if req.Stock == Current {
 		return s.beam(), nil
 	}
-	return s.best(), nil
+	return Found{Routes: s.best(), Legs: req.Legs}, nil
 }
 
 // none marks a state from which no valid route continues; unknown, a state
@@ -550,8 +558,9 @@ func (s *search) best() []Route {
 // with the highest bounds, each with its keptPlans most promising plans; once
 // the request's time limit is up, it stops sailing on. The routes come out
 // ranked by net gain, each sequence once, but they need not be the best.
-func (s *search) beam() []Route {
+func (s *search) beam() Found {
 	start := s.now()
+	searched := s.req.Legs
 	level := s.starts()
 	for _, p := range level {
 		s.expand(p)
@@ -560,6 +569,7 @@ func (s *search) beam() []Route {
 	var done []*prefix
 	for stop := 0; stop < s.req.Legs && len(level) > 0; stop++ {
 		if stop > 0 && s.req.TimeLimit > 0 && s.now().Sub(start) >= s.req.TimeLimit {
+			searched = stop
 			break
 		}
 		var next []*prefix
@@ -581,11 +591,11 @@ func (s *search) beam() []Route {
 		}
 	}
 	slices.SortStableFunc(done, byBound)
-	out := []Route{}
+	var out []Route
 	for _, d := range done[:min(len(done), s.req.Limit)] {
 		out = append(out, s.route(d))
 	}
-	return out
+	return Found{Routes: out, Legs: searched}
 }
 
 // byBound orders prefixes by bound, highest first.

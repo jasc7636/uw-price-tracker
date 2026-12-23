@@ -66,4 +66,4 @@
 
 **Review fix:** pruning a beginning's plans used to happen before its route was finished, so a route that ends there could lose its best way of selling the goods on board (a test at `GET /routes` covers it). Now each beginning is finished with all its plans, then keeps the 2 that may gain most by sailing on.
 
-**Not done:** the member isn't told when routes were cut short by the time limit. With the timings above it shouldn't happen on today's market; it is in the spec's Out of Scope.
+**Follow-up:** the member is now told when routes were cut short. `GET /routes` answers with `searched_legs`, and the analyzer then shows "The search took too long and stopped early: these routes have at most *n* sailings, not the *m* asked for." The fake backend has no time limit and always answers with the `legs` asked for.

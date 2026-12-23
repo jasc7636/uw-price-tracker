@@ -89,6 +89,7 @@ Switching tabs keeps the capacity and the mode.
   - Any other value is a 400.
   - An old `use_stock` is ignored like any unknown parameter. It is not translated or refused specially.
 - **`legs`** now allows 1–10, with the default still 1. `limit` is unchanged at 1–50.
+- **`searched_legs`** is added to the answer, required: how many sailings the routes were searched for. It is `legs` unless the time limit in current mode cut the search short.
 - **The operation's description** explains the three modes:
   - the shared rule that a good is bought only where its stock is known
   - subtracting stock in `current` mode
@@ -163,6 +164,7 @@ Switching tabs keeps the capacity and the mode.
   - No stock limit: goods a city is known to *sell*
   - Current stock: goods a city is known to *have in stock*
   - Restocked: goods a city has *stocked this cycle*
+- **Routes cut short by the time limit say so.** When `searched_legs` is below the sailings asked for, a line in the warning colour above the routes reads "The search took too long and stopped early: these routes have at most *n* sailings, not the *m* asked for."
 
 ### Fake backend
 - **The fake `/routes` follows the contract.** It takes `stock` with the three values and refuses anything else with a 400, and `legs` goes up to 10.
@@ -210,7 +212,6 @@ Switching tabs keeps the capacity and the mode.
 ## Out of Scope
 
 - **Cancellation, a time limit in ignore and restock modes, or a committed benchmark for the route search.** The committed speed test with its 1 s bound guards those modes.
-- **Telling the member that routes were cut short** by the time limit.
 - **Lowering the 10-sailing maximum** depending on the measurement. The maximum is 10.
 - **Planning how to spend restock tickets**, e.g. using one only at some cities or only on repeat visits. Restocked mode assumes a ticket at every visit.
 - **Holding stock back on an early visit** for a later, more profitable one.

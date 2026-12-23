@@ -224,7 +224,7 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
         const { prices } = consensus(state, principal.allianceId, now)
         const answer = findRoutes(prices, new URL(request.url).searchParams)
         if (answer.status !== 200) return problem(answer.status, answer.type, answer.detail)
-        const body: RouteList = { valid_until: cycleAt(now).end.toISOString(), routes: answer.routes }
+        const body: RouteList = { valid_until: cycleAt(now).end.toISOString(), searched_legs: answer.searchedLegs, routes: answer.routes }
         return HttpResponse.json(body)
       }),
     ),

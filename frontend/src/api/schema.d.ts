@@ -262,7 +262,7 @@ export interface paths {
          *     `current` they are ranked by `net_gain` too, but are found by a
          *     faster search that need not find the best ones; and once a second
          *     of searching has passed, routes sail no further, so they may
-         *     have fewer than `legs` sailings.
+         *     have fewer than `legs` sailings: `searched_legs` tells how many.
          */
         get: operations["listRoutes"];
         put?: never;
@@ -711,6 +711,13 @@ export interface components {
         };
         RouteList: {
             valid_until: components["schemas"]["ValidUntil"];
+            /**
+             * @description How many sailings the routes were searched for: `legs`, unless
+             *     the search in `current` mode ran out of time and stopped after
+             *     fewer. Then no route has more sailings than this.
+             * @example 10
+             */
+            searched_legs: number;
             routes: components["schemas"]["Route"][];
         };
         /**

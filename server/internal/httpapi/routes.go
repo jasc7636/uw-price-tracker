@@ -108,8 +108,8 @@ func (s *Server) ListRoutes(ctx context.Context, req api.ListRoutesRequestObject
 		return nil, err
 	}
 
-	out := api.ListRoutes200JSONResponse{ValidUntil: cycle.End, Routes: make([]api.Route, 0, len(found))}
-	for i, route := range found {
+	out := api.ListRoutes200JSONResponse{ValidUntil: cycle.End, SearchedLegs: found.Legs, Routes: make([]api.Route, 0, len(found.Routes))}
+	for i, route := range found.Routes {
 		perCapacity := float32(math.Round(float64(route.NetGain)/float64(r.Capacity)*100) / 100)
 		stops := make([]api.RouteStop, 0, len(route.Stops))
 		for _, stop := range route.Stops {

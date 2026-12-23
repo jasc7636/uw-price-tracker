@@ -38,6 +38,13 @@ function whyNone(prices: Price[], { from, legs, onBoard, stock }: RouteQuestion)
   return `No trade gains anything: no good that a city ${BUYABLE[stock]}, and that fits your ship, sells for more in another one.`
 }
 
+/** Tells that the routes have fewer sailings than asked for, because the server's search ran out of time; null if not. */
+function cutShort(searchedLegs: number, { legs }: RouteQuestion): string | null {
+  if (searchedLegs >= legs) return null
+  const sailings = `${searchedLegs} ${searchedLegs === 1 ? 'sailing' : 'sailings'}`
+  return `The search took too long and stopped early: these routes have at most ${sailings}, not the ${legs} asked for.`
+}
+
 /** The routes that answer a question, and the prices they were made from. */
 function useRoutes(question: RouteQuestion) {
   const api = useApi()
@@ -53,11 +60,13 @@ function useRoutes(question: RouteQuestion) {
       }),
       api.listPrices(),
     ])
-    if (answer instanceof ApiError) return { refusal: answer, routes: [], hasMore: false, prices, valid_until }
-    const { routes } = answer
+    if (answer instanceof ApiError) {
+      return { refusal: answer, routes: [], searchedLegs: question.legs, hasMore: false, prices, valid_until }
+    }
+    const { routes, searched_legs: searchedLegs } = answer
     // One of the two may be from before a reset that just happened: then both are loaded again.
     const end = answer.valid_until < valid_until ? answer.valid_until : valid_until
-    return { refusal: null, routes, hasMore: routes.length === asked && asked < MAX_ROUTES, prices, valid_until: end }
+    return { refusal: null, routes, searchedLegs, hasMore: routes.length === asked && asked < MAX_ROUTES, prices, valid_until: end }
   }, [api, question])
   const { data, tryAgain, reload } = useCycleData(load, (found) => found.valid_until)
 
@@ -90,12 +99,15 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   if (data.status !== 'done') {
     return <LoadState status={data.status} loading="Looking for routes…" failed="The routes could not be loaded." onTryAgain={tryAgain} />
   }
-  const { routes, hasMore } = data.value
+  const { routes, searchedLegs, hasMore } = data.value
   // The form tells why.
   if (refusal) return null
+  const stopped = cutShort(searchedLegs, question)
+  const notice = stopped && <p className={styles.cutShort}>{stopped}</p>
   if (routes.length === 0) {
     return (
       <div className={styles.state}>
+        {notice}
         <p>{whyNone(prices, question)}</p>
         <ButtonLink href="/uploads" onPage>
           Upload screenshots
@@ -105,6 +117,7 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   }
   return (
     <>
+      {notice}
       <ol className={styles.routes} aria-label="Routes">
         {routes.map((route) => (
           <li key={route.stops.map((s) => s.city).join('|')}>

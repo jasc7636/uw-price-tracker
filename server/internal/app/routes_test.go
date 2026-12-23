@@ -31,8 +31,9 @@ type route struct {
 }
 
 type routeList struct {
-	ValidUntil string  `json:"valid_until"`
-	Routes     []route `json:"routes"`
+	ValidUntil   string  `json:"valid_until"`
+	SearchedLegs int     `json:"searched_legs"`
+	Routes       []route `json:"routes"`
 }
 
 func (h *harness) routes(token, query string) routeList {
@@ -213,14 +214,29 @@ func TestCurrentStockRoutesStopGrowingAfterASecond(t *testing.T) {
 		stop("Seville", []trade{tr("Fish", 200, 80)}, nil),
 	}}
 
+	searched := func(l routeList, want int) {
+		t.Helper()
+		if l.SearchedLegs != want {
+			t.Errorf("searched_legs = %d, want %d", l.SearchedLegs, want)
+		}
+	}
+
 	// Every reading of the clock takes a second: after the first sailing the
 	// search's second is up, and it answers with the routes found so far.
 	h.clock.AdvanceOnEveryRead(time.Second)
-	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2").Routes, there)
+	cut := h.routes(token, "capacity=1000&from=Seville&legs=2")
+	wantRoutes(t, cut.Routes, there)
+	searched(cut, 1)
 	// The exact search of the other modes has no time limit.
-	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2&stock=restock").Routes, andBack, there)
+	restocked := h.routes(token, "capacity=1000&from=Seville&legs=2&stock=restock")
+	wantRoutes(t, restocked.Routes, andBack, there)
+	searched(restocked, 2)
 	h.clock.AdvanceOnEveryRead(0)
-	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2").Routes, andBack, there)
+	full := h.routes(token, "capacity=1000&from=Seville&legs=2")
+	wantRoutes(t, full.Routes, andBack, there)
+	searched(full, 2)
+	// Sailings without a route to them were searched all the same.
+	searched(h.routes(token, "capacity=1000&from=Seville&legs=10"), 10)
 }
 
 func TestPurchasesAreLimitedByTheCurrentStockUnlessStockIsIgnored(t *testing.T) {
