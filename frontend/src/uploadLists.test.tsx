@@ -30,7 +30,9 @@ function backendWithUploads(count: number) {
   const [first] = backend.state.observations
   for (let i = 1; i <= count - SEED_MEDIA.length; i++) {
     const uploaded_at = new Date(Date.parse(first!.uploaded_at) - i * 60_000).toISOString()
-    backend.state.observations.push({ ...first!, id: `01JE${String(i).padStart(22, '0')}`, file_name: `old-${i}.png`, uploaded_at, readings: [] })
+    // Captured in the same price cycle as the first one.
+    const captured_at = new Date(Date.parse(first!.captured_at) - i * 1000).toISOString()
+    backend.state.observations.push({ ...first!, id: `01JE${String(i).padStart(22, '0')}`, file_name: `old-${i}.png`, uploaded_at, captured_at, readings: [] })
   }
   return backend
 }
@@ -53,6 +55,20 @@ test('all uploads of the alliance are listed, newest first, and more are loaded 
   expect((await rows('All uploads')).slice(48, 52)).toEqual(['old-43.png', 'old-44.png', 'old-45.png', 'old-46.png'])
   expect(sentQueries(requests)).toEqual([{}, { cursor: expect.any(String) }])
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+})
+
+test('the newest capture comes first, also when it was uploaded before older ones', async () => {
+  const backend = createFakeBackend()
+  const newest = backend.state.observations.at(-1)!
+  // Uploaded last, but taken before every other one.
+  newest.captured_at = new Date(Math.min(...backend.state.observations.map((o) => Date.parse(o.captured_at))) - 60_000).toISOString()
+  const { user } = openAsMember('/uploads', { backend })
+
+  await user.click(screen.getByRole('tab', { name: 'All uploads' }))
+
+  const shown = await rows('All uploads')
+  expect(shown).toHaveLength(SEED_MEDIA.length)
+  expect(shown.at(-1)).toBe(newest.file_name)
 })
 
 test('the open tab is kept in the URL, and Back leads to the one before', async () => {

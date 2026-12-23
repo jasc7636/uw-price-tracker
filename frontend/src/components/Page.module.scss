@@ -9,6 +9,23 @@
   padding: $space-6 $space-4 $space-16 * 1.5;
 }
 
+.header {
+  align-items: start;
+  display: flex;
+  gap: $space-3;
+  justify-content: space-between;
+}
+
+.heading {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: $space-2;
+}
+
 .title {
   @include text-display($font-size-2xl);
   color: $color-page-heading;

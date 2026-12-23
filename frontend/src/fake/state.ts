@@ -84,7 +84,7 @@ export interface ObservationFilter {
 }
 
 /** A place in the list: after the upload with this time and ID, whether or not it still exists. */
-export type Cursor = Pick<StoredObservation, 'uploaded_at' | 'id'>
+export type Cursor = Pick<StoredObservation, 'captured_at' | 'id'>
 
 const readingKey = (observationId: string, readingId: string) => `${observationId}/${readingId}`
 
@@ -235,19 +235,20 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
   }
 }
 
-export const writeCursor = ({ uploaded_at, id }: Cursor) => btoa(`${uploaded_at}|${id}`)
+export const writeCursor = ({ captured_at, id }: Cursor) => btoa(`${captured_at}|${id}`)
 
 /** The place a cursor stands for; null when writeCursor() didn't make it. */
 export function readCursor(text: string): Cursor | null {
   try {
-    const [uploaded_at, id] = atob(text).split('|')
-    return uploaded_at && id ? { uploaded_at, id } : null
+    const [captured_at, id] = atob(text).split('|')
+    return captured_at && id ? { captured_at, id } : null
   } catch {
     return null
   }
 }
 
-const newestFirst = (a: Cursor, b: Cursor) => b.uploaded_at.localeCompare(a.uploaded_at) || b.id.localeCompare(a.id)
+/** Newest capture first, as the server orders them. */
+const newestFirst = (a: Cursor, b: Cursor) => Date.parse(b.captured_at) - Date.parse(a.captured_at) || b.id.localeCompare(a.id)
 
 /** The part of a list, newest first, that comes after the cursor; all of it without one. */
 export const listAfter = (list: StoredObservation[], cursor: Cursor | null) =>

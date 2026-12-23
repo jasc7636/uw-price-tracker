@@ -122,6 +122,9 @@ the user navigates. Pages use it through `useUploads()`.
   token that covers it, or else the admin token.
 - **Why an upload failed** isn't in the list's answer, so a failed row loads its
   upload.
+- **The order** is the server's for every list: newest capture first, so a
+  corrected capture time moves an upload. "My uploads" sorts the same way. In a
+  row, the disputed readings and "from an earlier cycle" are bold.
 - **The lists** are tabs: `?tab=all` and, for admins, `?tab=review`; without
   `tab` it is "My uploads". `src/lib/uploadsView.ts` reads and writes the query
   string, with the filters of "All uploads" (`city`, `status`,
@@ -160,7 +163,22 @@ loads it.
 
 ### Correcting an upload
 
-Its uploader and admins have "Edit" and "Delete upload" on the page.
+Its uploader and admins have "Delete upload" next to the file name (only its
+trash icon on a phone), and Edit and Delete in the top right corner of each
+reading's card, where they stay in view while the list scrolls.
+
+- **Editing starts** with the first Edit or Delete of a card, the pencil next to
+  the capture time, or "Add a missing reading", and lasts until the changes are
+  saved or discarded with the bar at the bottom. Edit opens only the inputs of
+  its own card. Delete strikes the card through, and Restore brings it back as
+  it was: open or not. A button that goes away leaves the focus on what took
+  its place. "Delete upload" waits while there are unsaved changes.
+- **A new price brings its percentage along** (`withValue()` in
+  `src/lib/draft.ts`): the percentage the game would show for it, rounded with
+  halves up as the server checks it (`percentOf()` in `src/lib/rules.ts`, from
+  the base prices of the shared rules file). It can still be changed by hand. A
+  price has one percentage, but a percentage fits several prices, so nothing
+  follows a new percentage.
 
 - **The draft** (`src/lib/draft.ts`) holds what isn't saved: changed inputs,
   deleted and added readings, and a new capture time. An input with its saved
@@ -183,8 +201,8 @@ Its uploader and admins have "Edit" and "Delete upload" on the page.
   another tab that switches the alliance, and opening an alliance's link in the
   same tab.
 - **Many inputs:** a recording can have over a hundred readings, so city and good
-  are the browser's own selects, and a `ReadingEditor` renders only when its own
-  props change. Keep the functions it gets stable.
+  are the browser's own selects, and a `ReadingCard` or `ReadingEditor` renders
+  only when its own props change. Keep the functions they get stable.
 
 ## Analyzer
 

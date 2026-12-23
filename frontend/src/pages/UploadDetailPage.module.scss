@@ -14,6 +14,13 @@
   gap: $space-2;
 }
 
+.times {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 $space-1;
+}
+
 .cities {
   color: $color-page-text;
   font-weight: $weight-bold;

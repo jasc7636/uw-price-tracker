@@ -20,9 +20,16 @@ import { useUploads } from './UploadsProvider'
 export interface UploadEditor {
   /** It can't be edited now, because it isn't read yet. */
   busy: boolean
+  /** There is a draft, maybe still without changes: from the first card that was opened, or the first change, until it is saved or dropped. */
   editing: boolean
-  /** Starts to edit, without any changes. */
-  start: () => void
+  /** The readings whose inputs are shown. */
+  opened: string[]
+  /** Whether the input of the capture time is shown. */
+  timeOpened: boolean
+  /** Shows the inputs of a reading, and starts to edit if that hasn't started yet. Always the same function. */
+  open: (readingId: string) => void
+  /** Shows the input of the capture time, and starts to edit if that hasn't started yet. */
+  openTime: () => void
   /** Stops to edit, and drops the changes. */
   stop: () => void
   draft: Draft
@@ -33,7 +40,11 @@ export interface UploadEditor {
   error: string | null
   /** Why editing ended without the changes being saved. It stays until the upload is edited again. */
   notice: string | null
-  /** Changes the draft. Always the same function. `readingId`: the reading it is about, whose problems are out of date then. Null: none. */
+  /**
+   * Changes the draft, and starts to edit if that hasn't started yet. Always
+   * the same function. `readingId`: the reading it is about, whose problems
+   * are out of date then. Null: none.
+   */
   change: (readingId: string | null, next: (draft: Draft) => Draft) => void
   changeCapturedAt: (value: string) => void
   save: () => void
@@ -58,6 +69,8 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
   const api = useApi()
   const { updateUpload } = useUploads()
   const [editing, setEditing] = useState(false)
+  const [opened, setOpened] = useState<string[]>([])
+  const [timeOpened, setTimeOpened] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [problems, setProblems] = useState(NO_PROBLEMS)
   const [error, setError] = useState<string | null>(null)
@@ -70,6 +83,8 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
 
   const restart = (edit: boolean, why: string | null = null) => {
     setEditing(edit)
+    setOpened([])
+    setTimeOpened(false)
     setDraft(EMPTY_DRAFT)
     setProblems(NO_PROBLEMS)
     setError(null)
@@ -83,7 +98,26 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
     if (failure) onOutdated()
   }
 
+  // Without a draft, the draft is empty: starting to edit only needs to say so. What became of the last one is history then.
+  const begin = useCallback(() => {
+    setEditing(true)
+    setNotice(null)
+  }, [])
+  const open = useCallback(
+    (readingId: string) => {
+      begin()
+      setOpened((before) => (before.includes(readingId) ? before : [...before, readingId]))
+    },
+    [begin],
+  )
+  const openTime = () => {
+    begin()
+    setTimeOpened(true)
+  }
+
   const change = useCallback<UploadEditor['change']>((readingId, next) => {
+    setEditing(true)
+    setNotice(null)
     setDraft(next)
     setError(null)
     if (readingId !== null) setProblems((old) => ({ ...old, readings: { ...old.readings, [readingId]: undefined } }))
@@ -148,7 +182,10 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
   return {
     busy: isPending(upload) || busyUpload === upload,
     editing,
-    start: () => restart(true),
+    opened,
+    timeOpened,
+    open,
+    openTime,
     stop,
     draft,
     count: countChanges(draft),

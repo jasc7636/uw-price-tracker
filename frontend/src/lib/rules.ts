@@ -3,6 +3,7 @@ import type { City, Item } from '../api/types'
 import rules from '../../../rules/rules.json'
 
 const WEIGHTS = new Map<string, number | null>(rules.items.map((i) => [i.name, i.weight]))
+const BASE_PRICES = new Map<string, number | null>(rules.items.map((i) => [i.name, i.base_price]))
 
 /** Every city, A–Z. */
 export const CITIES = [...rules.cities].sort() as City[]
@@ -22,4 +23,15 @@ export function unitWeight(item: Item): number | null {
 export function stockWeight(item: Item, stock: number | null | undefined): number | null {
   const weight = unitWeight(item)
   return stock == null || weight == null ? null : stock * weight
+}
+
+/**
+ * The percentage of the base price the game shows for a price: rounded, with
+ * halves rounded up, as the server checks it (`price_check` `rounded_pct`).
+ * Null for a name that isn't a good, or a good whose base price isn't known.
+ */
+export function percentOf(item: string, price: number): number | null {
+  const base = BASE_PRICES.get(item)
+  // In whole numbers, so that a half is exact: round(100p / b) = floor((200p + b) / 2b).
+  return base ? Math.floor((200 * price + base) / (2 * base)) : null
 }

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useLocation } from 'wouter'
 import type { Observation } from '../api/types'
 import { isPending } from '../uploads/myUploads'
@@ -9,8 +9,15 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { ErrorText } from './ErrorText'
 import styles from './UploadActions.module.scss'
 
-/** Deletes the upload after a confirm, and leads to the list. */
-function DeleteUpload({ upload: { id, file_name }, onFailed }: { upload: Observation; onFailed: (failed: boolean) => void }) {
+interface DeleteUploadProps {
+  upload: Observation
+  /** It can't be deleted now: there are changes that aren't saved. */
+  disabled: boolean
+  onFailed: (failed: boolean) => void
+}
+
+/** Deletes the upload after a confirm, and leads to the list. It goes next to the title. */
+export function DeleteUpload({ upload: { id, file_name }, disabled, onFailed }: DeleteUploadProps) {
   const { deleteUpload } = useUploads()
   const [, navigate] = useLocation()
   const [step, setStep] = useState<'idle' | 'asking' | 'deleting'>('idle')
@@ -31,8 +38,9 @@ function DeleteUpload({ upload: { id, file_name }, onFailed }: { upload: Observa
 
   return (
     <>
-      <Button variant="danger" disabled={step === 'deleting'} onClick={() => setStep('asking')}>
-        Delete upload
+      <Button variant="danger" icon="trash" aria-label="Delete upload" disabled={disabled || step === 'deleting'} onClick={() => setStep('asking')}>
+        {/* A phone needs the room for the file name. */}
+        <span className={styles.deleteLabel}>Delete upload</span>
       </Button>
       {step === 'asking' && (
         <ConfirmDialog title="Delete this upload?" confirmLabel="Delete" danger onConfirm={() => void remove()} onCancel={() => setStep('idle')}>
@@ -43,38 +51,37 @@ function DeleteUpload({ upload: { id, file_name }, onFailed }: { upload: Observa
   )
 }
 
-interface UploadActionsProps {
+interface UploadNoticesProps {
   upload: Observation
   editor: UploadEditor
+  /** The ID of the hint while it can't be edited, which the disabled buttons point to. */
+  hintId: string
+  /** Whether deleting it failed. */
+  deleteFailed: boolean
   /** Loads the upload again. */
   onCheck: () => void
 }
 
-/** What its uploader and admins can do with an upload. */
-export function UploadActions({ upload, editor: { busy, notice, start }, onCheck }: UploadActionsProps) {
-  const hintId = useId()
-  const [failed, setFailed] = useState(false)
+/** For its uploader and admins: why the upload can't be edited now, and what went wrong with editing or deleting it. */
+export function UploadNotices({ upload, editor: { busy, notice }, hintId, deleteFailed, onCheck }: UploadNoticesProps) {
+  if (!busy && !notice && !deleteFailed) return null
   return (
     <div className={styles.actions}>
-      <div className={styles.row}>
-        <Button icon="pencil" onPage disabled={busy} aria-describedby={busy ? hintId : undefined} onClick={start}>
-          Edit
-        </Button>
-        {busy && (
+      {busy && (
+        <div className={styles.row}>
           <p id={hintId} className={styles.hint}>
             Editable once processing is done
           </p>
-        )}
-        {/* The page doesn't know yet that it is being processed. Once it does, it has such a button itself. */}
-        {busy && !isPending(upload) && (
-          <Button onPage onClick={onCheck}>
-            Check again
-          </Button>
-        )}
-        <DeleteUpload upload={upload} onFailed={setFailed} />
-      </div>
+          {/* The page doesn't know yet that it is being processed. Once it does, it has such a button itself. */}
+          {!isPending(upload) && (
+            <Button onPage onClick={onCheck}>
+              Check again
+            </Button>
+          )}
+        </div>
+      )}
       <ErrorText>{notice}</ErrorText>
-      <ErrorText>{failed && 'The upload could not be deleted. Try again.'}</ErrorText>
+      <ErrorText>{deleteFailed && 'The upload could not be deleted. Try again.'}</ErrorText>
     </div>
   )
 }

@@ -45,13 +45,6 @@ function openUpload({ uploader = true, role = 'member', id = BOSTON.id, backend 
   return renderApp(`/uploads/${id}`, { backend })
 }
 
-/** Opens the page of an upload and starts to edit it. */
-async function editUpload(options?: Options) {
-  const app = openUpload(options)
-  await app.user.click(await screen.findByRole('button', { name: 'Edit' }))
-  return app
-}
-
 /** The card of a reading. */
 const card = async (name: string) => within(await screen.findByRole('listitem', { name }))
 const bar = () => within(screen.getByRole('region', { name: 'Changes' }))
@@ -64,9 +57,14 @@ async function saveAll(user: User) {
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Changes' })).not.toBeInTheDocument())
 }
 
-type User = Awaited<ReturnType<typeof editUpload>>['user']
-/** Types a value into a field of a reading, in place of what it has. */
+type User = ReturnType<typeof openUpload>['user']
+/** Opens the inputs of a reading with the Edit in the corner of its card. */
+async function edit(user: User, reading: string) {
+  await user.click((await card(reading)).getByRole('button', { name: 'Edit reading' }))
+}
+/** Types a value into a field of a reading, in place of what it has. Opens its inputs first when they aren't. */
 async function fill(user: User, reading: string, field: string, value: string) {
+  if (!(await card(reading)).queryByLabelText(field)) await edit(user, reading)
   const input = (await card(reading)).getByLabelText(field)
   await user.clear(input)
   await user.type(input, value)
@@ -74,19 +72,19 @@ async function fill(user: User, reading: string, field: string, value: string) {
 
 // ---- Who may edit ----
 
-test('a member who did not upload it sees no Edit', async () => {
+test('a member who did not upload it can change nothing', async () => {
   openUpload({ uploader: false })
 
   await card('Diamonds in Boston')
-  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Delete upload' })).not.toBeInTheDocument()
+  for (const name of ['Edit reading', 'Delete reading', 'Delete upload', 'Change the capture time', 'Add a missing reading']) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
 })
 
 test('its uploader corrects a reading with the edit token, and the answer replaces the page', async () => {
-  const { user, requests } = await editUpload()
+  const { user, requests } = openUpload()
 
   await fill(user, 'Diamonds in Boston', 'Price', '1200')
-  await fill(user, 'Diamonds in Boston', 'Percent', '100')
   await saveAll(user)
 
   const diamonds = await card('Diamonds in Boston')
@@ -100,7 +98,7 @@ test('its uploader corrects a reading with the edit token, and the answer replac
 })
 
 test('an admin edits without an edit token', async () => {
-  const { user, requests } = await editUpload({ uploader: false, role: 'admin' })
+  const { user, requests } = openUpload({ uploader: false, role: 'admin' })
 
   await fill(user, 'Pearls in Boston', 'Stock', '7000')
   await saveAll(user)
@@ -111,8 +109,31 @@ test('an admin edits without an edit token', async () => {
 
 // ---- Editing ----
 
+test('Edit opens the inputs of its reading alone, which stays in place', async () => {
+  const { user } = openUpload()
+  await edit(user, 'Diamonds in Boston')
+
+  const diamonds = await card('Diamonds in Boston')
+  expect(diamonds.getByLabelText('City')).toHaveFocus()
+  expect((await card('Pearls in Boston')).queryByLabelText('City')).not.toBeInTheDocument()
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+  // Neither the media nor the card was scrolled to.
+  expect(scrolledTo).toEqual([])
+  expect(location.search).toBe('?reading=r_01')
+
+  // The next one opens too, and the first stays open.
+  await edit(user, 'Pearls in Boston')
+  expect((await card('Pearls in Boston')).getByLabelText('City')).toHaveFocus()
+  expect(diamonds.getByLabelText('City')).toBeInTheDocument()
+
+  await user.click(bar().getByRole('button', { name: 'Stop editing' }))
+  expect((await card('Diamonds in Boston')).queryByLabelText('City')).not.toBeInTheDocument()
+  expect((await card('Diamonds in Boston')).getByRole('button', { name: 'Edit reading' })).toBeInTheDocument()
+})
+
 test('changed fields say what they were, and what the OCR read stays next to each input', async () => {
-  const { user } = await editUpload()
+  const { user } = openUpload()
+  await edit(user, 'Diamonds in Boston')
   const diamonds = await card('Diamonds in Boston')
   expect(diamonds.getByLabelText('City')).toHaveValue('Boston')
   expect(diamonds.getByLabelText('Good')).toHaveValue('Diamonds')
@@ -133,9 +154,47 @@ test('changed fields say what they were, and what the OCR read stays next to eac
   expect(bar().getByText('No changes yet')).toBeInTheDocument()
 })
 
+test('a new price brings its percentage along, which can still be changed by hand', async () => {
+  const { user, requests } = openUpload()
+  await edit(user, 'Diamonds in Boston')
+  const diamonds = await card('Diamonds in Boston')
+
+  // Diamonds have the base price 1200: 1300 is 108.3 %, shown as 108 %.
+  await fill(user, 'Diamonds in Boston', 'Price', '1300')
+  expect(diamonds.getByLabelText('Percent')).toHaveValue('108')
+  expect(diamonds.getByLabelText('Percent')).toHaveAccessibleDescription(/^was 102%/)
+  // Halves are rounded up, as the game does: 1206 is 100.5 %.
+  await fill(user, 'Diamonds in Boston', 'Price', '1206')
+  expect(diamonds.getByLabelText('Percent')).toHaveValue('101')
+  // Without a price the percentage stays.
+  await user.clear(diamonds.getByLabelText('Price'))
+  expect(diamonds.getByLabelText('Percent')).toHaveValue('101')
+
+  await fill(user, 'Diamonds in Boston', 'Price', '1300')
+  await fill(user, 'Diamonds in Boston', 'Percent', '109')
+  expect(diamonds.getByLabelText('Price')).toHaveValue('1300')
+  await user.click(save())
+
+  expect(await patches(requests)[0]!.json()).toEqual({ readings: [{ id: 'r_01', price: 1300, price_pct: 109 }] })
+})
+
+test('without a good, a new price leaves the percentage as it is', async () => {
+  const { user } = openUpload({ id: BOSTON_LATER.id })
+  const [closed] = await screen.findAllByRole('listitem', { name: 'Unknown good in Boston' })
+  await user.click(within(closed!).getByRole('button', { name: 'Edit reading' }))
+  const [unknown] = screen.getAllByRole('listitem', { name: 'Unknown good in Boston' })
+  const before = within(unknown!).getByLabelText<HTMLInputElement>('Percent').value
+
+  await user.type(within(unknown!).getByLabelText('Price'), '5')
+
+  expect(within(unknown!).getByLabelText('Percent')).toHaveValue(before)
+})
+
 test('city and good are chosen from the names of the game', async () => {
-  const { user, requests } = await editUpload({ id: BOSTON_LATER.id })
-  const [unknown] = await screen.findAllByRole('listitem', { name: 'Unknown good in Boston' })
+  const { user, requests } = openUpload({ id: BOSTON_LATER.id })
+  const [closed] = await screen.findAllByRole('listitem', { name: 'Unknown good in Boston' })
+  await user.click(within(closed!).getByRole('button', { name: 'Edit reading' }))
+  const [unknown] = screen.getAllByRole('listitem', { name: 'Unknown good in Boston' })
   const good = within(unknown!).getByLabelText('Good')
   expect(within(good).getAllByRole('option')).toHaveLength(21)
   // Chosen by mistake, it can be taken back.
@@ -154,7 +213,9 @@ test('city and good are chosen from the names of the game', async () => {
 })
 
 test('the stock can be set to sold out, and to unknown', async () => {
-  const { user, requests } = await editUpload()
+  const { user, requests } = openUpload()
+  await edit(user, 'Diamonds in Boston')
+  await edit(user, 'Leather in Boston')
   const diamonds = await card('Diamonds in Boston')
   const leather = await card('Leather in Boston')
   expect(leather.getByRole('button', { name: 'Sold out' })).toHaveAttribute('aria-pressed', 'true')
@@ -175,7 +236,8 @@ test('the stock can be set to sold out, and to unknown', async () => {
 })
 
 test('an input selects its reading, but only the name of the reading leads to the media', async () => {
-  const { user } = await editUpload()
+  const { user } = openUpload()
+  await edit(user, 'Pearls in Boston')
   const pearls = await card('Pearls in Boston')
 
   await user.click(pearls.getByLabelText('Price'))
@@ -187,16 +249,17 @@ test('an input selects its reading, but only the name of the reading leads to th
 })
 
 test('a draft with one change, one deletion and one addition is one PATCH with three entries', async () => {
-  const { user, requests } = await editUpload()
+  const { user, requests } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   await user.click((await card('Bananas in Boston')).getByRole('button', { name: 'Delete reading' }))
-  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  await user.click(await screen.findByRole('button', { name: 'Add a missing reading' }))
   // The whole upload is of Boston.
   expect((await card('New reading 1')).getByLabelText('City')).toHaveValue('Boston')
   expect((await card('New reading 1')).getByLabelText('Good')).toHaveFocus()
   await user.selectOptions((await card('New reading 1')).getByLabelText('Good'), 'Tin')
+  // Tin has the base price 350.
   await fill(user, 'New reading 1', 'Price', '350')
-  await fill(user, 'New reading 1', 'Percent', '100')
+  expect((await card('New reading 1')).getByLabelText('Percent')).toHaveValue('100')
   expect(bar().getByText('3 changes')).toBeInTheDocument()
 
   await saveAll(user)
@@ -216,23 +279,46 @@ test('a draft with one change, one deletion and one addition is one PATCH with t
 })
 
 test('a deleted reading is struck through until it is saved, and can be restored with its changes', async () => {
-  const { user } = await editUpload()
+  const { user } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   const diamonds = await card('Diamonds in Boston')
 
   await user.click(diamonds.getByRole('button', { name: 'Delete reading' }))
   expect(diamonds.getAllByRole('deletion')[0]).toHaveTextContent('Diamonds in Boston')
   expect(diamonds.queryByLabelText('Stock')).not.toBeInTheDocument()
+  expect(diamonds.getByRole('button', { name: 'Restore' })).toHaveFocus()
   expect(bar().getByText('1 change')).toBeInTheDocument()
 
   await user.click(diamonds.getByRole('button', { name: 'Restore' }))
   expect(diamonds.queryByRole('deletion')).not.toBeInTheDocument()
   expect(diamonds.getByLabelText('Stock')).toHaveValue('600')
+  expect(diamonds.getByRole('button', { name: 'Delete reading' })).toHaveFocus()
+})
+
+test('Delete in the corner of a card that is not open deletes it with the next save, without opening it', async () => {
+  const { user, requests } = openUpload()
+  const pearls = () => card('Pearls in Boston')
+
+  await user.click((await pearls()).getByRole('button', { name: 'Delete reading' }))
+  expect((await pearls()).getAllByRole('deletion')[0]).toHaveTextContent('Pearls in Boston')
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+  expect(scrolledTo).toEqual([])
+
+  // Restored, it is as before: not open.
+  await user.click((await pearls()).getByRole('button', { name: 'Restore' }))
+  expect((await pearls()).queryByLabelText('Stock')).not.toBeInTheDocument()
+  expect((await pearls()).getByRole('button', { name: 'Edit reading' })).toHaveFocus()
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+
+  await user.click((await pearls()).getByRole('button', { name: 'Delete reading' }))
+  await saveAll(user)
+  expect(screen.queryByRole('listitem', { name: 'Pearls in Boston' })).not.toBeInTheDocument()
+  expect(await patches(requests)[0]!.json()).toEqual({ readings: [{ id: 'r_05', delete: true }] })
 })
 
 test('an added reading can be removed again, and Discard drops every change', async () => {
-  const { user, requests } = await editUpload()
-  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  const { user, requests } = openUpload()
+  await user.click(await screen.findByRole('button', { name: 'Add a missing reading' }))
   await user.click((await card('New reading 1')).getByRole('button', { name: 'Remove' }))
   expect(bar().getByText('No changes yet')).toBeInTheDocument()
 
@@ -240,7 +326,7 @@ test('an added reading can be removed again, and Discard drops every change', as
   await user.click(bar().getByRole('button', { name: 'Discard' }))
 
   expect((await card('Diamonds in Boston')).getByRole('row', { name: 'Stock 598 598 100%' })).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await edit(user, 'Diamonds in Boston')
   expect((await card('Diamonds in Boston')).getByLabelText('Stock')).toHaveValue('598')
   expect(patches(requests)).toHaveLength(0)
 })
@@ -248,9 +334,10 @@ test('an added reading can be removed again, and Discard drops every change', as
 // ---- What the server refuses ----
 
 test('a 422 is shown on its field, and the changes are kept', async () => {
-  const { user, requests } = await editUpload()
+  const { user, requests } = openUpload()
   await fill(user, 'Agate in Boston', 'Stock', '7')
   await fill(user, 'Diamonds in Boston', 'Price', '1300')
+  await fill(user, 'Diamonds in Boston', 'Percent', '102')
 
   await user.click(save())
 
@@ -272,9 +359,9 @@ test('a 422 is shown on its field, and the changes are kept', async () => {
 })
 
 test('an error of an added reading is shown on that one', async () => {
-  const { user } = await editUpload()
+  const { user } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
-  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  await user.click(await screen.findByRole('button', { name: 'Add a missing reading' }))
   await user.selectOptions((await card('New reading 1')).getByLabelText('Good'), 'Tin')
   await fill(user, 'New reading 1', 'Price', '350')
   await fill(user, 'New reading 1', 'Percent', '120')
@@ -296,7 +383,7 @@ test('a 400 and an error of a whole reading are shown too', async () => {
       HttpResponse.json({ type: '/problems/bad-request', title: 'Bad Request', status: 400, errors }, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
     ),
   )
-  const { user } = await editUpload({ backend })
+  const { user } = openUpload({ backend })
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
 
   await user.click(save())
@@ -306,9 +393,10 @@ test('a 400 and an error of a whole reading are shown too', async () => {
 })
 
 test('values that are missing are asked for before anything is sent', async () => {
-  const { user, requests } = await editUpload()
+  const { user, requests } = openUpload()
+  await edit(user, 'Diamonds in Boston')
   await user.clear((await card('Diamonds in Boston')).getByLabelText('Price'))
-  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  await user.click(await screen.findByRole('button', { name: 'Add a missing reading' }))
 
   await user.click(save())
 
@@ -324,7 +412,7 @@ test('values that are missing are asked for before anything is sent', async () =
 test('when the server can not be reached, the changes are kept to try again', async () => {
   const backend = createFakeBackend()
   backend.handlers.unshift(http.patch('/api/v1/observations/:oid', () => HttpResponse.error(), { once: true }))
-  const { user } = await editUpload({ backend })
+  const { user } = openUpload({ backend })
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
 
   await user.click(save())
@@ -336,11 +424,10 @@ test('when the server can not be reached, the changes are kept to try again', as
 
 test('changes that were saved without an answer are not saved twice', async () => {
   const backend = createFakeBackend()
-  const { user, requests } = await editUpload({ backend })
-  await user.click(screen.getByRole('button', { name: 'Add a missing reading' }))
+  const { user, requests } = openUpload({ backend })
+  await user.click(await screen.findByRole('button', { name: 'Add a missing reading' }))
   await user.selectOptions((await card('New reading 1')).getByLabelText('Good'), 'Tin')
   await fill(user, 'New reading 1', 'Price', '350')
-  await fill(user, 'New reading 1', 'Percent', '100')
   // The request arrives, but its answer gets lost.
   server.use(
     http.patch('/api/v1/observations/:oid', async ({ request }) => {
@@ -359,7 +446,7 @@ test('changes that were saved without an answer are not saved twice', async () =
 })
 
 test('after changes were refused, Discard shows the upload as it is now', async () => {
-  const { user, backend } = await editUpload()
+  const { user, backend } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   backend.state.observations[0]!.readings.shift()
   await user.click(save())
@@ -371,7 +458,7 @@ test('after changes were refused, Discard shows the upload as it is now', async 
 })
 
 test('an upload that was deleted in the meantime says so', async () => {
-  const { user, backend } = await editUpload()
+  const { user, backend } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   backend.state.observations.shift()
 
@@ -386,13 +473,14 @@ test.each(['queued', 'processing'] as const)('while it is %s, it can not be edit
   Object.assign(backend.state.observations[0]!, { status, readings: [] })
   openUpload({ backend })
 
-  const edit = await screen.findByRole('button', { name: 'Edit' })
-  expect(edit).toBeDisabled()
-  expect(edit).toHaveAccessibleDescription('Editable once processing is done')
+  const time = await screen.findByRole('button', { name: 'Change the capture time' })
+  expect(time).toBeDisabled()
+  expect(time).toHaveAccessibleDescription('Editable once processing is done')
+  expect(screen.queryByRole('button', { name: 'Add a missing reading' })).not.toBeInTheDocument()
 })
 
 test('a 409 leads to the same state, until the upload was read', async () => {
-  const { user, backend } = await editUpload()
+  const { user, backend } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   const [upload] = backend.state.observations
   upload!.status = 'processing'
@@ -400,30 +488,33 @@ test('a 409 leads to the same state, until the upload was read', async () => {
   await user.click(save())
 
   expect(await screen.findByText(/being processed again/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
-  expect(screen.getByText('Editable once processing is done')).toBeInTheDocument()
+  const editDiamonds = (await card('Diamonds in Boston')).getByRole('button', { name: 'Edit reading' })
+  expect(editDiamonds).toBeDisabled()
+  expect(editDiamonds).toHaveAccessibleDescription('Editable once processing is done')
+  // It is being processed: nothing is added until it is done.
+  expect(screen.queryByRole('button', { name: 'Add a missing reading' })).not.toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Changes' })).not.toBeInTheDocument()
 
   upload!.status = 'done'
   await user.click(await screen.findByRole('button', { name: 'Check again' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
+  await waitFor(async () => expect((await card('Diamonds in Boston')).getByRole('button', { name: 'Edit reading' })).toBeEnabled())
   // What became of the changes stays until the next ones.
-  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await edit(user, 'Diamonds in Boston')
   expect(screen.queryByText(/being processed again/)).not.toBeInTheDocument()
 })
 
 test('after a 409, the upload can be checked again when it could not be loaded', async () => {
-  const { user, backend } = await editUpload()
+  const { user, backend } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   backend.state.observations[0]!.status = 'processing'
   server.use(http.get('/api/v1/observations/:oid', () => HttpResponse.error(), { once: true }))
   await user.click(save())
-  expect(await screen.findByRole('button', { name: 'Edit' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Add a missing reading' })).toBeDisabled()
 
   backend.state.observations[0]!.status = 'done'
   await user.click(screen.getByRole('button', { name: 'Check again' }))
 
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add a missing reading' })).toBeEnabled())
 })
 
 // ---- The capture time ----
@@ -431,12 +522,20 @@ test('after a 409, the upload can be checked again when it could not be loaded',
 /** A time as the input for it holds it: in the local time zone, to the minute. */
 const local = (utc: string) => new Date(utc).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T')
 const captureTime = () => screen.getByLabelText<HTMLInputElement>('Captured')
+/** Opens the page of an upload, and the input of its capture time. */
+async function editCaptureTime() {
+  const app = openUpload()
+  await app.user.click(await screen.findByRole('button', { name: 'Change the capture time' }))
+  return app
+}
 
 test('the capture time is corrected, with a warning when that moves the readings into another cycle', async () => {
   // The cycle runs from 11:00 to 14:00 UTC; the screenshot was taken at 11:10.
   startAt('2026-12-01T12:30:00Z')
-  const { user, requests } = await editUpload()
+  const { user, requests } = await editCaptureTime()
   expect(captureTime()).toHaveValue(local('2026-12-01T11:10:00Z'))
+  expect(captureTime()).toHaveFocus()
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
 
   fireEvent.change(captureTime(), { target: { value: local('2026-12-01T11:00:00Z') } })
   expect(bar().getByText('1 change')).toBeInTheDocument()
@@ -450,14 +549,14 @@ test('the capture time is corrected, with a warning when that moves the readings
   expect((await card('Diamonds in Boston')).getByText('From an earlier cycle')).toBeInTheDocument()
   expect(await patches(requests)[0]!.json()).toEqual({ captured_at: '2026-12-01T10:59:00.000Z' })
 
-  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await user.click(screen.getByRole('button', { name: 'Change the capture time' }))
   fireEvent.change(captureTime(), { target: { value: local('2026-12-01T11:05:00Z') } })
   expect(screen.getByText(/moves the readings into the current price cycle/)).toBeInTheDocument()
 })
 
 test('the cycle of the evening lasts until the next morning', async () => {
   startAt('2026-12-02T07:30:00Z')
-  await editUpload()
+  await editCaptureTime()
   expect(captureTime()).toHaveValue(local('2026-12-01T21:22:00Z'))
 
   fireEvent.change(captureTime(), { target: { value: local('2026-12-01T20:00:00Z') } })
@@ -472,7 +571,7 @@ test('the cycle of the evening lasts until the next morning', async () => {
 
 test('a capture time the server refuses, or none, is shown on its input', async () => {
   startAt('2026-12-01T12:30:00Z')
-  const { user, requests } = await editUpload()
+  const { user, requests } = await editCaptureTime()
 
   fireEvent.change(captureTime(), { target: { value: '' } })
   await user.click(save())
@@ -491,7 +590,7 @@ test('a capture time the server refuses, or none, is shown on its input', async 
 const question = () => screen.findByRole('alertdialog', { name: 'Leave without saving?' })
 
 test('leaving with unsaved changes asks first, in the app and when the tab is closed', async () => {
-  const { user } = await editUpload()
+  const { user } = openUpload()
   expect(asksBeforeClosing()).toBe(false)
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   expect(asksBeforeClosing()).toBe(true)
@@ -512,7 +611,6 @@ test('Back with unsaved changes asks first, and then goes back', async () => {
   await card('Diamonds in Boston')
   await user.click(screen.getByRole('link', { name: 'Uploads' }))
   await user.click(await screen.findByRole('link', { name: BOSTON.file }))
-  await user.click(await screen.findByRole('button', { name: 'Edit' }))
   // This selects the reading too, which changes the address.
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
 
@@ -532,7 +630,6 @@ test('switching the alliance and uploading leave the page too', async () => {
   const backend = createFakeBackend()
   storeAlliances({ ...NORTHERN, role: 'admin', token: SEED.adminToken }, second)
   const { user } = renderApp(`/uploads/${BOSTON.id}`, { backend })
-  await user.click(await screen.findByRole('button', { name: 'Edit' }))
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   const picked = vi.spyOn(screen.getByLabelText('Screenshots and recordings to upload'), 'click')
 
@@ -547,12 +644,11 @@ test('switching the alliance and uploading leave the page too', async () => {
 })
 
 test('without changes, and after they were saved or discarded, leaving asks nothing', async () => {
-  const { user } = await editUpload()
+  const { user } = openUpload()
   await fill(user, 'Diamonds in Boston', 'Stock', '600')
   await saveAll(user)
   expect(asksBeforeClosing()).toBe(false)
 
-  await user.click(screen.getByRole('button', { name: 'Edit' }))
   await fill(user, 'Diamonds in Boston', 'Stock', '601')
   await user.click(bar().getByRole('button', { name: 'Discard' }))
   await user.click(screen.getByRole('link', { name: 'Map' }))
@@ -581,6 +677,19 @@ test('deleting the upload asks first, forgets its edit token and leads to the li
   expect(deletions(requests)[0]!.headers.get('Authorization')).toBe(`Bearer ${EDIT_TOKEN}`)
   expect(localStorage.getItem('uw.editTokens')).toBe('[]')
   expect(screen.queryByRole('link', { name: BOSTON.file })).not.toBeInTheDocument()
+})
+
+test('the upload is deleted with the button next to its name, which waits while there are changes', async () => {
+  const { user } = openUpload()
+  const heading = await screen.findByRole('heading', { level: 1, name: BOSTON.file })
+  const remove = within(heading.closest('header')!).getByRole('button', { name: 'Delete upload' })
+  expect(remove).toBeEnabled()
+
+  await fill(user, 'Diamonds in Boston', 'Stock', '600')
+  expect(remove).toBeDisabled()
+
+  await user.click(bar().getByRole('button', { name: 'Discard' }))
+  expect(remove).toBeEnabled()
 })
 
 test('an upload that could not be deleted stays, and says so', async () => {

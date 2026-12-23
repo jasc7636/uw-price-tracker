@@ -1,30 +1,79 @@
-import { useId } from 'react'
+import { memo, useId, type MouseEvent } from 'react'
 import type { Reading } from '../api/types'
 import { readingTitle } from '../lib/readings'
+import { Button } from './Button'
 import styles from './ReadingCard.module.scss'
 import { ReadingFacts } from './ReadingFacts'
 import { ReadingBadges, ReadingWarnings } from './ReadingState'
+
+/** What the buttons of a card that may be changed need. */
+export interface CardActions {
+  /** It can't be changed now. */
+  disabled: boolean
+  /** The ID of the element that says why, while it is disabled. */
+  hintId: string
+  onEdit: (readingId: string) => void
+  onDelete: (readingId: string) => void
+}
 
 interface ReadingCardProps {
   reading: Reading
   /** The ID of the card's element, to scroll to it. */
   id: string
   selected: boolean
-  onSelect: () => void
+  onSelect: (readingId: string) => void
+  /** For those who may change it: Edit and Delete in its top right corner. */
+  actions?: CardActions
 }
 
-/** One reading of an upload: its values with what the OCR read, its status and its warnings. A click selects it. */
-export function ReadingCard({ reading, id, selected, onSelect }: ReadingCardProps) {
+/**
+ * One reading of an upload: its values with what the OCR read, its status and
+ * its warnings. A click selects it. A recording may have hundreds of these,
+ * so one renders only when its own props change.
+ */
+export const ReadingCard = memo(function ReadingCard({ reading, id, selected, onSelect, actions }: ReadingCardProps) {
   const titleId = useId()
+  // The card's click would select it, which leads to the media on a phone.
+  const own = (action: (readingId: string) => void) => (e: MouseEvent) => {
+    e.stopPropagation()
+    action(reading.id)
+  }
+  const described = actions?.disabled ? actions.hintId : undefined
   return (
-    <li id={id} className={`${styles.card} ${selected ? styles.selected : ''}`} aria-labelledby={titleId} onClick={onSelect}>
-      {/* For the keyboard. Its click goes up to the card. */}
-      <button id={titleId} type="button" className={styles.title} aria-current={selected}>
-        {readingTitle(reading)}
-      </button>
+    <li id={id} className={`${styles.card} ${selected ? styles.selected : ''}`} aria-labelledby={titleId} onClick={() => onSelect(reading.id)}>
+      <div className={styles.head}>
+        {/* For the keyboard. Its click goes up to the card. */}
+        <button id={titleId} type="button" className={styles.title} aria-current={selected}>
+          {readingTitle(reading)}
+        </button>
+        {actions && (
+          <div className={styles.actions}>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="pencil"
+              aria-label="Edit reading"
+              data-card-action="edit"
+              disabled={actions.disabled}
+              aria-describedby={described}
+              onClick={own(actions.onEdit)}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="trash"
+              aria-label="Delete reading"
+              data-card-action="delete"
+              disabled={actions.disabled}
+              aria-describedby={described}
+              onClick={own(actions.onDelete)}
+            />
+          </div>
+        )}
+      </div>
       <ReadingBadges reading={reading} />
       <ReadingFacts reading={reading} />
       <ReadingWarnings reading={reading} />
     </li>
   )
-}
+})

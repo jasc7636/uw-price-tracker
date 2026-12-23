@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'wouter'
 import type { Observation, Reading } from '../api/types'
 import { AddedReadings } from '../components/AddedReadings'
@@ -9,11 +9,11 @@ import { EditBar } from '../components/EditBar'
 import { useUnsavedChanges } from '../components/LeaveGuard'
 import { OcrDetails } from '../components/OcrDetails'
 import { Page } from '../components/Page'
-import { ReadingCard } from '../components/ReadingCard'
+import { ReadingCard, type CardActions } from '../components/ReadingCard'
 import { ReadingEditor } from '../components/ReadingEditor'
-import { UploadActions } from '../components/UploadActions'
+import { DeleteUpload, UploadNotices } from '../components/UploadActions'
 import { UploadMedia } from '../components/UploadMedia'
-import { addReading, changeAdded, removeAdded } from '../lib/draft'
+import { addReading, changeAdded, deleteReading, removeAdded, restoreReading } from '../lib/draft'
 import { formatDateTime, formatFrameTime, SCREEN_LABEL } from '../lib/format'
 import { frameOf, framesOf } from '../lib/readings'
 import { isPending } from '../uploads/myUploads'
@@ -23,8 +23,15 @@ import { isMissing, useUpload } from '../uploads/useUpload'
 import { useUploadEditor } from '../uploads/useUploadEditor'
 import styles from './UploadDetailPage.module.scss'
 
-/** What the file is, when it was taken, and what is on it. */
-function About({ upload }: { upload: Observation }) {
+interface EditTime {
+  disabled: boolean
+  /** The ID of the element that says why, while it is disabled. */
+  hintId: string
+  onEdit: () => void
+}
+
+/** What the file is, when it was taken, and what is on it. With `editTime`, the capture time can be changed. */
+function About({ upload, editTime }: { upload: Observation; editTime?: EditTime }) {
   const status = UPLOAD_STATUS[upload.status]
   return (
     <section className={styles.about} aria-label="About this upload">
@@ -37,8 +44,22 @@ function About({ upload }: { upload: Observation }) {
         </Badge>
         {!upload.current_cycle && <Badge tone="neutral">From an earlier cycle</Badge>}
       </div>
-      <p>
-        uploaded {formatDateTime(upload.uploaded_at)} · captured {formatDateTime(upload.captured_at)}
+      <p className={styles.times}>
+        <span>
+          uploaded {formatDateTime(upload.uploaded_at)} · captured {formatDateTime(upload.captured_at)}
+        </span>
+        {editTime && (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="pencil"
+            aria-label="Change the capture time"
+            onPage
+            disabled={editTime.disabled}
+            aria-describedby={editTime.disabled ? editTime.hintId : undefined}
+            onClick={editTime.onEdit}
+          />
+        )}
       </p>
       {upload.cities.length > 0 && <p className={styles.cities}>{upload.cities.join(', ')}</p>}
       {upload.screens.length > 0 && <p>{upload.screens.map((screen) => SCREEN_LABEL[screen]).join(', ')}</p>}
@@ -98,8 +119,11 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
       if (wrong) scrollToCard(wrong.id)
     },
   })
-  const { editing, draft, problems, change } = editor
+  const { draft, problems, change, open } = editor
   useUnsavedChanges(editor.count > 0)
+  const hintId = useId()
+  const [deleteFailed, setDeleteFailed] = useState(false)
+  const opened = useMemo(() => new Set(editor.opened), [editor.opened])
   const [params, setParams] = useSearchParams()
   const selected = upload.readings.find((r) => r.id === params.get('reading'))
   const media = useRef<HTMLElement>(null)
@@ -124,6 +148,45 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
     scrollToCard(readingId)
   }
 
+  // A button that was pressed may be gone afterwards: the keyboard goes on from what took its place.
+  const focusNext = useRef<{ elementId: string; selector: string } | null>(null)
+  useLayoutEffect(() => {
+    const next = focusNext.current
+    if (!next) return
+    focusNext.current = null
+    document.getElementById(next.elementId)?.querySelector<HTMLElement>(next.selector)?.focus()
+  })
+  const editReading = useCallback(
+    (readingId: string) => {
+      focusNext.current = { elementId: cardId(readingId), selector: 'select, input' }
+      open(readingId)
+    },
+    [open],
+  )
+  const removeReading = useCallback(
+    (readingId: string) => {
+      focusNext.current = { elementId: cardId(readingId), selector: '[data-card-action="restore"]' }
+      change(readingId, (d) => deleteReading(d, readingId))
+    },
+    [change],
+  )
+  const restore = useCallback(
+    (readingId: string) => {
+      // Edit, or Delete when its inputs are open.
+      focusNext.current = { elementId: cardId(readingId), selector: '[data-card-action]' }
+      change(readingId, (d) => restoreReading(d, readingId))
+    },
+    [change],
+  )
+  const editTime = () => {
+    focusNext.current = { elementId: CAPTURE_TIME, selector: 'input' }
+    editor.openTime()
+  }
+  const actions = useMemo<CardActions>(
+    () => ({ disabled: editor.busy, hintId, onEdit: editReading, onDelete: removeReading }),
+    [editor.busy, hintId, editReading, removeReading],
+  )
+
   const chooseFrame = (readingId: string) => {
     selectBox(readingId)
     // Where the list scrolls alone this changes nothing. On a phone it leads back, to choose the next frame.
@@ -132,16 +195,19 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
   const card = (reading: Reading) => {
     const { id } = reading
     const props = { id: cardId(id), reading, selected: reading === selected }
-    if (!editing) return <ReadingCard key={id} {...props} onSelect={() => selectCard(id)} />
+    const deleted = draft.deleted.includes(id)
+    if (!opened.has(id) && !deleted) return <ReadingCard key={id} {...props} onSelect={selectCard} actions={mayEdit ? actions : undefined} />
     return (
       <ReadingEditor
         key={id}
         {...props}
         changed={draft.changed[id]}
-        deleted={draft.deleted.includes(id)}
+        deleted={deleted}
         problems={problems.readings[id]}
         onSelect={selectCard}
         onFocus={select}
+        onDelete={removeReading}
+        onRestore={restore}
         change={change}
       />
     )
@@ -149,10 +215,13 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
   const cards = (readings: Reading[]) => <ul className={styles.readings}>{readings.map(card)}</ul>
 
   return (
-    <Page title={upload.file_name}>
-      <About upload={upload} />
-      {mayEdit && !editing && <UploadActions upload={upload} editor={editor} onCheck={onReload} />}
-      {editing && (
+    <Page
+      title={upload.file_name}
+      actions={mayEdit && <DeleteUpload upload={upload} disabled={editor.count > 0 || editor.saving} onFailed={setDeleteFailed} />}
+    >
+      <About upload={upload} editTime={mayEdit && !editor.timeOpened ? { disabled: editor.busy, hintId, onEdit: editTime } : undefined} />
+      {mayEdit && <UploadNotices upload={upload} editor={editor} hintId={hintId} deleteFailed={deleteFailed} onCheck={onReload} />}
+      {editor.timeOpened && (
         <div id={CAPTURE_TIME} inert={editor.saving}>
           <CaptureTime upload={upload} draft={draft} problem={problems.capturedAt} onChange={editor.changeCapturedAt} />
         </div>
@@ -169,10 +238,12 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
                 {cards(readings)}
               </section>
             ))}
-          {editing && (
+          {mayEdit && !isPending(upload) && (
             <AddedReadings
               added={draft.added}
               problems={problems.readings}
+              disabled={editor.busy}
+              hintId={hintId}
               cardId={cardId}
               onAdd={() => change(null, (d) => addReading(d, upload))}
               onChange={(id, field, value) => change(id, (d) => changeAdded(d, id, field, value))}
@@ -182,7 +253,7 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
         </div>
       </div>
       {!isPending(upload) && <OcrDetails upload={upload} />}
-      {editing && <EditBar count={editor.count} saving={editor.saving} error={editor.error} onDiscard={editor.stop} onSave={editor.save} />}
+      {editor.editing && <EditBar count={editor.count} saving={editor.saving} error={editor.error} onDiscard={editor.stop} onSave={editor.save} />}
     </Page>
   )
 }

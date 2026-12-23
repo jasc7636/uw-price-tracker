@@ -100,9 +100,9 @@ type Filter struct {
 }
 
 // Cursor is the position after an observation in the list, which is
-// ordered newest upload first.
+// ordered newest capture first.
 type Cursor struct {
-	UploadedAt time.Time
+	CapturedAt time.Time
 	ID         string
 }
 
@@ -112,7 +112,7 @@ var ErrInvalidCursor = errors.New("invalid cursor")
 // String encodes the cursor for a URL.
 func (c Cursor) String() string {
 	return base64.RawURLEncoding.EncodeToString(
-		[]byte(strconv.FormatInt(c.UploadedAt.UnixMicro(), 10) + "." + c.ID))
+		[]byte(strconv.FormatInt(c.CapturedAt.UnixMicro(), 10) + "." + c.ID))
 }
 
 // ParseCursor decodes a cursor from String.
@@ -126,7 +126,7 @@ func ParseCursor(s string) (Cursor, error) {
 	if !ok || err != nil || len(id) != 26 {
 		return Cursor{}, ErrInvalidCursor
 	}
-	return Cursor{UploadedAt: time.UnixMicro(us).UTC(), ID: id}, nil
+	return Cursor{CapturedAt: time.UnixMicro(us).UTC(), ID: id}, nil
 }
 
 // cycleQuery starts a query that calculates reading statuses: $1 is the
@@ -164,7 +164,7 @@ const readingStatus = `
 		ELSE 'conflict'
 	END`
 
-// List returns the alliance's observations that pass filter, newest upload
+// List returns the alliance's observations that pass filter, newest capture
 // first, starting after the cursor (nil for the first page). With limit > 0
 // it returns at most limit observations and, when there are more, the
 // cursor of the next page; limit 0 returns them all.
@@ -208,7 +208,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		where = append(where, "s.rejected + s.conflict + s.unedited_with_warnings "+op+" 0")
 	}
 	if after != nil {
-		where = append(where, "(o.uploaded_at, o.id) < ("+arg(after.UploadedAt)+"::timestamptz, "+arg(after.ID)+"::text)")
+		where = append(where, "(o.captured_at, o.id) < ("+arg(after.CapturedAt)+"::timestamptz, "+arg(after.ID)+"::text)")
 	}
 	sql += `
 		SELECT o.id, o.kind, o.status, o.file_name, o.uploaded_at, o.captured_at,
@@ -233,7 +233,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 			      FROM readings r WHERE r.observation_id = o.id) statuses
 		) s
 		WHERE ` + strings.Join(where, " AND ") + `
-		ORDER BY o.uploaded_at DESC, o.id DESC`
+		ORDER BY o.captured_at DESC, o.id DESC`
 	if limit > 0 {
 		sql += " LIMIT " + arg(limit+1) // one more tells whether there is a next page
 	}
@@ -257,7 +257,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 	if limit > 0 && len(list) > limit {
 		list = list[:limit]
 		last := list[limit-1]
-		return list, &Cursor{UploadedAt: last.UploadedAt, ID: last.ID}, nil
+		return list, &Cursor{CapturedAt: last.CapturedAt, ID: last.ID}, nil
 	}
 	return list, nil, nil
 }

@@ -13,11 +13,21 @@ interface AddedReadingsProps {
   /** The ID of a card's element, to scroll to it. */
   cardId: (readingId: string) => string
   onAdd: () => void
+  /** Whether nothing can be added now, and the ID of the element that says why. */
+  disabled?: boolean
+  hintId?: string
   onChange: (id: string, field: ReadingField, value: string) => void
   onRemove: (id: string) => void
 }
 
-function Added({ added: { id, input }, title, cardId, problems, onChange, onRemove }: Omit<AddedReadingsProps, 'added' | 'onAdd'> & { added: AddedReading; title: string }) {
+function Added({
+  added: { id, input },
+  title,
+  cardId,
+  problems,
+  onChange,
+  onRemove,
+}: Pick<AddedReadingsProps, 'cardId' | 'problems' | 'onChange' | 'onRemove'> & { added: AddedReading; title: string }) {
   const titleId = useId()
   return (
     <li id={cardId(id)} className={`${cardStyles.card} ${cardStyles.editing}`} aria-labelledby={titleId}>
@@ -25,9 +35,11 @@ function Added({ added: { id, input }, title, cardId, problems, onChange, onRemo
         <h3 id={titleId} className={cardStyles.title}>
           {title}
         </h3>
-        <Button size="sm" onClick={() => onRemove(id)}>
-          Remove
-        </Button>
+        <div className={cardStyles.actions}>
+          <Button size="sm" onClick={() => onRemove(id)}>
+            Remove
+          </Button>
+        </div>
       </div>
       <ErrorText>{problems[id]?.reading}</ErrorText>
       <ReadingInputs
@@ -42,7 +54,7 @@ function Added({ added: { id, input }, title, cardId, problems, onChange, onRemo
 }
 
 /** The readings the OCR missed that will be added, and the button for another one. */
-export function AddedReadings({ added, onAdd, ...rest }: AddedReadingsProps) {
+export function AddedReadings({ added, onAdd, disabled, hintId, ...rest }: AddedReadingsProps) {
   return (
     <section className={styles.section} aria-label="New readings">
       {added.length > 0 && (
@@ -53,7 +65,7 @@ export function AddedReadings({ added, onAdd, ...rest }: AddedReadingsProps) {
         </ul>
       )}
       <div>
-        <Button onPage onClick={onAdd}>
+        <Button icon="plus" onPage disabled={disabled} aria-describedby={disabled ? hintId : undefined} onClick={onAdd}>
           Add a missing reading
         </Button>
       </div>

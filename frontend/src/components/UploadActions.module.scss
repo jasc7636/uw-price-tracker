@@ -17,3 +17,11 @@
   @include text-body($font-size-sm);
   color: $color-page-text-muted;
 }
+
+.deleteLabel {
+  display: none;
+
+  @include bp-up('md') {
+    display: inline;
+  }
+}

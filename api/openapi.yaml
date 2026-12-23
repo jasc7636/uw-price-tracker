@@ -299,7 +299,7 @@ paths:
       tags: [observations]
       summary: List observations
       description: |
-        Observations (uploaded files) of the alliance, newest upload first.
+        Observations (uploaded files) of the alliance, newest capture first.
         CSV output isn't paged: it holds every observation that passes the
         filters, from `cursor` on, and `limit` doesn't apply. A cell that
         starts with `=`, `+`, `-`, `@`, a tab or a carriage return (only

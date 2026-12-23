@@ -1,6 +1,6 @@
 import { memo, useId } from 'react'
 import type { Reading } from '../api/types'
-import { changeReading, deleteReading, inputOf, restoreReading, type ReadingInput, type ReadingProblems } from '../lib/draft'
+import { changeReading, inputOf, type ReadingInput, type ReadingProblems } from '../lib/draft'
 import { readingTitle, readingValues } from '../lib/readings'
 import type { UploadEditor } from '../uploads/useUploadEditor'
 import { Button } from './Button'
@@ -23,11 +23,13 @@ interface ReadingEditorProps {
   onSelect: (readingId: string) => void
   /** The user is in one of its inputs, and it isn't selected. */
   onFocus: (readingId: string) => void
+  onDelete: (readingId: string) => void
+  onRestore: (readingId: string) => void
   change: UploadEditor['change']
 }
 
 /**
- * The card of a reading while the upload is edited. Only its name selects it
+ * The card of a reading whose inputs are open, or that will be deleted. Only its name selects it
  * by a click: the rest is for the inputs. A recording may have hundreds of
  * these, so one renders only when its own props change.
  */
@@ -40,6 +42,8 @@ export const ReadingEditor = memo(function ReadingEditor({
   problems,
   onSelect,
   onFocus,
+  onDelete,
+  onRestore,
   change,
 }: ReadingEditorProps) {
   const titleId = useId()
@@ -51,9 +55,15 @@ export const ReadingEditor = memo(function ReadingEditor({
         <button id={titleId} type="button" className={cardStyles.title} aria-current={selected} onClick={() => onSelect(reading.id)}>
           {deleted ? <del>{title}</del> : title}
         </button>
-        <Button size="sm" onClick={() => change(reading.id, (d) => (deleted ? restoreReading : deleteReading)(d, reading.id))}>
-          {deleted ? 'Restore' : 'Delete reading'}
-        </Button>
+        <div className={cardStyles.actions}>
+          {deleted ? (
+            <Button size="sm" icon="reset" data-card-action="restore" onClick={() => onRestore(reading.id)}>
+              Restore
+            </Button>
+          ) : (
+            <Button variant="ghost" size="sm" icon="trash" aria-label="Delete reading" data-card-action="delete" onClick={() => onDelete(reading.id)} />
+          )}
+        </div>
       </div>
       <ErrorText>{problems?.reading}</ErrorText>
       {deleted ? (

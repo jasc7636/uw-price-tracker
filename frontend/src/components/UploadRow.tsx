@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Link } from 'wouter'
 import { useApi } from '../api/context'
 import type { ObservationSummary } from '../api/types'
@@ -24,21 +24,26 @@ function Thumbnail({ upload: { media_url, kind } }: { upload: ObservationSummary
   return <video src={`${src}#t=0.1`} preload="metadata" muted playsInline aria-hidden tabIndex={-1} onError={() => setBroken(true)} />
 }
 
-/** What was read: the cities, and how many readings count and how many don't. */
+/** What was read: the cities, and how many readings count and how many don't. What needs a look is bold. */
 function Readings({ upload: { cities, summary, current_cycle } }: { upload: ObservationSummary }) {
-  const count = (n: number, label: string) => (n > 0 ? [`${n} ${label}`] : [])
+  const count = (n: number, label: string, marked = false) => (n > 0 ? [{ text: `${n} ${label}`, marked }] : [])
   const counts = [
-    `${summary.readings} ${summary.readings === 1 ? 'reading' : 'readings'}`,
+    { text: `${summary.readings} ${summary.readings === 1 ? 'reading' : 'readings'}`, marked: false },
     ...count(summary.current, 'current'),
-    ...count(summary.conflict, 'disputed'),
+    ...count(summary.conflict, 'disputed', true),
     ...count(summary.rejected, 'rejected'),
     ...count(summary.warnings, summary.warnings === 1 ? 'with a warning' : 'with warnings'),
-    ...(current_cycle ? [] : ['from an earlier cycle']),
+    ...(current_cycle ? [] : [{ text: 'from an earlier cycle', marked: true }]),
   ]
   return (
     <p className={styles.readings}>
       {cities.length > 0 && <span className={styles.cities}>{cities.join(', ')}: </span>}
-      {counts.join(' · ')}
+      {counts.map(({ text, marked }, i) => (
+        <Fragment key={text}>
+          {i > 0 && ' · '}
+          {marked ? <strong className={styles.marked}>{text}</strong> : text}
+        </Fragment>
+      ))}
     </p>
   )
 }

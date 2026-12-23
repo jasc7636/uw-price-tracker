@@ -28,6 +28,15 @@
   justify-content: space-between;
 }
 
+// In the top right corner, however long the title is.
+.actions {
+  display: flex;
+  flex: none;
+  gap: $space-1;
+  // The buttons are a little higher than a line of the title: they reach into the padding.
+  margin: (-$space-1) (-$space-2) 0 0;
+}
+
 .deleted {
   background: $color-surface-sunken;
 

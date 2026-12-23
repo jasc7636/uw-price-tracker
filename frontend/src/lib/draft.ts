@@ -3,6 +3,7 @@ import type { City, Item, Observation, ObservationPatch, Problem, Reading } from
 import { inSameCycle } from './cycles'
 import { toLocalInput } from './format'
 import { READING_FIELDS, type ReadingField } from './readings'
+import { percentOf } from './rules'
 
 /** What the inputs of a reading hold. Empty means no value: for the stock, that it isn't known. */
 export type ReadingInput = Record<ReadingField, string>
@@ -29,10 +30,23 @@ export const EMPTY_DRAFT: Draft = { changed: {}, deleted: [], added: [], capture
 export const inputOf = (reading: Reading) =>
   Object.fromEntries(READING_FIELDS.map(({ key }) => [key, String(reading[key]?.value ?? '')])) as ReadingInput
 
+/**
+ * The inputs once `field` holds `value`. A new price brings its percentage
+ * along, as the game would show it, when the good's base price is known. The
+ * percentage can still be changed by hand afterwards.
+ */
+export function withValue(input: ReadingInput, field: ReadingField, value: string): ReadingInput {
+  const next = { ...input, [field]: value }
+  const pct = field === 'price' && value !== '' ? percentOf(next.item, Number(value)) : null
+  return pct === null ? next : { ...next, price_pct: String(pct) }
+}
+
 export function changeReading(draft: Draft, reading: Reading, field: ReadingField, value: string): Draft {
   const { [reading.id]: before, ...others } = draft.changed
-  const changes = { ...before, [field]: value }
-  if (value === inputOf(reading)[field]) delete changes[field]
+  const saved = inputOf(reading)
+  const next = withValue({ ...saved, ...before }, field, value)
+  // An input with its saved value again is no change.
+  const changes = Object.fromEntries(READING_FIELDS.flatMap(({ key }) => (next[key] === saved[key] ? [] : [[key, next[key]]])))
   return { ...draft, changed: Object.keys(changes).length > 0 ? { ...others, [reading.id]: changes } : others }
 }
 
@@ -47,7 +61,7 @@ export function addReading(draft: Draft, { cities }: Observation): Draft {
 }
 export const changeAdded = (draft: Draft, id: string, field: ReadingField, value: string): Draft => ({
   ...draft,
-  added: draft.added.map((a) => (a.id === id ? { ...a, input: { ...a.input, [field]: value } } : a)),
+  added: draft.added.map((a) => (a.id === id ? { ...a, input: withValue(a.input, field, value) } : a)),
 })
 export const removeAdded = (draft: Draft, id: string): Draft => ({ ...draft, added: draft.added.filter((a) => a.id !== id) })
 

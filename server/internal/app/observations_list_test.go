@@ -68,7 +68,7 @@ func (l observationList) ids() []string {
 	return ids
 }
 
-func TestObservationsAreListedNewestUploadFirstWithTheirCounts(t *testing.T) {
+func TestObservationsAreListedNewestFirstWithTheirCounts(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
 	first := h.process(a.memberToken(), resultDoc(
@@ -82,7 +82,7 @@ func TestObservationsAreListedNewestUploadFirstWithTheirCounts(t *testing.T) {
 	l := h.listObservations(a.memberToken(), "")
 
 	if !slices.Equal(l.ids(), []string{second, first}) {
-		t.Fatalf("observations = %v, want the newest upload %s, then %s", l.ids(), second, first)
+		t.Fatalf("observations = %v, want the newest %s, then %s", l.ids(), second, first)
 	}
 	if l.NextCursor != nil {
 		t.Errorf("next_cursor = %q, want null on the last page", *l.NextCursor)
@@ -356,7 +356,7 @@ func TestPagesHoldEveryObservationExactlyOnce(t *testing.T) {
 		t.Fatalf("one page of 200 = %v, want all 8 observations", all)
 	}
 	if !equalSets(all[:2], pair) || all[2] != single || !equalSets(all[3:], batch) {
-		t.Errorf("order = %v, want the pair %v, then %s, then the batch %v: newest upload first", all, pair, single, batch)
+		t.Errorf("order = %v, want the pair %v, then %s, then the batch %v: newest capture first", all, pair, single, batch)
 	}
 	if def := h.listed(token, ""); !slices.Equal(def, all) {
 		t.Errorf("default page = %v, want all 8 (the default limit is 50)", def)
@@ -386,6 +386,29 @@ func TestPagesHoldEveryObservationExactlyOnce(t *testing.T) {
 	got, _ := h.allPages(token, "?limit=2&id="+batch[0]+"&id="+batch[3]+"&id="+single, "")
 	if want := []string{single}; !slices.Equal(got[:1], want) || len(got) != 3 || !equalSets(got[1:], []string{batch[0], batch[3]}) {
 		t.Errorf("paged id filter = %v, want %s, then %s and %s", got, single, batch[0], batch[3])
+	}
+}
+
+func TestTheListIsOrderedByCaptureTime(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	taken, _ := h.processEditable(token, resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 120, 0.95)))
+	h.clock.Set(startTime.Add(time.Minute))
+	// Uploaded later, but taken earlier: a screenshot from before.
+	older, editToken := h.processEditable(token, resultDoc(ocrReading("Seville", "Pearls", 700, 93, 50, 0.95)))
+	if got := h.listed(token, ""); !slices.Equal(got, []string{older, taken}) {
+		t.Fatalf("before the correction = %v, want %s, then %s: both captured when uploaded", got, older, taken)
+	}
+
+	h.mustPatch(editToken, older, map[string]any{"captured_at": "2026-11-30T12:00:00Z"})
+
+	want := []string{taken, older}
+	if got := h.listed(token, ""); !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v: newest capture first", got, want)
+	}
+	if got, pages := h.allPages(token, "?limit=1", ""); !slices.Equal(got, want) || pages != 2 {
+		t.Errorf("pages of one = %v in %d pages, want %v in 2", got, pages, want)
 	}
 }
 
