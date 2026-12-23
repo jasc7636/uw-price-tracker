@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"uncharted-waters/server/internal/api"
 	"uncharted-waters/server/internal/routes"
@@ -19,6 +20,9 @@ const (
 	maxLegs           = 10
 	defaultRouteLimit = 10
 	maxRouteLimit     = 50
+	// routeTimeLimit is how long routes in Current mode may sail on: after
+	// it, the routes found so far are the answer.
+	routeTimeLimit = time.Second
 )
 
 // stockModes maps the stock parameter to the route engine's modes.
@@ -49,7 +53,8 @@ func (s *Server) ListRoutes(ctx context.Context, req api.ListRoutesRequestObject
 	}
 
 	params := req.Params
-	r := routes.Request{Capacity: params.Capacity, Legs: defaultLegs, Limit: defaultRouteLimit}
+	r := routes.Request{Capacity: params.Capacity, Legs: defaultLegs, Limit: defaultRouteLimit,
+		Clock: s.now, TimeLimit: routeTimeLimit}
 	if r.Capacity < 1 {
 		return badRequest("capacity must be at least 1.")
 	}

@@ -101,16 +101,28 @@ func tryStart(t *testing.T, env ...string) error {
 	return err
 }
 
-// testClock is the server's clock in tests. It stands still until set.
+// testClock is the server's clock in tests. It stands still until set, or
+// moves on by tick each time it is read.
 type testClock struct {
-	mu  sync.Mutex
-	now time.Time
+	mu   sync.Mutex
+	now  time.Time
+	tick time.Duration
 }
 
 func (c *testClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.now
+	now := c.now
+	c.now = c.now.Add(c.tick)
+	return now
+}
+
+// AdvanceOnEveryRead makes every reading of the clock move it on by d; 0
+// stops it again.
+func (c *testClock) AdvanceOnEveryRead(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tick = d
 }
 
 func (c *testClock) Set(t time.Time) {

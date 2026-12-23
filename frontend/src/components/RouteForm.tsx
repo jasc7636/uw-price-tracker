@@ -12,7 +12,7 @@ import styles from './RouteForm.module.scss'
 /** Each calculation mode's name, and the line that says what it does. */
 const MODES: Record<StockMode, { label: string; help: string }> = {
   ignore: { label: 'No stock limit', help: 'Stock is not checked: the cities may not have this much for sale.' },
-  current: { label: 'Current stock', help: 'At most the stock last seen.' },
+  current: { label: 'Current stock', help: 'At most the stock last seen, less what this route already bought there.' },
   restock: { label: 'Restocked', help: 'Up to the highest stock seen this cycle, as if you used a restock ticket at every visit.' },
 }
 const MODE_OPTIONS = STOCK_MODES.map((value) => ({ value, label: MODES[value].label }))

@@ -569,13 +569,22 @@ paths:
         - `ignore`: stock is not checked. Only free capacity limits a
           purchase, so sold-out goods are bought too.
         - `current` (default): a purchase is limited by `current_stock`, the
-          stock last seen in the buying city, so a sold-out good (`0`) is
-          never bought.
+          stock last seen in the buying city, less what the route bought of
+          that good in that city on earlier visits. What is left is never
+          more: sales add nothing to it, and cities don't affect each other.
+          A good with nothing left, such as a sold-out good (`0`), is never
+          bought.
         - `restock`: a purchase is limited by `max_stock` at every visit,
           including repeat visits to a city, as if a restock ticket were used
           each time. `max_stock` is the highest stock seen this cycle, not
           necessarily the city's real maximum. A `max_stock` of `0` buys
           nothing.
+
+        In `ignore` and `restock` the routes are the best by `net_gain`. In
+        `current` they are ranked by `net_gain` too, but are found by a
+        faster search that need not find the best ones; and once a second
+        of searching has passed, routes sail no further, so they may
+        have fewer than `legs` sailings.
       x-roles: [member, admin]
       parameters:
         - name: capacity
@@ -617,8 +626,9 @@ paths:
           in: query
           description: |
             How purchases are limited by a city's stock: `ignore` (free
-            capacity only), `current` (the stock last seen) or `restock` (the
-            highest stock seen this cycle, at every visit). See above.
+            capacity only), `current` (the stock last seen, less what the
+            route already bought there) or `restock` (the highest stock seen
+            this cycle, at every visit). See above.
           schema:
             type: string
             enum: [ignore, current, restock]

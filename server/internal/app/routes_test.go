@@ -165,6 +165,64 @@ func TestRoutesSailSeveralLegsFromTheStartCity(t *testing.T) {
 	)
 }
 
+func TestARouteThatEndsSellsTheGoodsOnBoardAtItsBest(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Gold and Tea Leaves on board sell far better in Hamburg than in Lisbon,
+	// so routes going on from Lisbon keep them; one ending there sells both.
+	// Neither city sells them.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Fish", 70, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 80, 100, 1000, 0.95),
+		sellTabReading("Lisbon", "Gold", 900, 100),
+		sellTabReading("Lisbon", "Tea Leaves", 300, 100),
+		sellTabReading("Hamburg", "Gold", 2000, 100),
+		sellTabReading("Hamburg", "Tea Leaves", 1000, 100),
+	))
+
+	// Gold weighs 75 and Tea Leaves 37: 888 are left for 177 Fish.
+	got := routeThrough(t, h.routes(token, "capacity=1000&from=Seville&legs=2&limit=50&items=Gold:1&items=Tea%20Leaves:1").Routes,
+		"Seville", "Lisbon")
+	wantStops := []routeStop{
+		stop("Seville", nil, []trade{tr("Fish", 177, 70)}),
+		stop("Lisbon", []trade{tr("Fish", 177, 80), tr("Gold", 1, 900), tr("Tea Leaves", 1, 300)}, nil),
+	}
+	if got.NetGain != 2970 || !reflect.DeepEqual(got.Stops, wantStops) {
+		t.Errorf("route = %+v, want a net gain of 2970 and stops %+v", got, wantStops)
+	}
+}
+
+func TestCurrentStockRoutesStopGrowingAfterASecond(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 1000, 0.95),
+		ocrReading("Seville", "Fish", 80, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 60, 100, 1000, 0.95),
+	))
+	there := route{NetGain: 2000, GainPerCapacity: 2, Stops: []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+	}}
+	andBack := route{NetGain: 6000, GainPerCapacity: 6, Stops: []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, []trade{tr("Fish", 200, 60)}),
+		stop("Seville", []trade{tr("Fish", 200, 80)}, nil),
+	}}
+
+	// Every reading of the clock takes a second: after the first sailing the
+	// search's second is up, and it answers with the routes found so far.
+	h.clock.AdvanceOnEveryRead(time.Second)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2").Routes, there)
+	// The exact search of the other modes has no time limit.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2&stock=restock").Routes, andBack, there)
+	h.clock.AdvanceOnEveryRead(0)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=2").Routes, andBack, there)
+}
+
 func TestPurchasesAreLimitedByTheCurrentStockUnlessStockIsIgnored(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
@@ -268,6 +326,136 @@ func TestRestockedPurchasesAreLimitedByTheMaxStockAtEveryVisit(t *testing.T) {
 			stop("Hamburg", nil, []trade{tr("Tobacco", 10, 450)}),
 			stop("Lisbon", []trade{tr("Tobacco", 10, 500)}, nil),
 		}},
+	)
+}
+
+func TestARouteBackToACityBuysOnlyWhatIsLeftOfItsStock(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Seville has 30 Tobacco: the first visit buys the 20 that fit.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 30, 0.95),
+		ocrReading("Seville", "Fish", 80, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 60, 100, 1000, 0.95),
+	))
+
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=3&limit=1").Routes,
+		route{NetGain: 7000, GainPerCapacity: 7, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, []trade{tr("Fish", 200, 60)}),
+			stop("Seville", []trade{tr("Fish", 200, 80)}, []trade{tr("Tobacco", 10, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 10, 500)}, nil),
+		}},
+	)
+}
+
+func TestAGoodBoughtOutOnTheFirstVisitIsNotBoughtAgain(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 12, 0.95),
+		ocrReading("Seville", "Fish", 80, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 60, 100, 1000, 0.95),
+	))
+
+	// Back in Seville there is no Tobacco left to take to Lisbon, so no
+	// route sails there a second time.
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=3").Routes,
+		route{NetGain: 5200, GainPerCapacity: 5.2, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 12, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 12, 500)}, []trade{tr("Fish", 200, 60)}),
+			stop("Seville", []trade{tr("Fish", 200, 80)}, nil),
+		}},
+		route{NetGain: 1200, GainPerCapacity: 1.2, Stops: []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 12, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 12, 500)}, nil),
+		}},
+	)
+}
+
+// routeThrough returns the route through the given cities.
+func routeThrough(t *testing.T, routes []route, cities ...string) route {
+	t.Helper()
+	for _, r := range routes {
+		var through []string
+		for _, s := range r.Stops {
+			through = append(through, s.City)
+		}
+		if reflect.DeepEqual(through, cities) {
+			return r
+		}
+	}
+	t.Fatalf("no route through %v", cities)
+	return route{}
+}
+
+func TestSellingIntoACityAddsNothingToWhatCanBeBoughtThere(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Seville has 30 Tobacco. Tobacco is cheaper in Hamburg, dearer in Lisbon.
+	h.process(token, resultDoc(
+		ocrReading("Hamburg", "Tobacco", 300, 66, 1000, 0.95),
+		ocrReading("Seville", "Tobacco", 400, 88, 30, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 60, 100, 1000, 0.95),
+		ocrReading("Hamburg", "Fish", 80, 100, 1000, 0.95),
+	))
+
+	// The 20 Tobacco sold into Seville don't count: of its 30, 10 are left.
+	got := routeThrough(t, h.routes(token, "capacity=1000&from=Seville&legs=4&limit=50").Routes,
+		"Seville", "Lisbon", "Hamburg", "Seville", "Lisbon")
+	wantStops := []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, []trade{tr("Fish", 200, 60)}),
+		stop("Hamburg", []trade{tr("Fish", 200, 80)}, []trade{tr("Tobacco", 20, 300)}),
+		stop("Seville", []trade{tr("Tobacco", 20, 400)}, []trade{tr("Tobacco", 10, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 10, 500)}, nil),
+	}
+	if got.NetGain != 9000 || !reflect.DeepEqual(got.Stops, wantStops) {
+		t.Errorf("route = %+v, want a net gain of 9000 and stops %+v", got, wantStops)
+	}
+}
+
+func TestSubtractingWhatARouteBoughtCanChangeTheBestRoute(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Seville has 30 Tobacco; the first visit buys 20 of them.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 400, 88, 30, 0.95),
+		ocrReading("Seville", "Fish", 80, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tobacco", 500, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 60, 100, 1000, 0.95),
+		ocrReading("Hamburg", "Tobacco", 380, 84, 1000, 0.95),
+		ocrReading("Hamburg", "Fish", 75, 100, 1000, 0.95),
+	))
+	backAndForth := func(tobacco int) []routeStop {
+		return []routeStop{
+			stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, []trade{tr("Fish", 200, 60)}),
+			stop("Seville", []trade{tr("Fish", 200, 80)}, []trade{tr("Tobacco", tobacco, 400)}),
+			stop("Lisbon", []trade{tr("Tobacco", tobacco, 500)}, nil),
+		}
+	}
+	viaHamburg := []routeStop{
+		stop("Seville", nil, []trade{tr("Tobacco", 20, 400)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, []trade{tr("Fish", 200, 60)}),
+		stop("Hamburg", []trade{tr("Fish", 200, 75)}, []trade{tr("Tobacco", 20, 380)}),
+		stop("Lisbon", []trade{tr("Tobacco", 20, 500)}, nil),
+	}
+
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=3&limit=2&stock=restock").Routes,
+		route{NetGain: 8000, GainPerCapacity: 8, Stops: backAndForth(20)},
+		route{NetGain: 7400, GainPerCapacity: 7.4, Stops: viaHamburg},
+	)
+	wantRoutes(t, h.routes(token, "capacity=1000&from=Seville&legs=3&limit=2").Routes,
+		route{NetGain: 7400, GainPerCapacity: 7.4, Stops: viaHamburg},
+		route{NetGain: 7000, GainPerCapacity: 7, Stops: backAndForth(10)},
 	)
 }
 

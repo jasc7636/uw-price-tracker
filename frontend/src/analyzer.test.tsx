@@ -59,7 +59,7 @@ test('"Best routes" asks for routes from anywhere, with two legs and the current
 test('the calculation mode is "Current stock" on both tabs, and one line under it says what the selected one does', async () => {
   const { user } = openAsMember('/routes')
   expect(modeOption('Current stock')).toBeChecked()
-  expect(calculationMode()).toHaveAccessibleDescription('At most the stock last seen.')
+  expect(calculationMode()).toHaveAccessibleDescription('At most the stock last seen, less what this route already bought there.')
   expect(screen.queryByText(NO_STOCK_LIMIT)).not.toBeInTheDocument()
 
   await user.click(modeOption('Restocked'))

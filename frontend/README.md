@@ -201,7 +201,8 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
   as `stock`. "No stock limit" (`ignore`) checks no stock, only the capacity, and
   its line under the control warns in the warning colour that the cities may not
   have that much for sale. "Current stock" (`current`, the default) buys at most
-  the stock last seen. "Restocked" (`restock`) buys up to the highest stock seen
+  the stock last seen, less what the route already bought of that good in that
+  city on earlier visits. "Restocked" (`restock`) buys up to the highest stock seen
   this cycle at every visit, as if a restock ticket were used each time. In every
   mode a good is bought only where its stock is known. When no trade gains
   anything, the page names what limits buying in the mode.

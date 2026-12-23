@@ -81,16 +81,22 @@ function search(prices: Price[], { capacity, from, legs, onBoard, stock, limit }
   const purchaseLimit = (p: Price) =>
     p.current_stock == null ? 0 : stock === 'ignore' ? Infinity : stock === 'restock' ? (p.max_stock ?? 0) : p.current_stock
 
-  /** What to buy in one city for another, best gain per weight first. */
-  function purchases(a: City, b: City, free: number): Trade[] {
+  /** What a beginning already bought of a good in a city: in current mode, that is no longer for sale there. */
+  const bought = (b: Beginning, city: City, item: Item) =>
+    stock !== 'current' ? 0 : b.stops.filter((s) => s.city === city).reduce((sum, s) => sum + (s.buy.find((t) => t.item === item)?.quantity ?? 0), 0)
+
+  /** What a beginning buys in its last city for another, best gain per weight first. */
+  function purchases(before: Beginning, b: City, free: number): Trade[] {
+    const a = before.stops.at(-1)!.city
+    const left = (p: Price) => purchaseLimit(p) - bought(before, a, p.item)
     const offers = [...(market.get(a)?.values() ?? [])].flatMap((p) => {
       const gain = (priceOf(b, p.item)?.price ?? 0) - p.price
       const weight = WEIGHTS.get(p.item)!
-      return gain > 0 && purchaseLimit(p) > 0 ? [{ p, weight, worth: gain / weight }] : []
+      return gain > 0 && left(p) > 0 ? [{ p, weight, worth: gain / weight }] : []
     })
     offers.sort((x, y) => y.worth - x.worth || x.p.item.localeCompare(y.p.item))
     return offers.flatMap(({ p, weight }) => {
-      const quantity = Math.min(Math.floor(free / weight), purchaseLimit(p))
+      const quantity = Math.min(Math.floor(free / weight), left(p))
       free -= quantity * weight
       return quantity > 0 ? [trade(p.item, quantity, p.price)] : []
     })
@@ -118,7 +124,7 @@ function search(prices: Price[], { capacity, from, legs, onBoard, stock, limit }
         const here = b.stops.at(-1)!
         return [...market.keys()].flatMap((next) => {
           if (next === here.city) return []
-          const cargo = purchases(here.city, next, capacity - weightOf(b.onBoard))
+          const cargo = purchases(b, next, capacity - weightOf(b.onBoard))
           // Every stop trades something, except a start city that was asked for.
           const idle = cargo.length === 0 && here.sell.length === 0 && !(from && leg === 1)
           return idle ? [] : [arrive(b, next, cargo)]

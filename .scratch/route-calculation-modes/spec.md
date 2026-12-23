@@ -51,7 +51,7 @@ Switching tabs keeps the capacity and the mode.
 14. As an alliance member, I want each mode explained in one line under the control, so that I understand what I picked without leaving the page.
 15. As an alliance member, I want the control labelled "Calculation mode", and its options "No stock limit", "Current stock" and "Restocked", so that each option says plainly what it does.
 16. As an alliance member, I want the calculation mode on "Next move" as well as "Best routes", so that I can plan my next sailing with restock tickets too.
-17. As an alliance member, I want routes to be ranked exactly by net gain in every mode, so that the first route really is the best one.
+17. As an alliance member, I want routes to be ranked by net gain in every mode, and to be the best routes in "No stock limit" and "Restocked" mode, so that the first route is the best one I'm shown. In "Current stock" mode the routes are found by a faster search that need not find the best ones.
 18. As an alliance member, I want routes of up to 10 sailings, so that I can plan a long trip at once.
 19. As an alliance member, I want to set sailings with − and + buttons around a number, so that I can change it with one tap on a phone.
 20. As an alliance member, I want to type the number of sailings, so that I can jump straight to the number I want.
@@ -75,7 +75,7 @@ Switching tabs keeps the capacity and the mode.
 38. As an alliance member, I want sailings to go back to the new tab's default when I switch tabs, so that each tab starts with its usual length.
 39. As an alliance member, I want what an older version of the app left on my device about my ship to be removed, so that no stale data stays behind.
 40. As an alliance member, I want the "No routes" explanation to fit the mode I picked, so that I know whether stock or prices are the reason.
-41. As an alliance member, I want routes of 10 sailings to come back quickly, so that the analyzer stays pleasant to use.
+41. As an alliance member, I want routes of 10 sailings to come back quickly, so that the analyzer stays pleasant to use. In "Current stock" mode, routes sail no further once a second of searching has passed.
 42. As a developer of an API client, I want `stock=ignore|current|restock` on `GET /routes`, so that I can ask for each mode.
 43. As a developer of an API client, I want a `stock` value outside the three to be refused with 400, so that a typo doesn't quietly change the routes.
 44. As a developer of an API client, I want `legs` up to 10 and anything above refused with 400, so that the limit is clear.
@@ -110,16 +110,18 @@ Switching tabs keeps the capacity and the mode.
   - Sales add nothing.
   - Cities don't affect each other.
 - **Each sailing's hold is still filled greedily** by gain per unit of weight. A visit doesn't hold anything back for a later visit to the same city.
-- **The search stays exact.** Ignore and restock modes keep today's cached values per state. In current mode, a sailing's gain depends on the route's history:
-  - the cached, non-subtracting values serve as an upper bound on what a route can still gain
-  - each route's real gain is worked out from its own purchases
-  - because the bound is never too low, the best-first search still returns routes ranked exactly by net gain
+- **Ignore and restock modes stay exact,** with today's cached values per state.
+- **Current mode is not exact.** A sailing's gain depends on the route's history, and an exact search using the non-subtracting values as an upper bound took over 20 s at 10 sailings on the speed test's market: one visit buys a city out, so the bound promises about twice what real routes gain, and there are vast numbers of near-equal city orders. Instead:
+  - the search goes sailing by sailing; after each, it goes on only from the 1000 beginnings with the highest bound (real gain so far plus a ceiling on the rest: its non-subtracting value, with a fraction of the last good that fits), each with the 2 states of goods on board that promise most
+  - each route's real gain is worked out from its own purchases, and routes come out ranked by it, each sequence of cities once
+  - compared with the exact search on full markets, the routes mostly lost nothing; at 8 to 10 sailings they lost under 1 % of the gain at a rank on average, and at worst 7 % in one case
+- **Time limit in current mode:** after each sailing, once a second has passed on the server's clock since the search began, routes sail no further, and the routes found so far are the answer. They may have fewer sailings than asked for. Ignore and restock modes have no time limit.
 - **The rule on weightless goods** respects the mode. A good of unknown weight only counts as "worth buying" on a sailing if the mode allows buying it there.
 
 ### HTTP handler
 - **Parses `stock`** and refuses unknown values with a 400 that names the allowed ones.
 - **The maximum of `legs` is 10.**
-- **No time limit or cancellation is added** to the search.
+- **The route search in current mode gets a time limit of 1 s,** measured on the server's clock. No cancellation is added.
 
 ### Frontend: the analyzer
 - **The calculation mode is part of the question**, alongside start city, capacity, sailings and goods on board.
@@ -189,6 +191,7 @@ Switching tabs keeps the capacity and the mode.
   - **`stock=ignore`:** buys as much as fits, also sold-out goods. This replaces today's `use_stock=false` cases.
   - **In every mode,** goods with unknown stock are never bought.
   - **Ranking:** routes come out ranked by net gain in current mode, where subtracting changes which route is best.
+  - **Time limit:** with a clock that moves on a second at every reading, current mode answers with the routes of the first sailing only; restock mode isn't limited.
   - **Invalid parameters:** a `stock` value outside the three is a 400, `legs=11` is a 400, and `legs=10` is accepted.
   - **The existing speed test over every city and good** is widened to 10 legs and run in all three modes. Its time limit is tightened to **1 s** per request. Its checks on ranking, route count and stop count, now up to 11 stops, stay.
 - **Frontend: the `/routes` page, rendered against the fake backend.** The prior art is the existing analyzer tests, which drive the form with user events and check the queries sent and the address. New and changed cases:
@@ -206,7 +209,8 @@ Switching tabs keeps the capacity and the mode.
 
 ## Out of Scope
 
-- **A runtime time limit, cancellation, or a committed benchmark for the route search.** The committed speed test with its 1 s bound is the only guard.
+- **Cancellation, a time limit in ignore and restock modes, or a committed benchmark for the route search.** The committed speed test with its 1 s bound guards those modes.
+- **Telling the member that routes were cut short** by the time limit.
 - **Lowering the 10-sailing maximum** depending on the measurement. The maximum is 10.
 - **Planning how to spend restock tickets**, e.g. using one only at some cities or only on repeat visits. Restocked mode assumes a ticket at every visit.
 - **Holding stock back on an early visit** for a later, more profitable one.
@@ -226,4 +230,5 @@ Switching tabs keeps the capacity and the mode.
   - limits 10 and 50
 
   A measurement made before this change, on today's engine, showed about 5 ms for Best routes and at most about 80 ms with 8 goods on board at 10 sailings. Current-stock mode is the one at risk, because its bounds are no longer exact.
+- **Current mode gave up exactness during ticket 03,** when the exact search proved far too slow; the beam widths (1000 beginnings, 2 states each) and the time limit were chosen from a comparison with the exact search.
 - **The decisions were made in a grilling session.** They replace two choices of the frontend spec's analyzer ticket: "Limit purchases by stock" on Best routes only, and remembering the ship on the device.

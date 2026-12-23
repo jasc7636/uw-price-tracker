@@ -15,7 +15,7 @@ export type RouteList = S['RouteList']
 export type Route = S['Route']
 export type RouteStop = S['RouteStop']
 export type Trade = S['Trade']
-/** How a city's stock limits purchases: not at all, by the stock last seen, or by the highest stock seen this cycle at every visit. */
+/** How a city's stock limits purchases: not at all, by the stock last seen less what the route already bought there, or by the highest stock seen this cycle at every visit. */
 export type StockMode = NonNullable<operations['listRoutes']['parameters']['query']['stock']>
 /** What routes are asked for. */
 export interface RouteQuestion {
