@@ -234,12 +234,13 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
   out. A link with `from` is a "Next move" also without `tab`. Inputs get into
   the address with "Find routes", each question as a history entry.
   `src/lib/analyzerView.ts` reads, checks and writes it.
-- **Local storage:** `uw.ship` holds the capacity, the last start city and the
-  goods on board, as the user typed them (`src/lib/ship.ts`). They fill in what
-  an address without a complete question lacks, and nothing is asked with them
-  until the user does. A link with a question is taken as it is, and opening it
-  doesn't change the ship. Someone else's goods, from a link, replace the user's own
-  only when the user changed them and asked for routes with them.
+- **Nothing is kept on the device:** what the form shows comes from the address
+  alone, and from what was typed since. `/routes` without a question is an empty
+  form with the tab's default sailings and Current stock. On load, the app
+  removes `uw.ship`, where an older version kept the user's ship.
+- **Switching tabs** carries over the capacity and calculation mode, asked with
+  or only typed, and resets sailings to the new tab's default. The start city and
+  goods on board stay behind. Nothing is asked until "Find routes".
 - **Too heavy, or more than 8 goods:** shown at once, and not sent. If the server
   still refuses the goods (a `422`), its reason shows at the same place.
 - **The routes** stay fresh like prices do, through `useCycleData()`. They are
@@ -310,12 +311,12 @@ and commit the result after changing the contract.
 ## Layout
 
 - `src/App.tsx`: the shell. The AppBar, and the routes inside one error
-  boundary. The router itself is in `src/components/LeaveGuard.tsx`.
+  boundary. On load it removes what older versions left in local storage. The router itself is in `src/components/LeaveGuard.tsx`.
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
   draft of an upload's changes, the URL state of the market, uploads, analyzer and map pages,
-  the map's cities and viewport, the remembered ship, and hooks for loading data.
+  the map's cities and viewport, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links and their rotation, the token store, and `useAccess()`.

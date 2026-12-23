@@ -1,4 +1,4 @@
-// The analyzer: both forms and the request they send, the number of sailings, the calculation mode, their inputs in the URL, the remembered ship, and the routes.
+// The analyzer: both forms and the request they send, the number of sailings, the calculation mode, their inputs in the URL, switching tabs, nothing kept on the device, and the routes.
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -6,8 +6,9 @@ import { createFakeBackend } from './fake/backend'
 import { SEED_MEDIA } from './fake/seed'
 import { setMarket, type Market } from './test/market'
 import type { UserEvent } from '@testing-library/user-event'
-import { openAsMember } from './test/member'
+import { NORTHERN, openAsMember } from './test/member'
 import { server } from './test/server'
+import { storeAlliances } from './test/storedAlliances'
 import { renderApp } from './test/renderApp'
 import { passSeconds, startAt } from './test/time'
 
@@ -56,7 +57,7 @@ test('"Best routes" asks for routes from anywhere, with two legs and the current
   expect(screen.queryByText('More options')).not.toBeInTheDocument()
 })
 
-test('the calculation mode is "Current stock" on both tabs, and one line under it says what the selected one does', async () => {
+test('the calculation mode is "Current stock" unless told otherwise, and one line under it says what the selected one does', async () => {
   const { user } = openAsMember('/routes')
   expect(modeOption('Current stock')).toBeChecked()
   expect(calculationMode()).toHaveAccessibleDescription('At most the stock last seen, less what this route already bought there.')
@@ -71,10 +72,6 @@ test('the calculation mode is "Current stock" on both tabs, and one line under i
   await user.click(modeOption('No stock limit'))
   expect(calculationMode()).toHaveAccessibleDescription(NO_STOCK_LIMIT)
   expect(screen.getByText(NO_STOCK_LIMIT)).toBeVisible()
-
-  await openNextMove(user)
-  expect(modeOption('Current stock')).toBeChecked()
-  expect(screen.queryByText(NO_STOCK_LIMIT)).not.toBeInTheDocument()
 })
 
 test('without a capacity nothing is asked, and the form says what is missing', async () => {
@@ -311,7 +308,6 @@ test('a link to "Best routes" reproduces its inputs and its routes', async () =>
   expect(query()).toEqual(['capacity=12000', 'legs=3', 'stock=restock'])
   const found = cards().map((card) => card.textContent)
   unmount()
-  localStorage.removeItem('uw.ship')
 
   const { requests } = renderApp(location.pathname + location.search)
   await loaded()
@@ -335,7 +331,6 @@ test('a link to "Next move" reproduces its inputs and its routes', async () => {
   expect(query()).toEqual(['tab=next', 'from=Santo Domingo', 'capacity=12000', 'legs=2', 'items=Tea Leaves:40', 'items=Dye:7'])
   const found = cards().map((card) => card.textContent)
   unmount()
-  localStorage.removeItem('uw.ship')
 
   renderApp(location.pathname + location.search)
   await loaded()
@@ -414,101 +409,128 @@ test('inputs that were not asked with are gone after Back and Forward: the form 
   await waitFor(() => expect(capacity()).toHaveValue('12000'))
 })
 
-// ---- The remembered ship ----
+// ---- Switching tabs ----
 
-test('capacity, start city and goods on board are filled in on the next visit, without asking for routes', async () => {
-  const { user, unmount } = openAsMember('/routes?tab=next')
-  await user.selectOptions(startCity(), 'Calicut')
-  await user.type(capacity(), '12000')
-  await addGood(user, 'Tobacco', '120')
-  await user.click(screen.getByRole('button', { name: 'Add a good' }))
-  unmount()
+test('switching tabs carries over the capacity and calculation mode typed, and resets sailings to the new tab\'s default', async () => {
+  const { user, requests } = openAsMember('/routes')
+  await user.type(capacity(), '900')
+  await setSailings(user, '5')
+  await user.click(modeOption('No stock limit'))
 
-  const { requests } = renderApp('/routes')
-  expect(capacity()).toHaveValue('12000')
   await openNextMove(user)
-
-  expect(startCity()).toHaveValue('Calicut')
-  expect(capacity()).toHaveValue('12000')
-  expect(goodsOnBoard()).toEqual([['Tobacco', '120']])
-  expect(routeQueries(requests)).toEqual([])
-})
-
-test("a shared link neither mixes with the remembered ship nor replaces it", async () => {
-  const ship = JSON.stringify({ capacity: '12000', from: 'Calicut', goods: [{ item: 'Tobacco', quantity: '120' }] })
-  localStorage.setItem('uw.ship', ship)
-  const { user, requests } = openAsMember('/routes?from=Athens&capacity=900')
-  await loaded()
-
-  expect(routeQueries(requests)).toEqual([['capacity=900', 'from=Athens', 'legs=1', 'limit=10', 'stock=current']])
+  expect(capacity()).toHaveValue('900')
+  expect(modeOption('No stock limit')).toBeChecked()
+  expect(screen.getByText(NO_STOCK_LIMIT)).toBeVisible()
+  expect(sailings()).toHaveValue('1')
+  expect(startCity()).toHaveValue('')
   expect(goodsOnBoard()).toEqual([])
-  expect(localStorage.getItem('uw.ship')).toBe(ship)
+  expect(query()).toEqual(['tab=next'])
+  expect(routeQueries(requests)).toEqual([])
 
-  await user.click(screen.getByRole('link', { name: 'Analyzer' }))
-  expect(capacity()).toHaveValue('12000')
-})
+  await user.selectOptions(startCity(), 'Calicut')
+  await addGood(user, 'Tobacco', '5')
+  await user.clear(capacity())
+  await user.type(capacity(), '700')
+  await user.click(modeOption('Restocked'))
+  await user.click(screen.getByRole('tab', { name: 'Best routes' }))
 
-/** Puts a ship into local storage, as an earlier visit left it. */
-const storeShip = () =>
-  localStorage.setItem('uw.ship', JSON.stringify({ capacity: '12000', from: 'Calicut', goods: [{ item: 'Tobacco', quantity: '120' }] }))
-const storedGoods = () => JSON.parse(localStorage.getItem('uw.ship')!).goods
+  expect(capacity()).toHaveValue('700')
+  expect(modeOption('Restocked')).toBeChecked()
+  expect(sailings()).toHaveValue('2')
+  expect(query()).toEqual([])
 
-test("trying something with the goods of a shared link keeps the user's own, until they ask for routes with them", async () => {
-  storeShip()
-  const { user, requests } = openAsMember('/routes?from=Athens&capacity=900&items=Dye:5')
-  await loaded()
-
-  await addGood(user, 'Meat', '3')
-  expect(storedGoods()).toEqual([{ item: 'Tobacco', quantity: '120' }])
-
-  await user.click(find())
-  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
-  expect(storedGoods()).toEqual([
-    { item: 'Dye', quantity: '5' },
-    { item: 'Meat', quantity: '3' },
-  ])
-})
-
-test("asking a shared link's question with more legs keeps the user's own goods", async () => {
-  storeShip()
-  const { user, requests } = openAsMember('/routes?from=Athens&capacity=900&items=Dye:5')
-  await loaded()
-
-  await user.click(more())
-  await user.click(find())
-  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
-
-  expect(storedGoods()).toEqual([{ item: 'Tobacco', quantity: '120' }])
-})
-
-test("from a shared link, the other tab has the user's own ship, not its goods in the link's", async () => {
-  storeShip()
-  const { user } = openAsMember('/routes?capacity=900')
   await openNextMove(user)
-
-  expect(capacity()).toHaveValue('12000')
-  expect(goodsOnBoard()).toEqual([['Tobacco', '120']])
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(startCity()).toHaveValue('')
+  expect(goodsOnBoard()).toEqual([])
 })
 
-test('without a remembered ship, the other tab keeps the capacity of the link', async () => {
-  const { user } = openAsMember('/routes?capacity=900')
+test('switching tabs after asking carries over the capacity and calculation mode asked with', async () => {
+  const { user } = openAsMember('/routes?capacity=900&legs=4&stock=restock')
+  await loaded()
+
   await openNextMove(user)
 
   expect(capacity()).toHaveValue('900')
+  expect(modeOption('Restocked')).toBeChecked()
+  expect(sailings()).toHaveValue('1')
+  expect(query()).toEqual(['tab=next'])
 })
 
-test.each(['not json', 'null', '{"capacity":5,"from":"Atlantis","goods":[{"item":"Moonstone","quantity":"1"},null]}'])(
-  'a remembered ship that cannot be read is ignored: %s',
-  (stored) => {
-    localStorage.setItem('uw.ship', stored)
-    openAsMember('/routes?tab=next')
+test('Back and Forward step through the questions asked on both tabs', async () => {
+  const { user, requests } = openAsMember('/routes')
+  await user.type(capacity(), '900')
+  await user.click(find())
+  await loaded()
+  await openNextMove(user)
+  await user.selectOptions(startCity(), 'Calicut')
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+  expect(query()).toEqual(['tab=next', 'from=Calicut', 'capacity=900'])
 
-    expect(capacity()).toHaveValue('')
-    expect(startCity()).toHaveValue('')
-    expect(goodsOnBoard()).toEqual([])
-  },
-)
+  history.back()
+  await waitFor(() => expect(query()).toEqual(['tab=next']))
+  history.back()
+  await waitFor(() => expect(query()).toEqual(['capacity=900']))
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'Best routes' })).toHaveAttribute('aria-selected', 'true'))
+  expect(capacity()).toHaveValue('900')
+  await waitFor(() => expect(routeQueries(requests).at(-1)).toEqual(['capacity=900', 'legs=2', 'limit=10', 'stock=current']))
+
+  history.forward()
+  await waitFor(() => expect(query()).toEqual(['tab=next']))
+  history.forward()
+  await waitFor(() => expect(query()).toEqual(['tab=next', 'from=Calicut', 'capacity=900']))
+  await waitFor(() => expect(startCity()).toHaveValue('Calicut'))
+  await waitFor(() => expect(routeQueries(requests).at(-1)).toContain('from=Calicut'))
+})
+
+// ---- Nothing kept on the device ----
+
+/** Everything in local storage. */
+const stored = () => Object.fromEntries(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)]))
+
+test('the analyzer writes nothing to local storage', async () => {
+  storeAlliances(NORTHERN)
+  const before = stored()
+  const { user, requests } = renderApp('/routes')
+
+  await user.type(capacity(), '900')
+  await user.click(modeOption('Restocked'))
+  await user.click(find())
+  await loaded()
+  await openNextMove(user)
+  await user.selectOptions(startCity(), 'Calicut')
+  await addGood(user, 'Tobacco', '5')
+  await user.click(find())
+  await waitFor(() => expect(routeQueries(requests)).toHaveLength(2))
+
+  expect(stored()).toEqual(before)
+})
+
+test('a fresh "/routes" has an empty form with the default sailings and "Current stock", on both tabs', async () => {
+  const { user, requests } = openAsMember('/routes')
+  expect(capacity()).toHaveValue('')
+  expect(sailings()).toHaveValue('2')
+  expect(modeOption('Current stock')).toBeChecked()
+
+  await openNextMove(user)
+  expect(startCity()).toHaveValue('')
+  expect(capacity()).toHaveValue('')
+  expect(sailings()).toHaveValue('1')
+  expect(modeOption('Current stock')).toBeChecked()
+  expect(goodsOnBoard()).toEqual([])
+  expect(routeQueries(requests)).toEqual([])
+})
+
+test('the ship an older version kept on the device is removed, and does not fill in the form', async () => {
+  localStorage.setItem('uw.ship', JSON.stringify({ capacity: '12000', from: 'Calicut', goods: [{ item: 'Tobacco', quantity: '120' }] }))
+  const { requests } = openAsMember('/routes?tab=next')
+
+  await waitFor(() => expect(localStorage.getItem('uw.ship')).toBeNull())
+  expect(startCity()).toHaveValue('')
+  expect(capacity()).toHaveValue('')
+  expect(goodsOnBoard()).toEqual([])
+  expect(routeQueries(requests)).toEqual([])
+})
 
 // ---- The routes ----
 

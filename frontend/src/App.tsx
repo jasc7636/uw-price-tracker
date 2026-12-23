@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Redirect, Route, Switch, useLocation, useRoute } from 'wouter'
 import { AccessProvider, useAccess } from './access/AccessProvider'
 import { LinkMessages } from './access/LinkMessages'
@@ -18,7 +19,11 @@ import { UploadDetailPage } from './pages/UploadDetailPage'
 import { UploadsPage } from './pages/UploadsPage'
 import { UploadsProvider } from './uploads/UploadsProvider'
 
+/** Where an older version kept the user's ship. The analyzer keeps nothing on the device any more. */
+const OLD_SHIP_KEY = 'uw.ship'
+
 export function App() {
+  useEffect(() => localStorage.removeItem(OLD_SHIP_KEY), [])
   return (
     <AccessProvider>
       <TooltipProvider>

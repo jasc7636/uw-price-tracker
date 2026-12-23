@@ -1,18 +1,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'wouter'
 import type { ApiError } from '../api/client'
-import type { Item, RouteQuestion, StockMode } from '../api/types'
+import type { City, Item, RouteQuestion, StockMode } from '../api/types'
 import { formatNumber } from './format'
 import { isCity, isItem, unitWeight } from './rules'
-import { areRemembered, isDigits, NO_SHIP, readShip, rememberShip, type GoodOnBoard, type Ship } from './ship'
 import { settleWhole } from './whole'
 
 /** `best`: routes from anywhere. `next`: from the city the ship is in, with what it has on board. */
 export type AnalyzerTab = 'best' | 'next'
 
-/** The inputs of the analyzer, as they are typed. */
-export interface AnalyzerInputs extends Ship {
+/** A good on board, as it is typed: empty while it isn't chosen, or its quantity isn't known. */
+export interface GoodOnBoard {
+  item: Item | ''
+  quantity: string
+}
+
+/** The inputs of the analyzer, as they are typed. Empty: not given. */
+export interface AnalyzerInputs {
   tab: AnalyzerTab
+  /** Digits. */
+  capacity: string
+  /** Only on "Next move". */
+  from: City | ''
+  /** Only on "Next move". */
+  goods: GoodOnBoard[]
   /** Digits, any while typing: see `legsOf()`. */
   legs: string
   stock: StockMode
@@ -26,6 +37,7 @@ export const DEFAULT_LEGS: Record<AnalyzerTab, number> = { best: 2, next: 1 }
 export const STOCK_MODES: StockMode[] = ['ignore', 'current', 'restock']
 const DEFAULT_STOCK: StockMode = 'current'
 const isStockMode = (value: string | null): value is StockMode => STOCK_MODES.includes(value as StockMode)
+const isDigits = (value: string | null): value is string => value !== null && /^\d+$/.test(value)
 
 /** What is wrong with the inputs, by input. */
 export interface AnalyzerProblems {
@@ -37,11 +49,8 @@ export interface AnalyzerProblems {
   rows?: { item?: string; quantity?: string }[]
 }
 
-/**
- * The inputs a query string describes; what it lacks comes from the ship. A
- * value that means nothing is as good as missing.
- */
-function readInputs(params: URLSearchParams, ship: Ship): AnalyzerInputs {
+/** The inputs a query string describes. A value that means nothing is as good as missing. */
+function readInputs(params: URLSearchParams): AnalyzerInputs {
   // Only "Next move" has a start city, so a link with one needs no tab.
   const tab: AnalyzerTab = params.get('tab') === 'next' || params.has('from') ? 'next' : 'best'
   const from = params.get('from')
@@ -55,11 +64,11 @@ function readInputs(params: URLSearchParams, ship: Ship): AnalyzerInputs {
   }
   return {
     tab,
-    from: isCity(from) ? from : ship.from,
-    capacity: isDigits(capacity) ? capacity : ship.capacity,
+    from: isCity(from) ? from : '',
+    capacity: isDigits(capacity) ? capacity : '',
     legs: String(Number.isInteger(legs) && legs >= 1 && legs <= MAX_LEGS ? legs : DEFAULT_LEGS[tab]),
     stock: isStockMode(stock) ? stock : DEFAULT_STOCK,
-    goods: goods.size > 0 ? [...goods].map(([item, quantity]) => ({ item, quantity: String(quantity) })) : ship.goods,
+    goods: [...goods].map(([item, quantity]) => ({ item, quantity: String(quantity) })),
   }
 }
 
@@ -121,8 +130,8 @@ function checkInputs(inputs: AnalyzerInputs) {
 /**
  * The inputs of the analyzer, and the question its routes answer. The question
  * is the one in the address, so a link to it gives the same routes. Inputs get
- * there when they are submitted. Until then, those of the ship are remembered
- * on this device, and fill in what an address without a question lacks.
+ * there when they are submitted. Nothing is kept on the device: what the form
+ * shows comes from the address, and from what was typed since.
  */
 export function useAnalyzer() {
   const [params, setParams] = useSearchParams()
@@ -135,10 +144,8 @@ export function useAnalyzer() {
   useEffect(() => setDraft((now) => (now?.address === address ? now : null)), [address])
 
   const asked = useMemo(() => {
-    const inputs = readInputs(params, NO_SHIP)
-    const { question } = checkInputs(inputs)
-    // A question is taken as it is: the sender of a link may have had nothing on board.
-    return { question, inputs: question ? inputs : readInputs(params, readShip()) }
+    const inputs = readInputs(params)
+    return { inputs, question: checkInputs(inputs).question }
   }, [params])
   const changed = draft?.address === address ? draft : null
   const inputs = changed?.inputs ?? asked.inputs
@@ -155,29 +162,24 @@ export function useAnalyzer() {
     /** The server's answer when it refused the question, until the inputs are changed. */
     refusal: !changed && refused?.address === address ? refused.error : null,
     onRefused,
-    /**
-     * Changes inputs. The changed ones are remembered if they are the ship's.
-     * But someone else's goods, from a link, don't take the place of the user's
-     * own because of one change: only submit() does that.
-     */
+    /** Changes inputs, without asking with them. */
     change(now: Partial<Omit<AnalyzerInputs, 'tab'>>) {
       setDraft({ ...changed, address, inputs: { ...inputs, ...now } })
-      const { legs: _legs, stock: _stock, goods, ...ship } = now
-      if (goods && areRemembered(inputs.goods)) rememberShip({ goods })
-      if (Object.keys(ship).length > 0) rememberShip(ship)
     },
-    /** Opens a tab with the user's own ship. Back leads to the one before, with its question. */
+    /**
+     * Opens a tab with the capacity and calculation mode of this one, asked
+     * with or only typed, and the new tab's default sailings. The start city
+     * and goods on board stay behind. Back leads to the tab before, with its question.
+     */
     openTab(tab: AnalyzerTab) {
       const next = emptyTab(tab)
-      const ship = readShip()
-      // The capacity of a link is better than none.
-      setDraft({ address: next.toString(), inputs: readInputs(next, { ...ship, capacity: ship.capacity || inputs.capacity }) })
+      const { capacity, stock } = inputs
+      setDraft({ address: next.toString(), inputs: { ...readInputs(next), capacity, stock } })
       setParams(next)
     },
     /** Asks for routes with these inputs, or shows what is missing. Back leads to the question before. */
     submit() {
       if (!question) return setDraft({ address, inputs: { ...inputs, legs: String(legsOf(inputs)) }, tried: true })
-      if (inputs.goods !== asked.inputs.goods) rememberShip({ goods: inputs.goods })
       const next = writeQuestion(inputs.tab, question)
       setDraft(null)
       if (next.toString() !== address) setParams(next)
