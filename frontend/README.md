@@ -191,6 +191,12 @@ Its uploader and admins have "Edit" and "Delete upload" on the page.
 `/routes` asks `GET /routes` for the best trade routes. "Best routes" start
 anywhere; "Next move" starts in the city the user is in, with the goods on board.
 
+- **Sailings, at most:** 1 to 10, 2 on "Best routes" and 1 on "Next move" by
+  default. A number box between "Fewer sailings" (−) and "More sailings" (+),
+  which stop at the limits; the arrow keys step it too. Any digits may be typed:
+  on leaving the box or asking for routes they are brought into 1–10, and an
+  empty box goes back to the tab's default. It never shows an error. A link's
+  `legs` outside 1–10 is the tab's default.
 - **Calculation mode:** both tabs ask how a city's stock limits purchases, sent
   as `stock`. "No stock limit" (`ignore`) checks no stock, only the capacity, and
   its line under the control warns in the warning colour that the cities may not

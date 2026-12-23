@@ -1,6 +1,8 @@
-import { useId, type ReactNode, type Ref } from 'react'
+import { useId, useRef, type ReactNode, type Ref } from 'react'
 import * as RadixSelect from '@radix-ui/react-select'
 import * as ToggleGroup from '@radix-ui/react-toggle-group'
+import { Button } from './Button'
+import { settleWhole } from '../lib/whole'
 import styles from './Field.module.scss'
 import { Icon } from './Icon'
 
@@ -90,6 +92,73 @@ export function TextField({
           autoFocus={autoFocus}
           onChange={(e) => onChange(digits ? e.target.value.replace(/\D/g, '') : e.target.value)}
         />
+      )}
+    />
+  )
+}
+
+/**
+ * A labelled whole number from `min` to `max`, typed, or stepped by one with
+ * the buttons around it and the arrow keys. While typing, any digits are
+ * allowed: on leaving the input they are brought into range, and an empty one
+ * becomes `empty`. It never shows an error.
+ */
+export function StepperField({
+  value,
+  onChange,
+  label,
+  min,
+  max,
+  empty,
+  fewerLabel,
+  moreLabel,
+}: Pick<FieldProps, 'value' | 'onChange' | 'label'> & {
+  min: number
+  max: number
+  /** The number an empty input stands for. */
+  empty: number
+  /** The name of the − button. */
+  fewerLabel: string
+  /** The name of the + button. */
+  moreLabel: string
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const settled = settleWhole(value, min, max, empty)
+  const step = (by: number) => onChange(String(settleWhole(String(settled + by), min, max, empty)))
+  /** Steps with a button. One that the step disables can't keep the focus, so the number takes it. */
+  const press = (by: number) => {
+    step(by)
+    if (settled + by <= min || settled + by >= max) input.current?.focus()
+  }
+  return (
+    <Labelled
+      label={label}
+      input={(tied) => (
+        <div className={styles.stepper}>
+          <Button icon="minus" aria-label={fewerLabel} disabled={settled <= min} onClick={() => press(-1)} />
+          <input
+            {...tied}
+            ref={input}
+            className={`${tied.className} ${styles.stepperInput}`}
+            role="spinbutton"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-valuemin={min}
+            aria-valuemax={max}
+            aria-valuenow={String(settled) === value ? settled : undefined}
+            value={value}
+            onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+            onBlur={() => String(settled) !== value && onChange(String(settled))}
+            onKeyDown={(e) => {
+              const by = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0
+              if (!by) return
+              e.preventDefault()
+              step(by)
+            }}
+          />
+          <Button icon="plus" aria-label={moreLabel} disabled={settled >= max} onClick={() => press(1)} />
+        </div>
       )}
     />
   )

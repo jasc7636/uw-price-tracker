@@ -756,6 +756,11 @@ describe('routes', () => {
     expect(more.slice(0, 10)).toEqual(found)
   })
 
+  test('sail up to 10 times', async () => {
+    const { routes: found } = await routes('capacity=50000&legs=10')
+    expect(Math.max(...found.map((r) => r.stops.length))).toBe(11)
+  })
+
   test('warn about disputed prices', async () => {
     const { routes: found } = await routes('capacity=5000000&from=Basrah&limit=50')
     const toBoston = found.find((r) => r.stops[1]!.city === 'Boston')!
@@ -767,7 +772,9 @@ describe('routes', () => {
     ['', 400],
     ['capacity=0', 400],
     ['capacity=1.5', 400],
-    ['capacity=100&legs=6', 400],
+    ['capacity=100&legs=0', 400],
+    ['capacity=100&legs=10', 200],
+    ['capacity=100&legs=11', 400],
     ['capacity=100&limit=51', 400],
     ['capacity=100&from=Atlantis', 400],
     ['capacity=100&stock=maybe', 400],

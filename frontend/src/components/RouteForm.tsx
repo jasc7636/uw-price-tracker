@@ -1,15 +1,13 @@
 import { useId, type FormEvent } from 'react'
 import type { ApiError } from '../api/client'
 import type { City, StockMode } from '../api/types'
-import { MAX_LEGS, STOCK_MODES, type AnalyzerInputs, type AnalyzerProblems } from '../lib/analyzerView'
+import { DEFAULT_LEGS, MAX_LEGS, STOCK_MODES, type AnalyzerInputs, type AnalyzerProblems } from '../lib/analyzerView'
 import { CITIES } from '../lib/rules'
 import { Button } from './Button'
 import { ErrorText } from './ErrorText'
-import { ChoiceField, Segmented, TextField } from './Field'
+import { ChoiceField, Segmented, StepperField, TextField } from './Field'
 import { GoodsOnBoard } from './GoodsOnBoard'
 import styles from './RouteForm.module.scss'
-
-const LEGS = Array.from({ length: MAX_LEGS }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
 
 /** Each calculation mode's name, and the line that says what it does. */
 const MODES: Record<StockMode, { label: string; help: string }> = {
@@ -63,8 +61,16 @@ export function RouteForm({ inputs, problems, refusal, onChange, onSubmit }: Rou
           />
         </div>
         <div className={styles.choice}>
-          <span className={styles.label}>Sailings, at most</span>
-          <Segmented label="Sailings, at most" value={String(inputs.legs)} onChange={(legs) => onChange({ legs: Number(legs) })} options={LEGS} />
+          <StepperField
+            label="Sailings, at most"
+            value={inputs.legs}
+            onChange={(legs) => onChange({ legs })}
+            min={1}
+            max={MAX_LEGS}
+            empty={DEFAULT_LEGS[inputs.tab]}
+            fewerLabel="Fewer sailings"
+            moreLabel="More sailings"
+          />
         </div>
         <div className={styles.choice}>
           <span className={styles.label}>Calculation mode</span>

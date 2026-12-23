@@ -6,7 +6,7 @@ import rules from '../../../rules/rules.json'
 import type { City, Item, Price, Route, RouteStop, StockMode, Trade } from '../api/types'
 
 const WEIGHTS = new Map(rules.items.map((i) => [i.name, i.weight]))
-const MAX_LEGS = 5
+const MAX_LEGS = 10
 const MAX_LIMIT = 50
 const MAX_GOODS_ON_BOARD = 8
 /** How many beginnings the search goes on from, per sailing. */

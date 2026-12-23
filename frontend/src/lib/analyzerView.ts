@@ -5,6 +5,7 @@ import type { Item, RouteQuestion, StockMode } from '../api/types'
 import { formatNumber } from './format'
 import { isCity, isItem, unitWeight } from './rules'
 import { areRemembered, isDigits, NO_SHIP, readShip, rememberShip, type GoodOnBoard, type Ship } from './ship'
+import { settleWhole } from './whole'
 
 /** `best`: routes from anywhere. `next`: from the city the ship is in, with what it has on board. */
 export type AnalyzerTab = 'best' | 'next'
@@ -12,14 +13,15 @@ export type AnalyzerTab = 'best' | 'next'
 /** The inputs of the analyzer, as they are typed. */
 export interface AnalyzerInputs extends Ship {
   tab: AnalyzerTab
-  legs: number
+  /** Digits, any while typing: see `legsOf()`. */
+  legs: string
   stock: StockMode
 }
 
-export const MAX_LEGS = 5
+export const MAX_LEGS = 10
 /** The server takes no more different goods on board. */
 export const MAX_GOODS = 8
-const DEFAULT_LEGS: Record<AnalyzerTab, number> = { best: 2, next: 1 }
+export const DEFAULT_LEGS: Record<AnalyzerTab, number> = { best: 2, next: 1 }
 /** The calculation modes, in the order the form offers them. */
 export const STOCK_MODES: StockMode[] = ['ignore', 'current', 'restock']
 const DEFAULT_STOCK: StockMode = 'current'
@@ -55,7 +57,7 @@ function readInputs(params: URLSearchParams, ship: Ship): AnalyzerInputs {
     tab,
     from: isCity(from) ? from : ship.from,
     capacity: isDigits(capacity) ? capacity : ship.capacity,
-    legs: Number.isInteger(legs) && legs >= 1 && legs <= MAX_LEGS ? legs : DEFAULT_LEGS[tab],
+    legs: String(Number.isInteger(legs) && legs >= 1 && legs <= MAX_LEGS ? legs : DEFAULT_LEGS[tab]),
     stock: isStockMode(stock) ? stock : DEFAULT_STOCK,
     goods: goods.size > 0 ? [...goods].map(([item, quantity]) => ({ item, quantity: String(quantity) })) : ship.goods,
   }
@@ -79,13 +81,17 @@ function writeQuestion(tab: AnalyzerTab, { from, capacity, legs, onBoard, stock 
 export const weightOnBoard = (goods: GoodOnBoard[]) =>
   goods.reduce((sum, { item, quantity }) => sum + (item ? (unitWeight(item) ?? 0) * Number(quantity) : 0), 0)
 
+/** The sailings asked for: those typed, brought into 1–`MAX_LEGS`, or the tab's default when none are. */
+const legsOf = ({ tab, legs }: AnalyzerInputs) => settleWhole(legs, 1, MAX_LEGS, DEFAULT_LEGS[tab])
+
 const isCount = (digits: string) => Number(digits) >= 1 && Number.isSafeInteger(Number(digits))
 
 /**
  * What the inputs ask for: null when something is missing or wrong. What is
  * `missing` is said only once the user tried to submit, what is `wrong` at once.
  */
-function checkInputs({ tab, from, capacity, legs, stock, goods }: AnalyzerInputs) {
+function checkInputs(inputs: AnalyzerInputs) {
+  const { tab, from, capacity, stock, goods } = inputs
   const missing: AnalyzerProblems = {}
   if (!isCount(capacity)) missing.capacity = "Enter your ship's capacity."
   const wrong: AnalyzerProblems = {}
@@ -107,7 +113,7 @@ function checkInputs({ tab, from, capacity, legs, stock, goods }: AnalyzerInputs
 
   const ok = Object.keys(missing).length === 0 && Object.keys(wrong).length === 0
   const question: RouteQuestion | null = ok
-    ? { capacity: Number(capacity), legs, stock, from: tab === 'next' && from ? from : null, onBoard }
+    ? { capacity: Number(capacity), legs: legsOf(inputs), stock, from: tab === 'next' && from ? from : null, onBoard }
     : null
   return { question, missing, wrong }
 }
@@ -170,7 +176,7 @@ export function useAnalyzer() {
     },
     /** Asks for routes with these inputs, or shows what is missing. Back leads to the question before. */
     submit() {
-      if (!question) return setDraft({ address, inputs, tried: true })
+      if (!question) return setDraft({ address, inputs: { ...inputs, legs: String(legsOf(inputs)) }, tried: true })
       if (inputs.goods !== asked.inputs.goods) rememberShip({ goods: inputs.goods })
       const next = writeQuestion(inputs.tab, question)
       setDraft(null)

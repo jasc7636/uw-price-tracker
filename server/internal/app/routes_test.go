@@ -489,7 +489,7 @@ func TestRoutesRejectInvalidParameters(t *testing.T) {
 		"capacity=0",
 		"capacity=lots",
 		"capacity=1000&legs=0",
-		"capacity=1000&legs=6",
+		"capacity=1000&legs=11",
 		"capacity=1000&limit=0",
 		"capacity=1000&limit=51",
 		"capacity=1000&from=Atlantis",
@@ -504,13 +504,17 @@ func TestRoutesRejectInvalidParameters(t *testing.T) {
 	} {
 		wantProblem(t, h.do(request{method: "GET", path: "/routes?" + query, bearer: a.memberToken()}), http.StatusBadRequest)
 	}
+	// At most 10 legs.
+	if r := h.do(request{method: "GET", path: "/routes?capacity=1000&legs=10", bearer: a.memberToken()}); r.status != 200 {
+		t.Errorf("10 legs: status %d, want 200; body %s", r.status, r.body)
+	}
 	// Admins may ask too.
 	if r := h.do(request{method: "GET", path: "/routes?capacity=1000&legs=5&limit=50", bearer: a.adminToken()}); r.status != 200 {
 		t.Errorf("admin: status %d, want 200; body %s", r.status, r.body)
 	}
 }
 
-func TestRoutesAreQuickForFiveLegsOverEveryCityAndGood(t *testing.T) {
+func TestRoutesAreQuickForTenLegsOverEveryCityAndGood(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
 	token := a.memberToken()
@@ -534,9 +538,9 @@ func TestRoutesAreQuickForFiveLegsOverEveryCityAndGood(t *testing.T) {
 	h.process(token, resultDoc(readings...))
 
 	for _, base := range []string{
-		"capacity=1200&legs=5&limit=50",
-		"capacity=5000&legs=5&limit=50&items=Tobacco:20&items=Fish:30&items=Gold:5&items=Tea%20Leaves:4",
-		"capacity=5000&legs=5&limit=50&from=Seville&items=Bananas:1&items=Fish:1&items=Meat:1&items=Peanuts:1" +
+		"capacity=1200&legs=10&limit=50",
+		"capacity=5000&legs=10&limit=50&items=Tobacco:20&items=Fish:30&items=Gold:5&items=Tea%20Leaves:4",
+		"capacity=5000&legs=10&limit=50&from=Seville&items=Bananas:1&items=Fish:1&items=Meat:1&items=Peanuts:1" +
 			"&items=Medicine:1&items=Paper:1&items=Leather:1&items=Dye:1",
 	} {
 		for _, mode := range []string{"ignore", "current", "restock"} {
@@ -545,8 +549,8 @@ func TestRoutesAreQuickForFiveLegsOverEveryCityAndGood(t *testing.T) {
 			l := h.routes(token, query)
 			took := time.Since(start)
 			t.Logf("%s: %d routes in %v", query, len(l.Routes), took)
-			if took > 2*time.Second {
-				t.Errorf("%s took %v, want under 2s", query, took)
+			if took > time.Second {
+				t.Errorf("%s took %v, want under 1s", query, took)
 			}
 			if len(l.Routes) != 50 {
 				t.Errorf("%s: %d routes, want 50", query, len(l.Routes))
@@ -555,7 +559,7 @@ func TestRoutesAreQuickForFiveLegsOverEveryCityAndGood(t *testing.T) {
 				if i > 0 && r.NetGain > l.Routes[i-1].NetGain {
 					t.Errorf("%s: route %d gains %d, more than route %d", query, r.Rank, r.NetGain, i)
 				}
-				if len(r.Stops) < 2 || len(r.Stops) > 6 {
+				if len(r.Stops) < 2 || len(r.Stops) > 11 {
 					t.Errorf("%s: route %d has %d stops", query, r.Rank, len(r.Stops))
 				}
 			}

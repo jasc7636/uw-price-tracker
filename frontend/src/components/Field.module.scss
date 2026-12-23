@@ -77,6 +77,18 @@
   }
 }
 
+.stepper {
+  align-items: center;
+  display: inline-flex;
+  gap: $space-1;
+}
+
+.stepperInput {
+  @include text-data($font-size-sm, $weight-bold);
+  text-align: center;
+  width: $stepper-input-width;
+}
+
 .note {
   @include text-body($font-size-xs);
   align-items: center;

@@ -16,7 +16,7 @@ import (
 // Limits of the routes request, from the contract.
 const (
 	defaultLegs       = 1
-	maxLegs           = 5
+	maxLegs           = 10
 	defaultRouteLimit = 10
 	maxRouteLimit     = 50
 )

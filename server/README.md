@@ -128,6 +128,7 @@ The jobs table and the functions the workers call are created by the migrations 
 
 `GET /routes` ranks routes by `net_gain` from the current cycle's prices, when it is read. `gain_per_capacity` is `net_gain / capacity`, rounded to two decimals.
 
+- A route has at most `legs` sailings, 1 to 10 (default 1); anything else is `400`. `limit` is 1 to 50 (default 10).
 - At each stop the ship sells, then buys for the next stop, where everything bought is sold; the last stop only sells. Every stop trades something, except a start city given as `from`, which may be left empty-handed. The last stop sells something.
 - A good is bought in a city only if its price there has a known `current_stock`. Cities buy every good but sell only some, so a price read only from the Sell tab or the Products Info popup (`current_stock: null`) is never bought, in any calculation mode. Any price can be sold into.
 - Each sailing's hold is filled greedily by gain per unit of weight, with integer quantities. The calculation mode, `stock`, says how a city's stock limits a purchase:
