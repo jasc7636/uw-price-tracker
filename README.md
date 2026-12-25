@@ -51,13 +51,13 @@ python deploy/smoke_test.py https://localhost --insecure   # with DOMAIN=localho
 # with a recording generated from the tracked screenshots (needs the worker's Python environment)
 python worker/tests/videos.py recording.mp4 worker/tests/imgs/Screenshot_20250403-212831.png worker/tests/imgs/Screenshot_20250403-212847.png
 python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
-# on the stack's own host: also check the log limits, and Caddy's logs for personal data and tokens
+# on the stack's own host: also check the log limits, the workers' log format, and Caddy's logs for personal data and tokens
 python deploy/smoke_test.py https://localhost --insecure --logs
 ```
 
 ### Logs
 
-`docker compose logs` shows the output of all containers. Docker keeps at most 5 files of 10 MB per container and then deletes the oldest. It applies this limit only to new containers. After updating from a version without the limit, recreate the existing ones once (Postgres and Caddy keep their data, which is in volumes):
+`docker compose logs` shows the output of all containers. The server and the workers write one JSON object per line with the same field names; the workers' fields are described in the [worker README](worker/README.md), "Log format". Docker keeps at most 5 files of 10 MB per container and then deletes the oldest. It applies this limit only to new containers. After updating from a version without the limit, recreate the existing ones once (Postgres and Caddy keep their data, which is in volumes):
 
 ```sh
 docker compose up -d --build --force-recreate

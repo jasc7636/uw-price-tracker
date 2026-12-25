@@ -13,8 +13,9 @@ recording, which must have no capture time either (``worker/tests/videos.py`` wr
 from the tracked screenshots).
 
 With ``--logs``, it also checks the logs of the stack through ``docker compose``: every
-container's log files are limited, Caddy's output has no personal data, and Caddy's full log
-has it, but no token. It breaks off some uploads for that.
+container's log files are limited, every line of the workers is a JSON object, Caddy's output
+has no personal data, and Caddy's full log has it, but no token. It breaks off some uploads
+for that.
 
 Exits 0 on success, 1 on failure. Standard library only.
 """
@@ -111,7 +112,7 @@ def main() -> int:
     for name, data in files:
         if not upload_and_check(client, name, data, args.timeout):
             return 1
-    if args.logs and not (check_log_limits() and check_caddy_logs(client)):
+    if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client)):
         return 1
     print("OK")
     return 0
@@ -178,6 +179,27 @@ def check_log_limits() -> bool:
             print(f"FAIL log limit of {container['Name']}: {container['HostConfig']['LogConfig']}")
             return False
     print(f"{len(containers)} containers have the log limit")
+    return True
+
+
+def check_worker_logs() -> bool:
+    """Every line of the workers is a JSON object, and the line of a finished job has its IDs."""
+    finished = 0
+    lines = compose("logs", "--no-log-prefix", "worker").splitlines()
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            entry = None
+        if not isinstance(entry, dict) or not entry.keys() >= {"time", "level", "msg"}:
+            print(f"FAIL not a log line in the shared format: {line}")
+            return False
+        if entry.get("outcome") == "done" and entry.keys() >= {"job_id", "attempt", "observation_id"}:
+            finished += 1
+    if not finished:
+        print("FAIL the workers' log has no finished job")
+        return False
+    print(f"the workers' log has {len(lines)} lines in the shared format, {finished} finished jobs")
     return True
 
 

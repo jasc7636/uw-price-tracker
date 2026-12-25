@@ -5,6 +5,8 @@ roles, like the server's tests), Go (the server's ``migrate`` command creates th
 the worker role) and the ``tessdata_fast`` engine. Skipped with a reason otherwise.
 """
 
+import io
+import logging
 import os
 import secrets
 import shutil
@@ -14,14 +16,16 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
 
-from conftest import IMGS, REPO_ROOT, requires_engine
+from conftest import IMGS, REPO_ROOT, log_entries, requires_engine
 from videos import read_image, write_video
-from uncharted_waters_ocr.observation import ObservationProcessor
+from uncharted_waters_ocr.json_log import json_handler
+from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
 from uncharted_waters_ocr.result_document import ResultDocument
 from uncharted_waters_ocr.worker import JobLoop
 
@@ -121,6 +125,33 @@ def processor() -> ObservationProcessor:
     from uncharted_waters_ocr.pipeline import Pipeline
 
     return ObservationProcessor(Pipeline(build_engine("tessdata_fast")))
+
+
+class LogLines:
+    """What the worker logs during a test."""
+
+    def __init__(self) -> None:
+        self.stream = io.StringIO()
+
+    def of_job(self, observation_id: str) -> list[dict[str, Any]]:
+        """Every line so far, each checked to be about this job's first attempt."""
+        entries = log_entries(self.stream.getvalue())
+        for entry in entries:
+            assert (entry["job_id"], entry["attempt"], entry["observation_id"]) == (1, 1, observation_id), entry
+        return entries
+
+
+@pytest.fixture
+def log_lines() -> Iterator[LogLines]:
+    lines = LogLines()
+    handler = json_handler(lines.stream)
+    root = logging.getLogger()
+    level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    yield lines
+    root.removeHandler(handler)
+    root.setLevel(level)
 
 
 def _observation(admin_url: str, observation_id: str) -> tuple[str, str | None]:
@@ -270,3 +301,131 @@ def test_the_worker_extends_its_lease_while_it_processes(database: Database, tmp
 
     assert slow.stolen is None, "another worker took over the job while it was processed"
     assert _observation(database.admin_url, observation_id) == ("done", None)
+
+
+def test_a_finished_jobs_log_lines_carry_its_ids(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, log_lines: LogLines
+) -> None:
+    video = tmp_path / "recording.mp4"
+    write_video(video, [read_image(SCREENSHOT)])
+    observation_id = _queue_media(database.admin_url, tmp_path / "media", video, "video", "video/mp4")
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, processor, tmp_path / "media", worker_id="test-worker").run_once() is True
+
+    # The middle line comes from the observation processor, which knows nothing about jobs.
+    started, read, finished = log_lines.of_job(observation_id)
+    assert started["msg"] == "job started"
+    assert "frames to read" in read["msg"]
+    assert (finished["msg"], finished["level"], finished["outcome"]) == ("job finished", "INFO", "done")
+
+
+def test_an_unreadable_files_log_lines_carry_the_jobs_ids(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, log_lines: LogLines
+) -> None:
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"not an image")
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", broken)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, processor, tmp_path / "media", worker_id="test-worker").run_once() is True
+
+    _, unreadable, finished = log_lines.of_job(observation_id)
+    assert (unreadable["msg"], unreadable["level"]) == ("the file can't be read", "WARN")
+    assert "cannot decode" in unreadable["error"]
+    assert (finished["msg"], finished["outcome"]) == ("job finished", "unreadable")
+
+
+class _Broken:
+    """A processor with a bug."""
+
+    def process(self, path: Path) -> ResultDocument:
+        raise RuntimeError("first line\nsecond line")
+
+
+def test_an_internal_errors_log_line_has_the_exception_as_a_field(
+    database: Database, tmp_path: Path, log_lines: LogLines
+) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, _Broken(), tmp_path / "media", worker_id="test-worker").run_once() is True
+
+    _, failed, finished = log_lines.of_job(observation_id)
+    assert (failed["msg"], failed["level"]) == ("processing failed", "ERROR")
+    assert failed["exception"].startswith("Traceback")
+    assert failed["exception"].endswith("RuntimeError: first line\nsecond line")
+    assert (finished["msg"], finished["outcome"]) == ("job finished", "internal_error")
+
+
+def test_a_refused_documents_log_line_says_why(database: Database, tmp_path: Path, log_lines: LogLines) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, _OversizedPrice(), tmp_path / "media", worker_id="test-worker").run_once() is True
+
+    _, refused, finished = log_lines.of_job(observation_id)
+    assert (refused["msg"], refused["level"], refused["sqlstate"]) == ("result document refused", "ERROR", "22003")
+    assert "out of range" in refused["error"]
+    assert finished["outcome"] == "internal_error"
+
+
+class _Overtaken:
+    """Another worker takes the job over while this processor runs."""
+
+    def __init__(self, admin_url: str) -> None:
+        self._admin_url = admin_url
+
+    def process(self, path: Path) -> ResultDocument:
+        with psycopg.connect(self._admin_url) as conn:
+            conn.execute("UPDATE jobs SET attempts = attempts + 1")
+        time.sleep(0.6)  # the lease is extended meanwhile, which fails
+        return ResultDocument.model_validate(
+            {"processing_ms": 1, "screens": [], "cities": [], "warnings": [], "readings": []}
+        )
+
+
+def test_a_job_taken_over_is_logged_with_this_workers_attempt(
+    database: Database, tmp_path: Path, log_lines: LogLines
+) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT)
+    overtaken = _Overtaken(database.admin_url)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        loop = JobLoop(conn, overtaken, tmp_path / "media", worker_id="test-worker", lease=timedelta(seconds=1))
+        assert loop.run_once() is True
+
+    # The middle line comes from the thread that extends the lease.
+    _, noticed, finished = log_lines.of_job(observation_id)
+    assert (noticed["msg"], noticed["level"]) == ("another worker took over the job while it was processed", "WARN")
+    assert (finished["level"], finished["outcome"]) == ("WARN", "taken_over")
+
+
+class _Disconnected:
+    """The database closes the worker's connection while this processor runs."""
+
+    def __init__(self, admin_url: str) -> None:
+        self._admin_url = admin_url
+
+    def process(self, path: Path) -> ResultDocument:
+        with psycopg.connect(self._admin_url) as conn:
+            conn.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                " WHERE usename = 'uw_worker' AND datname = current_database()"
+            )
+        raise ProcessingError("unreadable")
+
+
+def test_a_connection_lost_during_a_job_is_logged_with_its_ids(
+    database: Database, tmp_path: Path, log_lines: LogLines
+) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT)
+
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        loop = JobLoop(conn, _Disconnected(database.admin_url), tmp_path / "media", worker_id="test-worker")
+        with pytest.raises(psycopg.OperationalError):
+            loop.run_once()
+
+    lost = log_lines.of_job(observation_id)[-1]
+    assert (lost["msg"], lost["level"]) == ("the database connection was lost during the job", "WARN")
+    assert lost["error"] and "outcome" not in lost

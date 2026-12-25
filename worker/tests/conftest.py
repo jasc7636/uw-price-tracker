@@ -1,5 +1,6 @@
 import importlib.util
 import json
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,15 @@ ENGINE_PARAMS = [pytest.param(name, marks=requires_engine(name), id=name) for na
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 """The repository root, when the tests run from a checkout (not in the Docker image)."""
+
+
+def log_entries(output: str) -> list[dict[str, Any]]:
+    """The lines of the worker's log, each checked to be a JSON object with the shared fields."""
+    entries: list[dict[str, Any]] = [json.loads(line) for line in output.splitlines()]
+    for entry in entries:
+        assert datetime.fromisoformat(entry["time"]).tzinfo, entry
+        assert entry["level"] in ("INFO", "WARN", "ERROR") and entry["msg"], entry
+    return entries
 
 
 def bundled_rules_data() -> dict[str, Any]:

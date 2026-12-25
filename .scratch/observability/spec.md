@@ -178,6 +178,7 @@ worker ─┤
 
 - **The collector reads the containers' output through the Docker proxy.** The apps don't send logs themselves, so crash output is included, and `docker compose logs` works as before.
 - **The worker logs one JSON object per line** with the server's field names: `time`, `level`, `msg`. Job ID, attempt and observation ID are fields. Exceptions are one field, not extra lines. Libraries' log lines and setup errors use the same format.
+  - Libraries in C and C++ print past Python's logging, so a small parent process reads the job loop's output and turns such lines into log lines. It also logs when the job loop crashes.
 - **The worker's command-line tool keeps its current output.** Only the job loop's logging changes.
 - **The server and the worker add the trace and span ID** to every line written within a request or a job. The server's access log line also gets the route pattern.
 - **Labels stay few:** environment, service, level. Everything else is searched in the line.

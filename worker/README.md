@@ -99,7 +99,7 @@ A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 
 
 ## Job loop
 
-`python -m uncharted_waters_ocr.worker` is the background worker that Compose runs (`WORKER_COUNT` replicas). It takes jobs from the Postgres queue the server owns, runs the observation processor on each job's media file, and hands the result document to the database.
+`python -m uncharted_waters_ocr.run_worker` is the background worker that Compose runs (`WORKER_COUNT` replicas). It takes jobs from the Postgres queue the server owns, runs the observation processor on each job's media file, and hands the result document to the database.
 
 - It connects as the role `uw_worker`, which the server creates and which may only execute `claim_job`, `extend_job`, `complete_job` and `fail_job` (see [`../server/README.md`](../server/README.md), "Queue"). It never keeps a transaction open while it processes a file. A claim's lease lasts 2 minutes; while the file is processed, a background thread extends it every 40 s. If the worker dies, another one takes the job over once the lease has run out; after three attempts the job ends `failed`.
 - `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
@@ -107,7 +107,33 @@ A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 
 - It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
 - Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`.
 
-`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
+### Log format
+
+The worker logs one JSON object per line on stderr, with the field names and level names of the server's log. The command-line tool still logs plain text.
+
+```json
+{"time": "2026-12-25T19:02:11.480122Z", "level": "WARN", "msg": "the file can't be read", "logger": "uncharted_waters_ocr.worker", "job_id": 5, "attempt": 1, "observation_id": "01JE5Q8M3XK2T4V7W9Y0Z1A2B3", "error": "/media/…/01JE5Q8M3XK2T4V7W9Y0Z1A2B3.mov: can't be opened as a video"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `time`, `level`, `msg` | on every line; the time is in UTC, the level is `INFO`, `WARN` or `ERROR` |
+| `logger` | the Python module or library that wrote the line, or `native` (see below) |
+| `job_id`, `attempt`, `observation_id` | on the lines written while a job is processed, also by libraries. A thread that a library starts itself is the exception |
+| `outcome` | on the line `job finished`, a job's last one: `done`, `unreadable` (the file can't be decoded), `internal_error` (a bug, a missing file, or a document that the database refuses) or `taken_over` (another worker has the job, so this result was dropped). A job whose database connection is lost has no outcome: another worker takes it over later |
+| `error` | what went wrong, as text. For a document that the database refuses, only the main message and its `sqlstate`, because the details can quote whole rows |
+| `file` | the path of a media file that is missing |
+| `exception` | the whole traceback of an unexpected error, in one field |
+
+- **Setup errors** are one line, `the worker can't start`, with the reason in `error`. The exit code is 2, as for the command-line tool.
+- **Two processes:** `run_worker` starts the job loop (`uncharted_waters_ocr.worker`) as a second process and reads its output. FFmpeg, OpenCV, libpng and ONNX Runtime print plain text past Python's logging, so each such line becomes the `msg` of a line with `"logger": "native"` and the level `WARN`. `run_worker` passes SIGTERM on and ends with the job loop's exit code.
+- **Crashes:** when the job loop is killed, for example for lack of memory, `run_worker` logs `the worker was killed` with the `signal` and the job's IDs, after whatever was printed last.
+
+`tests/test_run_worker.py` checks the process's output, exit code and signals. Its signal tests are skipped on Windows.
+
+### Tests
+
+`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. Other tests check failed jobs, the lease and the log lines. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
 
 ```sh
 export TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'

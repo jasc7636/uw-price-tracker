@@ -83,7 +83,7 @@ services:
     build:
       context: .
       dockerfile: worker/Dockerfile
-    command: ["python", "-m", "uncharted_waters_ocr.worker"]
+    command: ["python", "-m", "uncharted_waters_ocr.run_worker"]
     restart: unless-stopped
     logging: *logging
     user: "65532:65532"

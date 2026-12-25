@@ -117,7 +117,7 @@ jobs:
       - run: python -m pytest tests/test_worker_loop.py -rs
 
   # Upload a screenshot and a screen recording to the whole Compose stack and see their prices. Then
-  # check the log limits and that Caddy's output has no personal data.
+  # check the log limits, the workers' log format and that Caddy's output has no personal data.
   compose-smoke:
     runs-on: ubuntu-latest
     steps:
