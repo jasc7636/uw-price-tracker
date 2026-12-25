@@ -1,0 +1,19 @@
+# Trial rules for ticket 01, first import. They need no data of ours.
+groups:
+  - name: uw-trial
+    interval: 1m
+    rules:
+      - alert: UwTrialFiring
+        expr: vector(1) > 0
+        labels:
+          __grafana_alert_rule_uid__: uw-trial-firing
+          severity: warning
+        annotations:
+          summary: Version 1. Always fires.
+      - alert: UwTrialRemoved
+        expr: vector(1) > 2
+        labels:
+          __grafana_alert_rule_uid__: uw-trial-removed
+          severity: warning
+        annotations:
+          summary: Version 1. Never fires, and is missing from version 2.
