@@ -18,7 +18,7 @@ const NAME_WIDTHS: Record<City, number> = {
   Venice: 2.51,
 }
 
-// The sizes in pixels that WorldMap.module.scss gives the markers and names: change both.
+// The sizes in pixels that PriceMarkers.module.scss gives the markers and names: change both.
 // `point` is how far the pointed ends of a marker reach in; `pct` is how wide a % with three digits is.
 const SIZES: Record<Exclude<Detail, 'dots'>, { font: number; marker: { width: number; height: number; point: number }; pct: number }> = {
   full: { font: 15, marker: { width: 40, height: 23, point: 7 }, pct: 30 },

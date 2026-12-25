@@ -252,6 +252,10 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
 `/map` shows the 40 cities on a drawing of our own in the shape of the in-game map, loaded
 with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the address is the chosen good.
 
+- **Frame and layer:** `WorldMap` is the frame: the coastline, pan, zoom, the zoom buttons and the
+  detail level. What is on the map is the layer its caller puts inside, here `PriceMarkers`. A layer
+  places HTML elements with `useMapFrame()` (`src/lib/mapFrame.ts`), and draws SVG shapes in map units
+  inside a `MapDrawing`. `start` sets another start view, which "Reset view" returns to.
 - **How a city is marked** (`markCity()` in `src/lib/mapView.ts`): by the %
   of its cheapest good with `current_stock > 0`, or of the chosen good, in stock or
   not. A city without such a price has a light badge with a `?`. One that has prices, but

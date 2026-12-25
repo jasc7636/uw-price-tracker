@@ -47,9 +47,15 @@ export function within({ center, zoom }: Viewport, frame: Size): Viewport {
   }
 }
 
-/** What the map shows first, and after a reset: as much of it as fits. */
+/** What the map shows first, and after a reset, unless the caller has another start view: as much of it as fits. */
 export function startView(frame: Size): Viewport {
   return within({ center: { x: START_X, y: MAP_SIZE.height / 2 }, zoom: MIN_ZOOM }, frame)
+}
+
+/** How much of the map is in view, in map units. */
+export function seenIn(view: Viewport, frame: Size): Size {
+  const scale = scaleOf(view, frame)
+  return { width: frame.width / scale, height: frame.height / scale }
 }
 
 /** Where a place of the map is in the frame, in pixels from its top left corner. */

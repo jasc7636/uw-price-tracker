@@ -6,8 +6,9 @@ import { CityPanel } from '../components/CityPanel'
 import { Select } from '../components/Field'
 import { LoadState } from '../components/LoadState'
 import { Page } from '../components/Page'
+import { MapLegend, PriceMarkers } from '../components/PriceMarkers'
 import { SourceSheet } from '../components/SourceSheet'
-import { MapLegend, WorldMap } from '../components/WorldMap'
+import { WorldMap } from '../components/WorldMap'
 import { markCity, useMapItem } from '../lib/mapView'
 import { CITIES, ITEMS } from '../lib/rules'
 import { useCycleData } from '../lib/useCycleData'
@@ -61,7 +62,9 @@ export function MapPage() {
               <Select label="Good" value={item} onChange={(item) => setItem(item as Item | null)} options={ITEMS} allLabel="Cheapest good" />
             </div>
             <div className={styles.main}>
-              <WorldMap marks={marks} opened={opened} onOpen={open} />
+              <WorldMap>
+                <PriceMarkers marks={marks} opened={opened} onOpen={open} />
+              </WorldMap>
               <div className={styles.side}>
                 {opened ? (
                   <CityPanel

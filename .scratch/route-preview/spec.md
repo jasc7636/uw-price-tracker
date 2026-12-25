@@ -52,7 +52,7 @@ Trade lines on the route cards, and labels on the map, show quantity and price w
 24. As an alliance member, I want the cities off the route shown as dimmed dots without names, so that I keep my bearings without being distracted.
 25. As an alliance member, I want no price badges on the preview's map, so that the colours on the map are only about the route.
 26. As an alliance member, I want the cities on the preview not to open anything when clicked, so that panning the map doesn't open things by accident.
-27. As an alliance member, I want the preview to open fitted to the route with room around it, so that every stop and label is in view at once and as large as possible.
+27. As an alliance member, I want the preview to open fitted to the route with room around it, so that every stop and label is in view at once and as large as possible. Where the route is too long for that, I want to see the start city and as many of the first sailings as fit, because I sail those first.
 28. As an alliance member, I want to pan and zoom the preview as on the Map page, so that I can look closer at a crowded part of the route.
 29. As an alliance member, I want "Reset view" on the preview to return to the route's fitted view, so that I get back to the whole route and not to the whole world.
 30. As an alliance member on a desktop, I want the labels on the arcs, so that I see the route and its cargo together.
@@ -110,6 +110,8 @@ Trade lines on the route cards, and labels on the map, show quantity and price w
   - the list of labels is always in the page for assistive technology, and visually hidden while labels are drawn on the arcs, so screen readers hear the legs once and in order
 - **The view:**
   - the preview opens at the smallest view that contains every stop of the route, with a margin large enough that labels near the edge aren't cut off
+  - it never zooms out past the map's edges or shows anything beyond them, as on the Map page. The margin is smaller for stops near an edge of the map.
+  - where not every stop fits, as on a phone with a route from Buenos Aires to Edo, it shows the start city and as many of the first sailings as fit: stops are taken in route order, up to the first one that doesn't fit with those before it. The rest is reached by panning.
   - "Reset view" goes back to this fitted view, not to the whole map
   - panning and zooming are as on the Map page
 
@@ -157,6 +159,7 @@ Trade lines on the route cards, and labels on the map, show quantity and price w
   - a leg with an empty hold reads "Sailing empty"
   - with a desktop-sized frame the labels are on the arcs. With a phone-sized frame only the leg numbers are, and the labels are listed under the map in leg order. Zooming in brings them onto the arcs.
   - the preview opens with every stop of the route in view and zoomed in beyond the whole map for a regional route, and "Reset view" returns to that view after panning
+  - with a phone-sized frame and a route too long for it, the preview opens with the start city and the first sailings that fit in view, also where leaving out an early stop would bring more of the later ones into view
   - closing by button and by Esc returns focus to the card's button
   - after a reload in which the route is still listed, the preview shows its new quantities
   - after a reload in which it isn't (e.g. the price reset), the dialog closes and focus is on the route list

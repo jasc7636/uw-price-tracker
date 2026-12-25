@@ -32,6 +32,8 @@ This is the tracer bullet of the preview. Arc labels with goods follow in ticket
   - arcs pan and zoom with the map, and their colours come from the theme
 - [ ] **The view:**
   - the preview opens at the smallest view containing every stop, with a margin large enough for labels at the edges
+  - it never zooms out past the map's edges, so the margin is smaller for stops near an edge
+  - where not every stop fits, as on a phone with a route across the whole map, it shows the start city and as many of the first sailings as fit, in route order
   - a regional route opens zoomed in beyond the whole map
   - after panning or zooming, "Reset view" returns to the fitted view
 - [ ] Tests on the rendered `/routes` page against the fake backend, sizing the map frame as the map tests do, cover every point above.

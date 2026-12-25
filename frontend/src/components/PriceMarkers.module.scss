@@ -1,0 +1,255 @@
+@use '@/styles' as *;
+
+// A line around the shape of a marker, with a gap. An outline would be a rectangle.
+@mixin ring($color) {
+  filter: drop-shadow($border-width 0 $color-map-land) drop-shadow(calc($border-width * -1) 0 $color-map-land)
+    drop-shadow(0 $border-width $color-map-land) drop-shadow(0 calc($border-width * -1) $color-map-land)
+    drop-shadow($border-width-strong 0 $color) drop-shadow(calc($border-width-strong * -1) 0 $color)
+    drop-shadow(0 $border-width-strong $color) drop-shadow(0 calc($border-width-strong * -1) $color);
+}
+
+// The shape of a marker: pointed on the left and right.
+@mixin pointed {
+  clip-path: polygon(
+    0 50%,
+    var(--marker-point) 0,
+    calc(100% - var(--marker-point)) 0,
+    100% 50%,
+    calc(100% - var(--marker-point)) 100%,
+    var(--marker-point) 100%
+  );
+}
+
+// As large as a finger needs, with the city's place in its middle.
+.marker {
+  @include button-reset;
+  // The size of the badges or dots, which the names are next to.
+  --marker-width: #{$map-badge-width};
+  --marker-height: #{$map-badge-height};
+  --marker-point: #{$map-badge-point};
+  align-items: center;
+  display: flex;
+  height: $map-marker-target;
+  justify-content: center;
+  margin: calc($map-marker-target / -2);
+  // Markers overlap. What they show gets the taps, and only then the space around it.
+  pointer-events: none;
+  position: absolute;
+  // Above the sheet of a phone, also where the whole map isn't.
+  scroll-margin: calc($header-height + $space-2) 0 calc($city-sheet-height + $space-2);
+  width: $map-marker-target;
+
+  @include bp-up('lg') {
+    scroll-margin-bottom: $space-2;
+  }
+
+  [data-detail='small'] & {
+    --marker-width: #{$map-badge-width-small};
+    --marker-height: #{$map-badge-height-small};
+    --marker-point: #{$map-badge-point-small};
+  }
+
+  // A diamond.
+  [data-detail='names'] &,
+  [data-detail='dots'] & {
+    --marker-width: #{$map-dot};
+    --marker-height: #{$map-dot};
+    --marker-point: 50%;
+  }
+
+  > * {
+    pointer-events: auto;
+  }
+
+  // The space around the badge, behind the badges of all markers.
+  &::before {
+    content: '';
+    inset: 0;
+    pointer-events: auto;
+    position: absolute;
+    z-index: -1;
+  }
+
+  &:hover,
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    // Only the name is raised: the space around the badge would cover other badges.
+    .name {
+      visibility: visible;
+      z-index: 1;
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+
+    > .badge {
+      @include ring($color-focus);
+    }
+  }
+
+  &[aria-expanded='true']:not(:focus-visible) > .badge {
+    @include ring($color-accent);
+  }
+}
+
+// A full colour is a price, a light badge with a thick edge is none. Three pointed
+// shapes lie on each other: the edge, the tape of disputed prices, and the colour.
+.badge {
+  @include text-data($font-size-xs, $weight-bold);
+  --fill: #{$color-neutral};
+  --edge: #{$border-width};
+  --growth-x: #{$no-length};
+  --growth-y: #{$no-length};
+  align-items: center;
+  color: $color-on-accent;
+  display: inline-flex;
+  flex: none;
+  height: calc(var(--marker-height) + 2 * var(--growth-y));
+  isolation: isolate;
+  justify-content: center;
+  position: relative;
+  width: calc(var(--marker-width) + 2 * var(--growth-x));
+
+  &::before,
+  &::after {
+    @include pointed;
+    content: '';
+    inset: 0;
+    position: absolute;
+    z-index: -1;
+  }
+
+  &::before {
+    background: $color-text-heading;
+  }
+
+  &::after {
+    background: var(--fill);
+    // More at the points, where the edge is slanted.
+    inset: var(--edge) calc(var(--edge) * 1.4);
+  }
+
+  [data-detail='small'] & {
+    font-size: $map-badge-font-small;
+  }
+
+  &[data-level='buy'] {
+    --fill: #{$color-buy};
+  }
+
+  &[data-level='sell'] {
+    --fill: #{$color-sell};
+  }
+
+  &[data-level='none'],
+  &[data-level='unknown'] {
+    --edge: #{$border-width-strong};
+    --fill: #{$color-surface-raised};
+    color: $color-text-heading;
+    font-size: $font-size-md;
+  }
+
+  &[data-disputed] {
+    --edge: calc(#{$border-width} + #{$map-tape});
+    --growth-x: #{$map-tape-growth-x};
+    --growth-y: #{$map-tape-growth-y};
+  }
+
+  [data-detail='names'] &,
+  [data-detail='dots'] & {
+    --growth-x: #{$no-length};
+
+    &[data-disputed] {
+      --growth-x: #{$map-tape-growth-y};
+    }
+
+    // All four sides are slanted.
+    &::after {
+      inset: calc(var(--edge) * 1.4);
+    }
+
+    // Instead of the dash of the badge.
+    &[data-level='unknown']::after {
+      background: radial-gradient(circle, $color-text-heading $map-dot-center, var(--fill) calc($map-dot-center + $hairline));
+    }
+  }
+}
+
+.tape {
+  @include pointed;
+  background: repeating-linear-gradient(
+    135deg,
+    $color-map-disputed 0 $map-tape-stripe,
+    $color-text-heading $map-tape-stripe calc($map-tape-stripe * 2)
+  );
+  inset: $border-width calc($border-width * 1.4);
+  position: absolute;
+  z-index: -1;
+}
+
+.name {
+  @include text-body($font-size-sm);
+  color: $color-text-heading;
+  line-height: $line-height-tight;
+  position: absolute;
+  // Keeps the name readable on the coast.
+  text-shadow:
+    0 0 $border-width-strong $color-map-land,
+    0 0 $border-width-strong $color-map-land,
+    0 0 $space-1 $color-map-land;
+  white-space: nowrap;
+
+  // From the middle of the marker to beyond its badge or dot.
+  --beside: calc(50% + var(--marker-width) / 2 + #{$space-1});
+  --beyond: calc(50% + var(--marker-height) / 2 + #{$space-px} * 2);
+
+  [data-detail]:not([data-detail='full']) & {
+    font-size: $font-size-xs;
+  }
+
+  // Not all names fit: they are hidden at once.
+  [data-detail='dots'] & {
+    visibility: hidden;
+  }
+
+  &[data-side='right'] {
+    left: var(--beside);
+  }
+
+  &[data-side='left'] {
+    right: var(--beside);
+  }
+
+  &[data-side='below'] {
+    left: 50%;
+    top: var(--beyond);
+    transform: translateX(-50%);
+  }
+
+  &[data-side='above'] {
+    bottom: var(--beyond);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+.legend {
+  --marker-width: #{$map-badge-width};
+  --marker-height: #{$map-badge-height};
+  --marker-point: #{$map-badge-point};
+  @include text-body($font-size-xs);
+  color: $color-page-text-muted;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1 $space-4;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    align-items: center;
+    display: inline-flex;
+    gap: $space-2;
+  }
+}

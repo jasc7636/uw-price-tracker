@@ -21,14 +21,15 @@ const placeOf = ({ clientX, clientY }: MouseEvent | PointerEvent) => ({ x: clien
 
 /**
  * Moves and zooms the map in an element: one finger or the mouse moves it, two
- * fingers and the wheel zoom it. A tap stays a click on what is under it.
+ * fingers and the wheel zoom it. A tap stays a click on what is under it. `start`
+ * is what it shows first, and after a reset.
  */
-export function usePanZoom(element: RefObject<HTMLElement | null>) {
+export function usePanZoom(element: RefObject<HTMLElement | null>, start: (frame: Size) => Viewport = startView) {
   /** The size of the element; that of the map until it was measured. */
   const [frame, setFrame] = useState<Size>(MAP_SIZE)
   /** Null: where the map starts. */
   const [chosen, setChosen] = useState<Viewport | null>(null)
-  const view = chosen ? within(chosen, frame) : startView(frame)
+  const view = within(chosen ?? start(frame), frame)
   /** Several events may come before the next render. */
   const latest = useRef({ view, frame })
   latest.current = { view, frame }
