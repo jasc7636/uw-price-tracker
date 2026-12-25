@@ -4,12 +4,12 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A coin icon is added to the icon set, in the same style as the existing crate.
-- [ ] Sell and buy lines on the route cards show crate and quantity, coin and price, `=`, coin and total.
-- [ ] The price is still the button that opens its source, and is plain text when the price is gone.
-- [ ] Screen readers hear each line as "<item> 120 units at 412 each, 49,440". The icons themselves are hidden from them.
-- [ ] The crate and coin notation can be reused, so that the route preview's labels (ticket 05) show quantity and price the same way.
-- [ ] The analyzer tests that checked the old `×` text check the new text and accessible names.
-- [ ] The frontend README mentions the crate and coin symbols.
+- [x] A coin icon is added to the icon set, in the same style as the existing crate.
+- [x] Sell and buy lines on the route cards show crate and quantity, coin and price, `=`, coin and total.
+- [x] The price is still the button that opens its source, and is plain text when the price is gone.
+- [x] Screen readers hear each line as "<item> 120 units at 412 each, 49,440". The icons themselves are hidden from them.
+- [x] The crate and coin notation can be reused, so that the route preview's labels (ticket 05) show quantity and price the same way.
+- [x] The analyzer tests that checked the old `×` text check the new text and accessible names.
+- [x] The frontend README mentions the crate and coin symbols.

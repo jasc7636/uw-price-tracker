@@ -1,0 +1,22 @@
+@use '@/styles' as *;
+
+// Inline rather than flex, so that the underline of a link or button reaches the number.
+.number {
+  white-space: nowrap;
+
+  svg {
+    display: inline;
+    margin-right: $space-1;
+    vertical-align: text-bottom;
+  }
+}
+
+.total {
+  color: $color-text;
+  font-weight: $weight-bold;
+}
+
+// Words in place of the symbols, for screen readers.
+.spoken {
+  @include visually-hidden;
+}

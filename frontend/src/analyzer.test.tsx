@@ -8,6 +8,7 @@ import { setMarket, type Market } from './test/market'
 import type { UserEvent } from '@testing-library/user-event'
 import { NORTHERN, openAsMember } from './test/member'
 import { server } from './test/server'
+import { spoken, withIcons } from './test/spoken'
 import { storeAlliances } from './test/storedAlliances'
 import { renderApp } from './test/renderApp'
 import { passSeconds, startAt } from './test/time'
@@ -555,12 +556,34 @@ test('a route tells what to sell and then buy at every stop, and what it gains',
   const best = within(screen.getByRole('article', { name: '1. Lisbon → Boston → Edo' }))
   expect(best.getByText('Net gain').nextSibling).toHaveTextContent('7,000')
   expect(best.getByText('Per capacity').nextSibling).toHaveTextContent('7.00')
-  const stops = best.getAllByRole('heading', { level: 3 }).map((city) => city.parentElement!.textContent)
+  const stops = best.getAllByRole('heading', { level: 3 }).map((city) => spoken(city.parentElement!))
   expect(stops).toEqual([
-    'LisbonBuyTobacco 20 × 400 = 8,000',
-    'BostonSellTobacco 20 × 500 = 10,000then buyDye 50 × 200 = 10,000',
-    'EdoSellDye 50 × 300 = 15,000',
+    'LisbonBuyTobacco 20 units at 400 each, 8,000',
+    'BostonSellTobacco 20 units at 500 each, 10,000then buyDye 50 units at 200 each, 10,000',
+    'EdoSellDye 50 units at 300 each, 15,000',
   ])
+})
+
+test('a trade line marks the quantity with a crate, and the price and the total with a coin', async () => {
+  openMarket('/routes?capacity=1000', THREE_CITIES)
+  await loaded()
+
+  const [bought] = within(cards()[0]!).getAllByRole('list', { name: 'Buy' })
+  expect(withIcons(within(bought!).getByRole('listitem'))).toBe('Tobacco [crate]20 units at [coin]400 each, = [coin]8,000')
+})
+
+test('the price of a trade that is no longer among the prices is plain text', async () => {
+  const backend = createFakeBackend()
+  setMarket(backend, THREE_CITIES)
+  backend.handlers.unshift(http.get('/api/v1/prices', () => HttpResponse.json({ valid_until: '2099-01-01T00:00:00Z', prices: [] })))
+  openAsMember('/routes?capacity=1000', { backend })
+  await loaded()
+
+  const [bought] = within(cards()[0]!).getAllByRole('list', { name: 'Buy' })
+  const line = within(bought!).getByRole('listitem')
+  expect(spoken(line)).toBe('Tobacco 20 units at 400 each, 8,000')
+  expect(withIcons(line)).toContain('[coin]400')
+  expect(within(line).queryByRole('button')).not.toBeInTheDocument()
 })
 
 const CUT_SHORT = /^The search took too long and stopped early: these routes have at most \d+ sailings?, not the \d+ asked for\.$/
@@ -659,7 +682,7 @@ test('a trade price opens the source it was read from', async () => {
   await loaded()
   const best = within(cards()[0]!)
 
-  await user.click(best.getByRole('button', { name: '500, source of Tobacco in Boston' }))
+  await user.click(best.getByRole('button', { name: '500', description: 'Source of Tobacco in Boston' }))
 
   const source = within(await screen.findByRole('dialog', { name: 'Tobacco in Boston' }))
   expect(source.getByText('at 500')).toBeInTheDocument()

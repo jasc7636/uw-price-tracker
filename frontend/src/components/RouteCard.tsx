@@ -2,6 +2,7 @@ import { useId } from 'react'
 import type { City, Item, Price, Route, RouteStop, Trade } from '../api/types'
 import { formatNumber } from '../lib/format'
 import { findPrice } from '../lib/useOpenPrice'
+import { Coins, UnitsAtPrice } from './QuantityAndPrice'
 import styles from './RouteCard.module.scss'
 import { Warning } from './Warning'
 
@@ -27,21 +28,17 @@ function Trades({ action, city, trades, prices, onOpen }: TradesProps) {
           <li key={item} className={styles.trade}>
             <span className={styles.good}>{item}</span>{' '}
             <span className={styles.sum}>
-              {formatNumber(quantity)} ×{' '}
-              {/* A price may be gone by now: the prices were loaded on their own. */}
-              {findPrice(prices, { city, item }) ? (
-                <button
-                  type="button"
-                  className={styles.price}
-                  aria-label={`${formatNumber(price)}, source of ${item} in ${city}`}
-                  onClick={() => onOpen({ city, item })}
-                >
-                  {formatNumber(price)}
-                </button>
-              ) : (
-                formatNumber(price)
-              )}{' '}
-              = <span className={styles.amount}>{formatNumber(amount)}</span>
+              <UnitsAtPrice quantity={quantity} total={amount}>
+                {/* A price may be gone by now: the prices were loaded on their own. */}
+                {findPrice(prices, { city, item }) ? (
+                  // Named by the price alone, so that a screen reader reads the line as one sentence.
+                  <button type="button" className={styles.price} title={`Source of ${item} in ${city}`} onClick={() => onOpen({ city, item })}>
+                    <Coins amount={price} />
+                  </button>
+                ) : (
+                  <Coins amount={price} />
+                )}
+              </UnitsAtPrice>
             </span>
           </li>
         ))}

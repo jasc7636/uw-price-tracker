@@ -20,6 +20,7 @@ const PATHS = {
   check: 'm5 12.5 4.5 4.5L19 7.5',
   clock: 'M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   crate: 'M4 8 12 4l8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4M12 12v8',
+  coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-4a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z',
   download: 'M12 4v12m0 0-5-5m5 5 5-5M4 20h16',
   info: 'M12 11v5m0-8v.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   focus: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
@@ -47,6 +48,7 @@ export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGEle
       height="1em"
       aria-hidden
       focusable={false}
+      data-icon={name}
       {...props}
     >
       <path d={PATHS[name]} />

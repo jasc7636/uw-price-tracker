@@ -246,6 +246,10 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
 - **The routes** stay fresh like prices do, through `useCycleData()`. They are
   loaded together with the prices, because a trade has no source of its own: its
   price opens the source of the current price of that city and good.
+- **Crate and coin:** a trade line marks the number of units with a crate, and the
+  price and the total with a coin. Screen readers hear "120 units at 412 each,
+  49,440" instead. `QuantityAndPrice` has this notation; use it wherever a quantity
+  stands next to a price.
 
 ## Map
 
@@ -337,6 +341,9 @@ never reach into component state, hooks or module internals, so they survive
 refactoring. There is one exception, because jsdom has no layout:
 `src/lib/mapNames.test.ts` works out where the names on the map are. For the same reason,
 the map's tests give its frame a size and read which detail it chose from `data-detail`.
+
+`spoken()` in `src/test/spoken.ts` gives what a screen reader says for an element, and
+`withIcons()` its text with the names of its icons, from `data-icon`.
 
 The fake backend (`src/fake/`) answers every API call. Mock Service Worker
 intercepts `fetch` and `XMLHttpRequest`, and the handlers answer from
