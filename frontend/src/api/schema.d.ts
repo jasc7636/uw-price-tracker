@@ -131,7 +131,7 @@ export interface paths {
         };
         /**
          * List observations
-         * @description Observations (uploaded files) of the alliance, newest upload first.
+         * @description Observations (uploaded files) of the alliance, newest capture first.
          *     CSV output isn't paged: it holds every observation that passes the
          *     filters, from `cursor` on, and `limit` doesn't apply. A cell that
          *     starts with `=`, `+`, `-`, `@`, a tab or a carriage return (only
@@ -786,7 +786,15 @@ export interface components {
             city: components["schemas"]["City"];
             /** @description Sold first at this stop. */
             sell: components["schemas"]["Trade"][];
-            /** @description Bought after selling, for later stops. Empty at the last stop. */
+            /**
+             * @description Bought after selling, for the next stop. Empty at the last stop.
+             *
+             *     In the order the hold was filled: best gain per unit of weight
+             *     first, ties by the good's name. The gain is the price at the next
+             *     stop minus the price here. Buying each good in turn, as many as
+             *     the free capacity and its purchase limit (see the `stock`
+             *     parameter) allow, gives exactly the stated quantities.
+             */
             buy: components["schemas"]["Trade"][];
         };
         Trade: {

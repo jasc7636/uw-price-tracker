@@ -687,6 +687,25 @@ describe('routes', () => {
     })
   })
 
+  test('list purchases in the order the hold was filled: best gain per weight first, ties by name', async () => {
+    // Gold gains the most per unit, but little for its weight. Dye, Peanuts and Tin gain the same per weight, and Tin
+    // the most per unit of them.
+    setMarket(backend, {
+      Lisbon: { Gold: [900, 1000], Tin: [350, 8], Peanuts: [110, 20], Meat: [90, 1000], Dye: [300, 10], Fish: [70, 40] },
+      Boston: { Gold: [1000, 0], Tin: [400, 0], Peanuts: [130, 0], Meat: [96, 0], Dye: [340, 0], Fish: [85, 0] },
+    })
+    const [best] = (await routes('capacity=1000&from=Lisbon')).routes
+    // Gain / weight; what limits it, and the hold left after it.
+    expect(best!.stops[0]!.buy.map((t) => [t.item, t.quantity])).toEqual([
+      ['Fish', 40], // 15 / 5 = 3; stock, 800
+      ['Dye', 10], // 40 / 20 = 2; stock, 600
+      ['Peanuts', 20], // 20 / 10 = 2; stock, 400
+      ['Tin', 8], // 50 / 25 = 2; stock, 200
+      ['Gold', 2], // 100 / 75 = 1.33; hold, 50
+      ['Meat', 8], // 6 / 6 = 1; hold, 2
+    ])
+  })
+
   test('with stock=ignore buy as much as fits, also of sold-out goods, but still none of unknown stock', async () => {
     setMarket(backend, { Lisbon: { 'Tea Leaves': [400, 0], Dye: [300, 1] }, Boston: { 'Tea Leaves': [500, 10], Dye: [200, null] } })
     expect((await routes('capacity=1000')).routes).toEqual([])

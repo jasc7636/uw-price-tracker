@@ -22,6 +22,11 @@
 // sailing's hold is filled greedily by gain per unit of weight, and holds
 // nothing back for a later visit. Goods with an unknown weight are left out.
 //
+// The order of a stop's purchases is part of the API contract: the order the
+// hold was filled, best gain per unit of weight first, ties by the good's
+// name. Buying each in turn, as many as the free hold and the purchase limit
+// allow, gives exactly the stated quantities.
+//
 // Every stop trades something, except a requested start city: a stop that
 // neither sells nor buys would be a detour. The last stop sells something.
 // Routes are ranked by net gain. In Ignore and Restock the search is exact
@@ -102,8 +107,9 @@ func (t Trade) Amount() int { return t.Quantity * t.Price }
 // Stop is one city of a route: what is sold there, then what is bought for
 // the next stop.
 type Stop struct {
-	City      string
-	Sell, Buy []Trade
+	City string
+	Sell []Trade
+	Buy  []Trade // in the order the hold was filled; see the package comment
 }
 
 // Route is a sequence of stops.

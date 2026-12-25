@@ -284,6 +284,41 @@ func TestPurchasesAreLimitedByTheCurrentStockUnlessStockIsIgnored(t *testing.T) 
 	)
 }
 
+func TestPurchasesComeInTheOrderTheHoldWasFilled(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// Gold gains the most per unit, but little for its weight. Dye, Peanuts
+	// and Tin gain the same per weight, and Tin the most per unit of them.
+	h.process(token, resultDoc(
+		ocrReading("Seville", "Gold", 900, 100, 1000, 0.95),
+		ocrReading("Seville", "Tin", 350, 100, 8, 0.95),
+		ocrReading("Seville", "Peanuts", 110, 100, 20, 0.95),
+		ocrReading("Seville", "Meat", 90, 100, 1000, 0.95),
+		ocrReading("Seville", "Dye", 300, 100, 10, 0.95),
+		ocrReading("Seville", "Fish", 70, 100, 40, 0.95),
+		ocrReading("Lisbon", "Gold", 1000, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Tin", 400, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Peanuts", 130, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Meat", 96, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Dye", 340, 100, 1000, 0.95),
+		ocrReading("Lisbon", "Fish", 85, 100, 1000, 0.95),
+	))
+
+	got := routeThrough(t, h.routes(token, "capacity=1000&from=Seville").Routes, "Seville", "Lisbon").Stops[0].Buy
+	want := []trade{ // gain / weight; what limits it, and the hold left after it
+		tr("Fish", 40, 70),     // 15 / 5 = 3; stock, 800
+		tr("Dye", 10, 300),     // 40 / 20 = 2; stock, 600
+		tr("Peanuts", 20, 110), // 20 / 10 = 2; stock, 400
+		tr("Tin", 8, 350),      // 50 / 25 = 2; stock, 200
+		tr("Gold", 2, 900),     // 100 / 75 = 1.33; hold, 50
+		tr("Meat", 8, 90),      // 6 / 6 = 1; hold, 2
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("purchases =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestRestockedPurchasesAreLimitedByTheMaxStockAtEveryVisit(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
