@@ -1,6 +1,7 @@
 // The collector: reads the logs of the stack's containers through the Docker
 // proxy, removes what must not leave the host, and sends the rest to Grafana
-// Cloud. See README.md in this folder.
+// Cloud, together with metrics of the host and the containers. See README.md in
+// this folder.
 
 // ---- Which containers ----
 
@@ -89,6 +90,131 @@ loki.process "stack" {
 	}
 }
 
+// ---- Metrics of the host and the containers ----
+
+// CPU, memory and disk activity are in the collector's own /proc, which shows the
+// host's figures. How full a disk is can be asked of any file on it, so the
+// collector's own mounts are enough for that (see the label "disk" below).
+prometheus.exporter.unix "host" {
+	set_collectors = ["cpu", "diskstats", "filesystem", "meminfo"]
+}
+
+// Network interfaces are different in each container, so compose.yaml mounts the
+// host's list of them, which is a single file.
+prometheus.exporter.unix "network" {
+	procfs_path    = "/host/proc"
+	set_collectors = ["netdev"]
+
+	// Docker's own interfaces: their traffic is in the containers' metrics.
+	netdev {
+		device_exclude = "^(lo|docker.*|br-.*|veth.*)$"
+	}
+}
+
+prometheus.scrape "host" {
+	targets = array.concat(
+		prometheus.exporter.unix.host.targets,
+		prometheus.exporter.unix.network.targets,
+	)
+	scrape_interval = "1m"
+	forward_to      = [prometheus.relabel.host.receiver]
+}
+
+prometheus.relabel "host" {
+	forward_to = [prometheus.relabel.metrics.receiver]
+
+	rule {
+		target_label = "service"
+		replacement  = "host"
+	}
+
+	// The disk with Docker's volumes, so also the database.
+	rule {
+		source_labels = ["mountpoint"]
+		regex         = "/var/lib/alloy/data"
+		target_label  = "disk"
+		replacement   = "docker"
+	}
+
+	// The disk with the project folder, so also the uploads. Mostly the same one.
+	rule {
+		source_labels = ["mountpoint"]
+		regex         = "/etc/alloy/config.alloy"
+		target_label  = "disk"
+		replacement   = "project"
+	}
+
+	// The collector's other mounts.
+	rule {
+		source_labels = ["__name__", "disk"]
+		regex         = "node_filesystem_.*;"
+		action        = "drop"
+	}
+
+	rule {
+		regex  = "mountpoint"
+		action = "labeldrop"
+	}
+}
+
+// The Docker proxy writes this page from Docker's statistics (container-metrics.txt).
+prometheus.scrape "containers" {
+	targets         = [{"__address__" = "docker-proxy:2375"}]
+	scrape_interval = "1m"
+	forward_to      = [prometheus.relabel.metrics.receiver]
+}
+
+prometheus.relabel "metrics" {
+	forward_to = [otelcol.receiver.prometheus.stack.receiver]
+
+	// Only these metrics are sent. A new one has to be added here.
+	rule {
+		source_labels = ["__name__"]
+		regex         = string.join([
+			"node_cpu_seconds_total",
+			"node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes",
+			"node_filesystem_(size|avail)_bytes",
+			"node_disk_(read|written)_bytes_total",
+			"node_network_(receive|transmit)_bytes_total",
+			"container_start_time_seconds",
+			"container_cpu_usage_seconds_total",
+			"container_memory_working_set_bytes",
+			"container_network_(receive|transmit)_bytes_total",
+		], "|")
+		action = "keep"
+	}
+
+	rule {
+		target_label = "environment"
+		replacement  = sys.env("OBSERVABILITY_ENVIRONMENT")
+	}
+}
+
+otelcol.receiver.prometheus "stack" {
+	output {
+		metrics = [otelcol.processor.groupbyattrs.labels.input]
+	}
+}
+
+// The same names as for the logs. The address of the source is removed: it would
+// change whenever a container is created again.
+otelcol.processor.transform "metrics" {
+	error_mode = "propagate"
+
+	metric_statements {
+		context    = "resource"
+		statements = [
+			`set(resource.attributes["service.name"], resource.attributes["service"])`,
+			`set(resource.attributes["deployment.environment.name"], resource.attributes["environment"])`,
+			`keep_keys(resource.attributes, ["service.name", "deployment.environment.name"])`,
+		]
+	}
+
+	output {
+		metrics = [otelcol.exporter.otlphttp.grafana_cloud.input]
+	}
+}
+
 // ---- Labels, levels and Caddy's allow-list ----
 
 otelcol.receiver.loki "stack" {
@@ -97,12 +223,14 @@ otelcol.receiver.loki "stack" {
 	}
 }
 
-// Moves the labels from each line to the source of the lines, the "resource".
+// Moves the labels from each line, or each value of a metric, to its source, the
+// "resource".
 otelcol.processor.groupbyattrs "labels" {
 	keys = ["service", "environment"]
 
 	output {
-		logs = [otelcol.processor.transform.logs.input]
+		logs    = [otelcol.processor.transform.logs.input]
+		metrics = [otelcol.processor.transform.metrics.input]
 	}
 }
 

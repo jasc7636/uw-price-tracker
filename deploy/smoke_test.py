@@ -22,12 +22,16 @@ for that.
 With ``--observability``, it checks what the collector sends, in a stack that runs with
 observability on and ``compose.smoke.yaml``, whose stand-in for Grafana Cloud records what it
 receives: the logs of all four services arrive without personal data, the Docker proxy refuses
-everything but reading, and an upload is processed while the stand-in is stopped.
+everything but reading, the collector can't read the environment file or the uploads, and an
+upload is processed while the stand-in is stopped. Every query of the dashboards in
+``deploy/grafana/dashboards`` returns data, and there are fewer than 5,000 series. Metrics are
+collected once a minute, so that takes up to three minutes.
 
 Exits 0 on success, 1 on failure. Standard library only.
 """
 
 import argparse
+import functools
 import json
 import re
 import socket
@@ -43,7 +47,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 SCREENSHOT = Path(__file__).resolve().parents[1] / "worker" / "tests" / "imgs" / "Screenshot_20251103-174706.png"
@@ -57,6 +61,25 @@ ADDRESS = re.compile(r"\d+(\.\d+){3}|\[[0-9a-f:.]+\]")
 
 # What the collector may pass on of a line of Caddy.
 CADDY_FIELDS = {"ts", "level", "msg", "method", "host", "path", "status", "size", "duration", "error"}
+
+DASHBOARDS = Path(__file__).resolve().parent / "grafana" / "dashboards"
+
+# Metrics that dashboards use but that can't occur in this test. Queries with them aren't run.
+METRICS_NOT_IN_CI: set[str] = set()
+
+# Half of what Grafana Cloud's free plan allows.
+MAX_SERIES = 5000
+
+# What Grafana puts in for its own variables. Metrics are collected once a minute.
+GRAFANA_VARIABLES = {"__rate_interval": "4m", "__range": "1h"}
+
+# Everything mounted into the collector. Only its own volume is writable.
+COLLECTOR_MOUNTS = {
+    "/etc/alloy/config.alloy": False,
+    "/etc/alloy/start-alloy.sh": False,
+    "/host/proc/net/dev": False,
+    "/var/lib/alloy/data": True,
+}
 
 LOG_LIMIT = {"Type": "json-file", "Config": {"max-size": "10m", "max-file": "5"}}
 
@@ -359,13 +382,18 @@ class LogLine(NamedTuple):
 def check_observability(client: Client, observation: str, timeout: float) -> bool:
     containers = {
         c["Config"]["Labels"]["com.docker.compose.service"]: c
-        for c in json.loads(docker("inspect", *compose("ps", "--quiet").split()))
+        for c in running_containers()
     }
-    missing = {"alloy", "docker-proxy", "otlp-receiver"} - containers.keys()
+    missing = {"alloy", "docker-proxy", "otlp-receiver", "prometheus"} - containers.keys()
     if missing:
         print(f"FAIL {sorted(missing)} don't run: is observability on, with compose.smoke.yaml?")
         return False
-    if not (check_isolation(containers) and check_docker_proxy(containers) and check_missing_credentials()):
+    if not (
+        check_isolation(containers)
+        and check_collector_files(containers)
+        and check_docker_proxy(containers)
+        and check_missing_credentials()
+    ):
         return False
     secret = uuid.uuid4().hex
     if not check_logs_arrive(client, observation, secret):
@@ -374,9 +402,22 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     second = Client(client.origin, client.insecure)
     if not check_receiver_down(second, timeout):
         return False
+    if not check_metrics(containers["alloy"]):
+        return False
     forbidden = {"the token": client.token, "the second token": second.token, "the browser name": USER_AGENT,
                  "a detail of Postgres or a field of Caddy that must stay on the host": secret}  # fmt: skip
     return check_received(containers, forbidden)
+
+
+def running_containers() -> list[dict[str, Any]]:
+    containers: list[dict[str, Any]] = json.loads(docker("inspect", *compose("ps", "--quiet").split()))
+    return containers
+
+
+def observed_environment(alloy: dict[str, Any]) -> str:
+    """The name of the environment that the collector was started with."""
+    settings: dict[str, str] = dict(setting.split("=", 1) for setting in alloy["Config"]["Env"])
+    return settings["OBSERVABILITY_ENVIRONMENT"]
 
 
 def check_isolation(containers: dict[str, Any]) -> bool:
@@ -407,11 +448,37 @@ def check_isolation(containers: dict[str, Any]) -> bool:
     return not problems
 
 
+def check_collector_files(containers: dict[str, Any]) -> bool:
+    """The collector gets only the files it needs, and neither the environment file nor the uploads."""
+    mounts = {m["Destination"]: m["RW"] for m in containers["alloy"]["Mounts"]}
+    if mounts != COLLECTOR_MOUNTS:
+        print(f"FAIL the collector's mounts (path: writable) are {mounts}")
+        return False
+    # /proc and /sys are the container's own. The worker shows that the search finds uploads.
+    find = (
+        'find / \\( -path /proc -o -path /sys \\) -prune -o'
+        ' -type f \\( -name .env -o -name "$1" \\) -print 2>/dev/null || true'
+    )
+    upload = compose("exec", "-T", "worker", "sh", "-c", "find /media -type f | head -n 1").strip().rpartition("/")[2]
+    found = {s: compose("exec", "-T", s, "sh", "-c", find, "sh", upload) for s in ("worker", "alloy")}
+    if not upload or upload not in found["worker"]:
+        print("FAIL no upload found in the worker, so it can't be looked for in the collector")
+        return False
+    if found["alloy"]:
+        print(f"FAIL the collector can read {found['alloy']}")
+        return False
+    print("the collector has neither the environment file nor the uploads")
+    return True
+
+
 def check_docker_proxy(containers: dict[str, Any]) -> bool:
-    """It lists containers, and refuses to create one, run something in one or export its files."""
+    """It lists containers and shows their metrics, but doesn't create one, run something in one or export files."""
     caddy = containers["caddy"]["Id"]
     for status, method, path in (
         (200, "GET", "/containers/json"),
+        (200, "GET", "/metrics"),
+        (403, "POST", "/metrics"),
+        (403, "GET", "/container-metrics.txt"),
         (403, "POST", "/containers/create"),
         (403, "POST", f"/containers/{caddy}/exec"),
         (403, "GET", f"/containers/{caddy}/export"),
@@ -553,16 +620,128 @@ def log_lines(text: str) -> list[LogLine]:
     return lines
 
 
+def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
+    """The dashboards' metrics arrived, their queries return data, and every container has its start time.
+
+    They are asked of the Prometheus behind the receiver, which names metrics as Grafana Cloud does.
+    """
+    environment = observed_environment(alloy)
+    queries, metrics = dashboard_queries(environment)
+    if not queries:
+        return False
+    # The receiver was restarted before this, which has to show.
+    expected = {
+        (c["Config"]["Labels"]["com.docker.compose.service"], c["Name"].lstrip("/")): int(
+            datetime.fromisoformat(c["State"]["StartedAt"]).timestamp()
+        )
+        for c in running_containers()
+    }
+    start_times = f'container_start_time_seconds{{deployment_environment_name="{environment}"}}'
+    deadline = time.monotonic() + seconds
+    while True:
+        problems = [f"{m} didn't arrive" for m in sorted(metrics - set(prometheus("label/__name__/values")))]
+        problems += [f"no data for {where}: {query}" for where, query in queries
+                     if not prometheus("query", query)["result"]]  # fmt: skip
+        started = {(s["metric"].get("service_name"), s["metric"].get("container")): int(float(s["value"][1]))
+                   for s in prometheus("query", start_times)["result"]}  # fmt: skip
+        if started != expected:
+            problems.append(f"the containers' start times are {started} instead of {expected}")
+        if not problems:
+            break
+        if time.monotonic() > deadline:
+            for problem in problems:
+                print(f"FAIL after {seconds:.0f} s, {problem}")
+            return False
+        time.sleep(3)
+    print(f"{len(queries)} dashboard queries return data, {len(expected)} containers have their start time")
+
+    # Also counts series that have ended, so it is never less than what Grafana Cloud counts.
+    series = prometheus("status/tsdb")["headStats"]["numSeries"]
+    if series >= MAX_SERIES:
+        print(f"FAIL {series} metric series, the limit is {MAX_SERIES}")
+        return False
+    print(f"{series} metric series")
+    return True
+
+
+def dashboard_queries(environment: str) -> tuple[list[tuple[str, str]], set[str]]:
+    """The dashboards' Prometheus queries, each with where it is from, and the metrics they use.
+
+    Those in METRICS_NOT_IN_CI and the queries with them are left out. Without queries, something is wrong.
+    """
+    queries: list[tuple[str, str]] = []
+    metrics: set[str] = set()
+    for file in sorted(DASHBOARDS.glob("*.json")):
+        dashboard = json.loads(file.read_text(encoding="utf-8"))
+        variables = {v["name"] for v in dashboard["templating"]["list"]}
+        if not dashboard.get("uid") or "environment" not in variables:
+            print(f"FAIL {file.name} has no fixed ID or no switch for the environment")
+            return [], set()
+        for panel in dashboard["panels"] + [p for row in dashboard["panels"] for p in row.get("panels", [])]:
+            for target in panel.get("targets", []):
+                if target["datasource"]["type"] != "prometheus":
+                    continue
+                where = f"{file.name}, {panel['title']!r}"
+                # A name that no query has by itself shows whether the switch is used.
+                selectors = metric_selectors(prometheus("parse_query", fill_in(target["expr"], "the-switch")))
+                for selector in selectors:
+                    if ("deployment_environment_name", "=", "the-switch") not in {
+                        (m["name"], m["type"], m["value"]) for m in selector["matchers"]
+                    }:
+                        print(f"FAIL {where} doesn't use the switch for the environment of {selector['name']}")
+                        return [], set()
+                names = {selector["name"] for selector in selectors}
+                metrics |= names - METRICS_NOT_IN_CI
+                if not names & METRICS_NOT_IN_CI:
+                    queries.append((where, fill_in(target["expr"], environment)))
+    if not queries:
+        print(f"FAIL no dashboard queries in {DASHBOARDS}")
+    return queries, metrics
+
+
+def fill_in(query: str, environment: str) -> str:
+    """The query with values for its variables, as Grafana sends it."""
+    for name, value in {**GRAFANA_VARIABLES, "environment": environment}.items():
+        query = re.sub(rf"\$(\{{{name}\}}|{name}\b)", value, query)
+    return query
+
+
+def metric_selectors(node: Any) -> list[dict[str, Any]]:
+    """The metrics that a parsed query reads, each with its conditions."""
+    if isinstance(node, list):
+        return [selector for child in node for selector in metric_selectors(child)]
+    if not isinstance(node, dict):
+        return []
+    if node.get("type") in ("vectorSelector", "matrixSelector"):
+        return [node]
+    return metric_selectors(list(node.values()))
+
+
+def prometheus(path: str, query: str = "") -> Any:
+    """What the API of the stand-in's Prometheus answers."""
+    url = f"http://{prometheus_address()}/api/v1/{path}?{urlencode({'query': query})}"
+    try:
+        with urlopen(url, timeout=60) as response:
+            return json.load(response)["data"]
+    except HTTPError as exc:
+        raise SystemExit(f"FAIL {path} {query}: {exc.code} {exc.read().decode(errors='replace')}") from exc
+
+
+@functools.cache
+def prometheus_address() -> str:
+    return compose("port", "prometheus", "9090").strip()
+
+
 def check_received(containers: dict[str, Any], forbidden: dict[str, str]) -> bool:
     """Every line has its labels, and nothing received has personal data."""
     text = received()
     lines = log_lines(text)
-    settings = dict(setting.split("=", 1) for setting in containers["alloy"]["Config"]["Env"])
+    environment = observed_environment(containers["alloy"])
     for line in lines:
         problem = None
         if line.service not in {"server", "worker", "postgres", "caddy"}:
             problem = "is of an unknown service"
-        elif line.environment != settings["OBSERVABILITY_ENVIRONMENT"]:
+        elif line.environment != environment:
             problem = "has the wrong environment"
         elif line.level not in {"debug", "info", "warn", "error", "fatal"}:
             problem = "has no level"

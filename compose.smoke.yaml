@@ -1,5 +1,6 @@
 # For the smoke test with observability only (deploy/smoke_test.py --observability,
-# and CI): a stand-in for Grafana Cloud that records what it receives.
+# and CI): a stand-in for Grafana Cloud that records what it receives, and a
+# Prometheus that it passes the metrics on to.
 #
 # How to run it: deploy/grafana/README.md, "Testing it".
 #
@@ -25,4 +26,22 @@ services:
     user: "0:0"
     volumes:
       - ./deploy/grafana/smoke-receiver.yaml:/etc/smoke-receiver.yaml:ro
+    networks: [telemetry]
+
+  # Names metrics and labels as Grafana Cloud does, and answers the dashboards' queries.
+  prometheus:
+    image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
+    profiles: [observability]
+    command: ["--config.file=/etc/prometheus/smoke-prometheus.yaml", "--web.enable-otlp-receiver"]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    ports:
+      # Any free port, for the smoke test.
+      - "127.0.0.1::9090"
+    tmpfs: ["/prometheus:mode=1777"]
+    volumes:
+      - ./deploy/grafana/smoke-prometheus.yaml:/etc/prometheus/smoke-prometheus.yaml:ro
     networks: [telemetry]

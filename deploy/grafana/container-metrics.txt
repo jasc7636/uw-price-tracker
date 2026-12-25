@@ -1,0 +1,39 @@
+{{- /* What each container of the stack uses, for the collector: the page /metrics of the Docker
+proxy, in Prometheus's text format. Caddy fills in this template from Docker's API each time it is
+requested (docker-proxy.Caddyfile). The metrics have the names that cAdvisor gives them.
+
+A container that is just starting or stopping has no statistics. Its lines are then left out. If one
+is removed while the page is written, the page is an error, and the collector has a gap of a minute. */ -}}
+{{- $project := printf "com.docker.compose.project=%s" (env "COMPOSE_PROJECT") -}}
+{{- /* Like the logs: not the containers of `docker compose run`. */ -}}
+{{- $filters := dict "label" (list $project "com.docker.compose.oneoff=False") | toJson | urlquery -}}
+{{- $containers := list -}}
+{{- range httpInclude (printf "/containers/json?filters=%s" $filters) | fromJson -}}
+	{{- $service := index .Labels "com.docker.compose.service" -}}
+	{{- $containers = append $containers (dict
+		"labels" (printf "service=%q,container=%q" $service (first .Names | trimPrefix "/"))
+		"details" (httpInclude (printf "/containers/%s/json" .Id) | fromJson)
+		"stats" (httpInclude (printf "/containers/%s/stats?stream=false&one-shot=true" .Id) | fromJson)
+	) -}}
+{{- end -}}
+# TYPE container_start_time_seconds gauge
+{{range $c := $containers}}{{with dig "State" "StartedAt" "" $c.details -}}
+container_start_time_seconds{ {{- $c.labels -}} } {{toDate "2006-01-02T15:04:05Z07:00" . | unixEpoch}}
+{{end}}{{end -}}
+# TYPE container_cpu_usage_seconds_total counter
+{{range $c := $containers}}{{with dig "cpu_stats" "cpu_usage" "total_usage" 0.0 $c.stats -}}
+container_cpu_usage_seconds_total{ {{- $c.labels -}} } {{divf . 1e9}}
+{{end}}{{end -}}
+{{- /* Without the file cache that the kernel can free at once, like `docker stats`. */ -}}
+# TYPE container_memory_working_set_bytes gauge
+{{range $c := $containers}}{{with dig "memory_stats" "usage" 0.0 $c.stats -}}
+container_memory_working_set_bytes{ {{- $c.labels -}} } {{subf . (dig "memory_stats" "stats" "inactive_file" 0.0 $c.stats)}}
+{{end}}{{end -}}
+# TYPE container_network_receive_bytes_total counter
+{{range $c := $containers}}{{range $interface, $network := dig "networks" dict $c.stats -}}
+container_network_receive_bytes_total{ {{- $c.labels}},interface={{quote $interface}}} {{$network.rx_bytes}}
+{{end}}{{end -}}
+# TYPE container_network_transmit_bytes_total counter
+{{range $c := $containers}}{{range $interface, $network := dig "networks" dict $c.stats -}}
+container_network_transmit_bytes_total{ {{- $c.labels}},interface={{quote $interface}}} {{$network.tx_bytes}}
+{{end}}{{end -}}

@@ -1,13 +1,15 @@
 # Observability with Grafana Cloud
 
-A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
+A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host and the containers. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
 
 | File                     | What it is |
 | ------------------------ | ---------- |
 | `config.alloy`           | The collector's configuration: what is read, what is removed, where it goes |
 | `start-alloy.sh`         | Starts the collector, or stops with a message when a setting is missing |
 | `docker-proxy.Caddyfile` | The Docker proxy, which lets the collector read from Docker and nothing else |
-| `smoke-receiver.yaml`    | The stand-in for Grafana Cloud in the smoke test |
+| `container-metrics.txt`  | The template of the page on which the Docker proxy shows what each container uses |
+| `dashboards/`            | The dashboards, to be imported by hand |
+| `smoke-receiver.yaml`, `smoke-prometheus.yaml` | The stand-in for Grafana Cloud in the smoke test |
 
 ## Switching it on
 
@@ -59,11 +61,49 @@ The first two choose the lines and go in the braces. The level and everything wi
 - Lines of the server or a worker that aren't JSON come from a crash and count as `error`.
 - Postgres writes a statement that failed on a line of its own, with the level `info`, right after the error.
 
+## Dashboards
+
+| File        | Dashboard           | What it shows |
+| ----------- | ------------------- | ------------- |
+| `host.json` | Host and containers | CPU, memory, disk and network of the host. CPU, memory, network, start time and restarts per container. |
+
+**Importing one:** in Grafana, open *Dashboards → New → Import* and upload the file. At the top of the dashboard, *Data source* has to be the stack's `…-prom`, and *Environment* switches between `local` and `production`. New data takes about five minutes to show up everywhere.
+
+**Changing one:**
+
+1. Change it in Grafana and save it.
+2. Open *Export* and download the JSON file. Leave *Share dashboard with another instance* off, because it would replace the data source.
+3. Overwrite the file in `dashboards/` with it, and check the difference with `git diff`. The `uid` has to stay the same.
+4. If it uses a new metric, add that to the allow-list in `config.alloy` (`prometheus.relabel "metrics"`). Otherwise it isn't sent, and the smoke test fails.
+
+After a change to the file, for example by someone else, import it again. Grafana recognises the `uid`, warns that the dashboard exists and offers to overwrite it. The old version stays in its history.
+
+**Rules for a query,** which the smoke test checks:
+
+- It chooses the environment for every metric: `{deployment_environment_name="$environment"}`.
+- All its metrics arrive in the smoke test, and it returns data there. Metrics that can't occur there are listed in `METRICS_NOT_IN_CI` in `deploy/smoke_test.py`.
+
+Metrics are collected once a minute. A query with `$__rate_interval` therefore needs *Min step* `1m`, or it can stay empty.
+
+## Metrics
+
+They have the same labels `deployment_environment_name` and `service_name` as the logs. The service is `host`, or the name of the container's service in `compose.yaml`. Containers also have the label `container`, which tells several workers apart.
+
+- **CPU, memory and disk activity of the host** are in the collector's own `/proc`, which isn't separate per container.
+- **How full a disk is** the collector sees from its own mounts. `docker` is the disk with Docker's volumes, so also the database. `project` is the disk with this folder, so also `media/`. On most hosts both are the same disk. If `media/` is a disk of its own, it isn't measured.
+- **Network traffic of the host** is in a single file, `/proc/1/net/dev`. It is the only thing the collector gets from the host.
+- **What the containers use** comes from Docker's statistics. The Docker proxy shows them as a page in Prometheus's format.
+
+**No metric is left out for lack of privileges.** The usual way to container metrics, cAdvisor (which Alloy contains), isn't used: with Docker's current image store it needs containerd's socket, and whoever has that controls the host. With the older one it needs root's access to `/var/lib/docker`.
+
+**On Docker Desktop,** "the host" is Docker's own Linux VM, not Windows or macOS: its CPU, memory, network and virtual disk. Only the disk `project` is the computer's own.
+
 ## What leaves the host
 
 - **Server and workers:** every line. They contain no tokens and no member's IP address. From database errors in the workers' lines, the details are cut off.
 - **Caddy:** only time, level, message, method, host, path without the query, status, size, duration and error text. Lines that can't be parsed and requests to `/healthz` are dropped.
 - **Postgres:** everything except `DETAIL` lines, which can quote whole rows. If the collector can't join a message because it has very many lines, the rest of it is dropped too, because it could belong to a `DETAIL`. A statement that failed is sent as it was written: the app's own have placeholders instead of values, but one typed by hand, for example in `psql`, is sent with its values.
+- **Metrics:** only those in the allow-list in `config.alloy`. Their labels are the names of the environment, services, containers, disks, file systems and network interfaces, and the number and mode of a CPU core.
 - **Nothing else:** the output of `docker compose run` isn't sent, nor that of other containers on the host. Alloy's own usage statistics are off.
 
 All of it goes to the one address in `GRAFANA_CLOUD_OTLP_ENDPOINT`.
@@ -75,12 +115,15 @@ Whoever can use Docker's socket controls the host. So only `docker-proxy` has it
 - `/containers/json` and, for one container, `/json`, `/logs` and `/stats`
 - `/networks`, which Alloy needs to list containers
 - `/events`, `/version`, `/info` and `/_ping`
+- `/metrics`, which isn't Docker's: the page with the containers' metrics
 
 **What it doesn't prevent:** a container's details include its environment variables. Someone who takes over the collector could read the passwords in them, but couldn't change or start anything in Docker.
 
+The collector itself runs without root, privileged mode or extra capabilities. Neither `.env` nor the uploads are mounted into it.
+
 ## When Grafana Cloud can't be reached
 
-The app doesn't notice. The collector keeps up to 16 MiB in memory, which is about 20,000 lines, and tries again for up to an hour. Lines are missing in Grafana when
+The app doesn't notice. The collector keeps up to 16 MiB of logs in memory, which is about 20,000 lines, and as much of metrics. It tries again for up to an hour. Lines are missing in Grafana when
 
 - they couldn't be sent for an hour, or
 - the memory was full and Docker rotated a log file (every 10 MB) before the collector could go on reading.
@@ -89,15 +132,17 @@ The app doesn't notice. The collector keeps up to 16 MiB in memory, which is abo
 
 ## Testing it
 
-`compose.smoke.yaml` replaces Grafana Cloud with a stand-in that records what it receives. CI runs the smoke test this way, besides the one without observability:
+`compose.smoke.yaml` replaces Grafana Cloud with a stand-in that records what it receives. A Prometheus behind it names the metrics as Grafana Cloud does and answers the queries of the dashboards. CI runs the smoke test this way, besides the one without observability:
 
 ```sh
 export COMPOSE_FILE=compose.yaml:compose.smoke.yaml COMPOSE_PROFILES=observability   # Windows: "compose.yaml;compose.smoke.yaml"
 docker compose up -d --build --wait
 python deploy/smoke_test.py https://localhost --insecure --logs --observability
-docker compose rm --stop --force otlp-receiver alloy docker-proxy
+docker compose rm --stop --force otlp-receiver prometheus alloy docker-proxy
 unset COMPOSE_FILE COMPOSE_PROFILES
 docker compose up -d   # starts the collector again if .env switches it on
 ```
 
 It writes a few test lines into the logs of Caddy and Postgres. Lines that went to the stand-in aren't sent to Grafana Cloud later.
+
+It also checks that there are fewer than 5,000 metric series, half of what the free plan allows. The stack has about 200, and each further CPU core adds 8.

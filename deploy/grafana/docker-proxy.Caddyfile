@@ -4,6 +4,9 @@
 #
 # A container's details include its environment variables, so whoever can reach
 # this proxy can read the passwords in them. Only the collector can.
+#
+# It also serves /metrics: what each container uses, in Prometheus's format. The
+# collector's own way to get that, cAdvisor, would need control of the host.
 {
 	admin off
 	auto_https off
@@ -25,6 +28,21 @@
 		reverse_proxy unix//var/run/docker.sock {
 			flush_interval -1
 		}
+	}
+
+	@metrics {
+		method GET
+		path /metrics
+	}
+
+	# The template asks Docker through this same server, so the list above applies.
+	handle @metrics {
+		root * /etc/caddy
+		rewrite * /container-metrics.txt
+		templates {
+			mime text/plain
+		}
+		file_server
 	}
 
 	handle {

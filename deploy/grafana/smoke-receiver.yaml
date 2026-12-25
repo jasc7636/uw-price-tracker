@@ -1,6 +1,6 @@
 # The stand-in for Grafana Cloud in the smoke test (compose.smoke.yaml): an
 # OpenTelemetry collector that checks the credentials and writes everything it
-# receives to a file, one JSON document per line.
+# receives to a file, one JSON document per line. Metrics also go to Prometheus.
 extensions:
   basicauth:
     htpasswd:
@@ -19,6 +19,8 @@ exporters:
     path: /received.jsonl
     # The smoke test stops and starts the receiver.
     append: true
+  otlphttp/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
 
 service:
   extensions: [basicauth]
@@ -29,3 +31,6 @@ service:
     logs:
       receivers: [otlp]
       exporters: [file]
+    metrics:
+      receivers: [otlp]
+      exporters: [file, otlphttp/prometheus]

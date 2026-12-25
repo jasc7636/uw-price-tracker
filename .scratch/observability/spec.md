@@ -134,7 +134,7 @@ worker ─┤
         ▼
       Alloy ──HTTPS, OTLP──▶ Grafana Cloud
         ▲ ▲ ▲
-        │ │ └── host: selected folders, read-only
+        │ │ └── host: one file with its network traffic, read-only
         │ └──── Postgres statistics, as uw_monitor
         └────── docker-proxy ──▶ Docker socket
                 (container logs, container metrics)
@@ -227,9 +227,9 @@ worker ─┤
 ### Access to Docker and the host
 
 - **Only the Docker proxy mounts the Docker socket.** It has no published port, and only the collector can reach it.
-- **It filters by method and path.** It allows the `GET` requests needed to list and inspect containers, list networks (Alloy does so whenever it lists containers), read logs and statistics, follow events, and read Docker's version and system information. Everything else gets a 403: every write, running commands in a container, and exporting a container's files.
-- **The collector runs without privileged mode and without extra capabilities.** It gets the host folders it needs, read-only, and never the host's whole disk, because that would include the environment file and the uploads.
-- **If a container metric turns out to need privileged mode, that metric is left out** and the documentation says so.
+- **It filters by method and path.** It allows the `GET` requests needed to list and inspect containers, list networks (Alloy does so whenever it lists containers), read logs and statistics, follow events, and read Docker's version and system information. It also serves one page of its own, `/metrics`: what each container uses, in Prometheus's format, which it writes from Docker's statistics. Everything else gets a 403: every write, running commands in a container, and exporting a container's files.
+- **The collector runs without privileged mode and without extra capabilities.** It gets one file of the host, read-only: the traffic of its network interfaces. The host's other figures are visible in every container. It never gets the host's whole disk, because that would include the environment file and the uploads.
+- **Container metrics come from Docker's statistics and not from cAdvisor,** which would need control of the host (see the comments in ticket 07). That way no metric had to be left out.
 
 ### Health endpoint
 
@@ -349,14 +349,14 @@ worker ─┤
 - **To settle first, in a real account or on Linux,** because the documentation left it open:
   - **Notifications:** how to make sure that nothing is ever sent. A new account may start with an e-mail contact point.
   - **Importing alert rules again:** whether it updates or duplicates them, with fixed IDs. If it duplicates them, the README says to delete the old folder first.
-  - **Container metrics without privileged mode,** through the Docker proxy.
+  - **Container metrics without privileged mode:** settled, see the comments in ticket 07.
   - **Two logs from Caddy:** settled, see the comments in ticket 02.
   - **The free plan's limits:** what happens above them, and how many alert rules it allows.
 - **Free plan figures** from Grafana's pricing page on 2026-12-25: 10,000 active series, 50 GB of logs and 50 GB of traces per month, 14 days of retention for metrics, logs and traces, 3 users, 100,000 API check runs per month, no credit card.
 - **Retention in Grafana needs no setting.** The free plan keeps everything for 14 days, which is also what is wanted. A paid plan would keep logs and traces for 30 days and metrics for 13 months.
 - **What the Docker proxy doesn't prevent:** container details include environment variables. Someone who takes over the collector could read the passwords in them, but couldn't change or start anything in Docker.
 - **Why the third attempt counts as an internal error:** when a worker dies on a job, it can't report the failure. After three such attempts the database gives the job up without any worker knowing. The claim of the last attempt is the only sign a worker can report.
-- **On Docker Desktop,** the host dashboard shows Docker's Linux VM, not Windows, and container metrics may be incomplete. CI runs on Linux and covers them.
+- **On Docker Desktop,** the host dashboard shows Docker's Linux VM, not Windows. Container metrics are complete there too.
 - **Thresholds are starting values,** to be adjusted once there is real traffic.
 - **The user creates the Grafana Cloud account and the access token,** adds the token to the environment file and does the imports.
 - **The decisions were made in a grilling session.**

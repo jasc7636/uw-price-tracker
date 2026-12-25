@@ -1,0 +1,20 @@
+# The Prometheus behind the stand-in for Grafana Cloud in the smoke test
+# (compose.smoke.yaml). It receives metrics over OTLP and names them by the same
+# rules as Grafana Cloud.
+otlp:
+  # The attributes of a source that become labels of its metrics. This is Grafana
+  # Cloud's default list without the ones for Kubernetes and cloud providers:
+  # https://grafana.com/docs/grafana-cloud/send-data/otlp/otlp-format-considerations/
+  promote_resource_attributes:
+    - service.instance.id
+    - service.name
+    - service.namespace
+    - service.version
+    - container.name
+    - deployment.environment
+    - deployment.environment.name
+
+storage:
+  tsdb:
+    # What the collector had to keep while the receiver was stopped arrives in any order.
+    out_of_order_time_window: 30m
