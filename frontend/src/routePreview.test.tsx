@@ -1,13 +1,16 @@
 // The route preview: the button on the route cards, the dialog, and the route on its map.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { expect, onTestFinished, test } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import type { City, Item, RouteStop } from './api/types'
-import { createFakeBackend } from './fake/backend'
+import { createFakeBackend, type FakeBackend } from './fake/backend'
 import { findMap, frameOf, isInFrame, placeOf } from './test/mapFrame'
 import { setMarket, type Market } from './test/market'
-import { openAsMember } from './test/member'
+import { NORTHERN, openAsMember } from './test/member'
+import { server } from './test/server'
 import { spoken, withIcons } from './test/spoken'
+import { broadcast } from './test/tabs'
+import { passSeconds, startAt } from './test/time'
 
 /** Tobacco weighs 50 a unit, Dye 20. */
 const THREE_CITIES: Market = {
@@ -508,4 +511,73 @@ test('a sailing with only goods on board is not empty', async () => {
 
   expect(onArcs()).toEqual(['1Medicine [crate]4 units', expect.stringMatching(/Dye.*Medicine/)])
   expect(await dashed()).toEqual([false, false])
+})
+
+// ---- Reloads ----
+
+/** Changes the prices, as another member's upload does, and has the routes load again. */
+function uploadMarket(backend: FakeBackend, market: Market) {
+  setMarket(backend, market)
+  broadcast({ type: 'upload-finished', allianceId: NORTHERN.allianceId })
+}
+
+test('after a reload the preview shows its route with the new rank, gain, quantities and order', async () => {
+  frameOf(...DESKTOP)
+  const { backend } = await openPreview(BEST, openMarket('/routes?capacity=1000', TWO_GOODS))
+  expect(onArcs()[0]).toMatch(/Tobacco.*10 units.*Dye.*25 units/)
+
+  // Now Dye gains more per weight than Tobacco, and another route gains more than this one.
+  uploadMarket(backend, {
+    Lisbon: { Dye: [200, 20], Tobacco: [400, 5000] },
+    Boston: { Dye: [300, null], Tobacco: [500, null], Alcohol: [850, 1] },
+    Edo: { Alcohol: [1000, null] },
+    Manila: { Agate: [1000, 5000] },
+    Jamaica: { Agate: [9000, null] },
+  })
+
+  const dialog = await screen.findByRole('dialog', { name: '2. Lisbon → Boston → Edo' })
+  // 20 × 100 + 12 × 100 + 1 × 150
+  expect(dialog).toHaveTextContent('Net gain3,350')
+  expect(onArcs()).toEqual([
+    '1Dye [crate]20 units at [coin]200 eachTobacco [crate]12 units at [coin]400 each',
+    '2Alcohol [crate]1 unit at [coin]850 each',
+  ])
+  expect((await heard())[0]).toEqual(['Sailing 1: Lisbon to Boston', 'To buy: Dye 20 units at 200 each, Tobacco 12 units at 400 each'])
+})
+
+test('when its route is no longer listed after a reload, the preview closes for good, and the focus goes to the route list', async () => {
+  const { backend } = await openPreview(BEST)
+
+  uploadMarket(backend, { Manila: { Agate: [1000, 5000] }, Jamaica: { Agate: [9000, null] } })
+
+  await closed()
+  await waitFor(() => expect(screen.getByRole('list', { name: 'Routes' })).toHaveFocus())
+
+  // The route is back, but the member didn't ask for it again.
+  uploadMarket(backend, THREE_CITIES)
+  await card(BEST)
+  await closed()
+})
+
+test('at the price reset the preview closes, and the focus goes to what is there instead of the route list', async () => {
+  startAt('2026-12-01T13:50:00Z')
+  onTestFinished(() => void vi.useRealTimers())
+  await openPreview(BEST)
+
+  await passSeconds(11 * 60)
+
+  await closed()
+  await waitFor(() => expect(document.activeElement).toHaveTextContent(/^There are no prices yet this cycle\./))
+})
+
+test('when the routes cannot be loaded after the price reset, the preview closes, and the focus goes to the message', async () => {
+  startAt('2026-12-01T13:50:00Z')
+  onTestFinished(() => void vi.useRealTimers())
+  await openPreview(BEST)
+  server.use(http.get('/api/v1/routes', () => HttpResponse.error()))
+
+  await passSeconds(11 * 60)
+
+  await closed()
+  await waitFor(() => expect(document.activeElement).toHaveTextContent(/^The routes could not be loaded\./))
 })

@@ -3,8 +3,9 @@ import { ApiError, MAX_ROUTES } from '../api/client'
 import { useApi } from '../api/context'
 import type { Price, Route, RouteQuestion, StockMode } from '../api/types'
 import { MAX_LEGS } from '../lib/analyzerView'
-import { citiesOf } from '../lib/routeMap'
+import { findRoute, routeKey } from '../lib/routeMap'
 import { useCycleData } from '../lib/useCycleData'
+import { useFollowed } from '../lib/useFollowed'
 import { useOpenPrice } from '../lib/useOpenPrice'
 import { Button, ButtonLink } from './Button'
 import { ErrorText } from './ErrorText'
@@ -94,14 +95,25 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   const { data, tryAgain, showMore, loadingMore, moreFailed } = useRoutes(question)
   const prices = data.status === 'done' ? data.value.prices : []
   const [openPrice, setOpenPrice] = useOpenPrice(prices)
-  /** The route on the map, and the button that opened it. */
-  const [preview, setPreview] = useState<{ route: Route; button: HTMLElement } | null>(null)
+  /** The route on the map. */
+  const [preview, setPreview] = useFollowed(data.status === 'done' ? data.value.routes : [], findRoute)
+  /** The button that opened it. */
+  const previewButton = useRef<HTMLElement>(null)
+  /** The list of the routes, or what is there instead. */
+  const results = useRef<HTMLElement>(null)
+  const setResults = useCallback((element: HTMLElement | null) => void (results.current = element), [])
+  /** A route that is gone took its button with it. */
+  const returnFocus = () => (previewButton.current?.isConnected ? previewButton : results).current?.focus()
 
   const refusal = data.status === 'done' ? data.value.refusal : null
   useEffect(() => onRefused(refusal), [refusal, onRefused])
 
   if (data.status !== 'done') {
-    return <LoadState status={data.status} loading="Looking for routes…" failed="The routes could not be loaded." onTryAgain={tryAgain} />
+    return (
+      <div ref={setResults} className={styles.instead} tabIndex={-1}>
+        <LoadState status={data.status} loading="Looking for routes…" failed="The routes could not be loaded." onTryAgain={tryAgain} />
+      </div>
+    )
   }
   const { routes, searchedLegs, hasMore } = data.value
   // The form tells why.
@@ -110,7 +122,7 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   const notice = stopped && <p className={styles.cutShort}>{stopped}</p>
   if (routes.length === 0) {
     return (
-      <div className={styles.state}>
+      <div ref={setResults} className={styles.state} tabIndex={-1}>
         {notice}
         <p>{whyNone(prices, question)}</p>
         <ButtonLink href="/uploads" onPage>
@@ -122,10 +134,18 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   return (
     <>
       {notice}
-      <ol className={styles.routes} aria-label="Routes">
+      <ol ref={setResults} className={styles.routes} aria-label="Routes" tabIndex={-1}>
         {routes.map((route) => (
-          <li key={citiesOf(route).join('|')}>
-            <RouteCard route={route} prices={prices} onOpen={setOpenPrice} onShowOnMap={(route, button) => setPreview({ route, button })} />
+          <li key={routeKey(route)}>
+            <RouteCard
+              route={route}
+              prices={prices}
+              onOpen={setOpenPrice}
+              onShowOnMap={(route, button) => {
+                previewButton.current = button
+                setPreview(routeKey(route))
+              }}
+            />
           </li>
         ))}
       </ol>
@@ -138,7 +158,7 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
         </div>
       )}
       <SourceSheet price={openPrice} onClose={() => setOpenPrice(null)} />
-      {preview && <RoutePreview {...preview} onBoard={question.onBoard} onClose={() => setPreview(null)} />}
+      {preview && <RoutePreview route={preview} onBoard={question.onBoard} onClose={() => setPreview(null)} onReturnFocus={returnFocus} />}
     </>
   )
 }

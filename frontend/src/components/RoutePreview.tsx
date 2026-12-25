@@ -15,13 +15,13 @@ interface RoutePreviewProps {
   route: Route
   /** The goods on board before the route. */
   onBoard: RouteQuestion['onBoard']
-  /** What opened it: it gets the focus back. */
-  button: HTMLElement
   onClose: () => void
+  /** Moves the focus to where it belongs once the dialog is gone, whoever closed it. */
+  onReturnFocus: () => void
 }
 
 /** A large dialog with a route on the map. What each sailing carries is on its arc, or in a list under the map where there is no room for that. */
-export function RoutePreview({ route, onBoard, button, onClose }: RoutePreviewProps) {
+export function RoutePreview({ route, onBoard, onClose, onReturnFocus }: RoutePreviewProps) {
   const cities = citiesOf(route)
   const sailings = sailingsOf(route, onBoard)
   const [detail, setDetail] = useState<Detail>('full')
@@ -29,7 +29,7 @@ export function RoutePreview({ route, onBoard, button, onClose }: RoutePreviewPr
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className={styles.scrim} />
-        <Dialog.Content className={styles.dialog} aria-describedby={undefined} onCloseAutoFocus={() => button.focus()}>
+        <Dialog.Content className={styles.dialog} aria-describedby={undefined} onCloseAutoFocus={onReturnFocus}>
           <header className={styles.head}>
             <Dialog.Title className={styles.title}>
               <RouteName route={route} />

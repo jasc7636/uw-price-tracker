@@ -1,6 +1,7 @@
 @use '@/styles' as *;
 
 .routes {
+  @include focusable;
   display: flex;
   flex-direction: column;
   gap: $space-4;
@@ -8,7 +9,13 @@
   padding: 0;
 }
 
+// In place of the list.
+.instead {
+  @include focusable;
+}
+
 .state {
+  @include focusable;
   @include text-body;
   color: $color-page-text-muted;
   padding: $space-12 0;

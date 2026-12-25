@@ -6,6 +6,10 @@ import { BUTTONS, fillingScale, MAP_SIZE, MIN_ZOOM, within, type Point, type Siz
 /** The cities of a route's stops, in their order. */
 export const citiesOf = (route: Route): City[] => route.stops.map((stop) => stop.city)
 
+/** What a route is known by, also after the routes were loaded again: its cities. */
+export const routeKey = (route: Route): string => citiesOf(route).join('|')
+export const findRoute = (routes: Route[], key: string | null) => routes.find((route) => routeKey(route) === key) ?? null
+
 /** A sailing on the map: a quadratic curve, in map units. */
 export interface Arc {
   start: City

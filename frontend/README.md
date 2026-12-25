@@ -91,7 +91,8 @@ The alliance page has more for an alliance whose stored role is admin.
 - **The CSV file** is fetched with the bearer header and then saved, so no link
   holds a token.
 - **The source sheet** follows its price when the prices are reloaded, and
-  closes when the price is gone after a reset.
+  closes when the price is gone after a reset. `useFollowed()` does this for
+  whatever is open from a list that is loaded again.
 - **Local storage:** `uw.welcomeDismissed` is set once the Welcome panel was
   dismissed.
 
@@ -269,6 +270,8 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
     numbers, and the labels are in a list under the map. The list is always in the page, visually hidden while the labels are on the
     arcs: screen readers hear the sailings from it alone. On a phone the map leaves room for the list also while that is
     hidden. If the map grew then, its size would change the detail level, and that the size again.
+  - It follows its route when the routes are loaded again, by the route's cities (`routeKey()`). When the route is
+    gone, it closes, and the focus goes to the route list, or to the message in its place.
 
 ## Map
 
