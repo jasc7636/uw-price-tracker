@@ -360,8 +360,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   `backend.state` directly before it acts (e.g. remove a token, as a rotation
   would). Tests never read it to check results: they check the page, local
   storage and the requests.
-- For a network failure or a delayed answer, which the state can't express, a
-  test puts its own handler in front of `backend.handlers`.
+- For what the state can't express, such as a network failure, a delayed answer, or
+  routes whose prices are gone, a test puts its own handler in front of `backend.handlers`.
 - It has the endpoints the pages use so far: alliance (reading, creating with
   the limit per hour in `backend.state.limits`, rotating the links, and deleting), prices (also as CSV),
   uploads, the observations list (filters `id`, `city`, `item`, `status`,

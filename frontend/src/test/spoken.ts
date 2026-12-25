@@ -1,4 +1,4 @@
-/** What a screen reader says for an element's content: its text and labels, without what is hidden from it. */
+/** What a screen reader says for an element's content: its text and labels, without what is hidden from it. Descriptions, such as a `title`, are left out. */
 export function spoken(element: Element): string {
   const copy = element.cloneNode(true) as Element
   copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
