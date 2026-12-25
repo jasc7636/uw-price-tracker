@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'wouter'
 import type { ApiError } from '../api/client'
-import type { City, Item, RouteQuestion, StockMode } from '../api/types'
+import type { City, Item, Route, RouteQuestion, StockMode, Trade } from '../api/types'
 import { formatNumber } from './format'
 import { isCity, isItem, unitWeight } from './rules'
 import { settleWhole } from './whole'
@@ -126,6 +126,33 @@ function checkInputs(inputs: AnalyzerInputs) {
     : null
   return { question, missing, wrong }
 }
+
+/** A sailing of a route, and what the hold carries on it. */
+export interface Sailing {
+  start: City
+  destination: City
+  /** Bought for the sailing, in the server's order: that in which the hold is filled. */
+  bought: Trade[]
+  /** What is left of the goods that were on board before the route. */
+  onBoard: RouteQuestion['onBoard']
+}
+
+/** The sailings of a route that begins with these goods on board. */
+export function sailingsOf({ stops }: Route, onBoard: RouteQuestion['onBoard']): Sailing[] {
+  const quantityIn = (trades: Trade[] | undefined, item: Item) => trades?.find((trade) => trade.item === item)?.quantity ?? 0
+  let left = onBoard
+  return stops.slice(1).map(({ city: destination }, i) => {
+    const { city: start, sell, buy } = stops[i]!
+    // A stop sells all that was bought for it. Of the same good, only what it sells beyond that was on board before.
+    const bought = stops[i - 1]?.buy
+    left = left
+      .map(({ item, quantity }) => ({ item, quantity: quantity - Math.max(0, quantityIn(sell, item) - quantityIn(bought, item)) }))
+      .filter(({ quantity }) => quantity > 0)
+    return { start, destination, bought: buy, onBoard: left }
+  })
+}
+
+export const isEmpty = ({ bought, onBoard }: Sailing) => bought.length === 0 && onBoard.length === 0
 
 /**
  * The inputs of the analyzer, and the question its routes answer. The question

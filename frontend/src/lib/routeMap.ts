@@ -13,7 +13,7 @@ export interface Arc {
   from: Point
   control: Point
   to: Point
-  /** The point halfway along it, where its number is. */
+  /** The point halfway along it, where its number or label is. */
   middle: Point
 }
 
@@ -47,6 +47,19 @@ export function routeArcs(cities: City[]): Arc[] {
     // A quadratic curve goes half as far as its control point.
     return { start, destination, from, to, middle: away(step * time), control: away(2 * step * time) }
   })
+}
+
+/**
+ * The CSS transform for a label whose top left corner is at the middle of its arc, which is `at` in the frame. It moves
+ * the label to the outer side of the bend, so that it covers little of the arc. While the middle is in the frame, all of the label is too, if it fits.
+ */
+export function besideArc({ control, middle }: Arc, at: Point, frame: Size): string {
+  const [dx, dy] = [control.x - middle.x, control.y - middle.y]
+  const longer = Math.max(Math.abs(dx), Math.abs(dy)) || 1
+  /** Along one axis: `outwards` is from -1 to 1, and `before` and `after` are the pixels on both sides of the middle. */
+  const shift = (outwards: number, before: number, after: number) =>
+    `clamp(${-Math.max(0, before)}px, ${(outwards - 1) * 50}%, calc(${Math.max(0, after)}px - 100%))`
+  return `translate(${shift(dx / longer, at.x, frame.width - at.x)}, ${shift(dy / longer, at.y, frame.height - at.y)})`
 }
 
 const between = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })

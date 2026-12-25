@@ -4,6 +4,7 @@ import { CITY_FACTS } from '../lib/cityFacts'
 import { CHEAP_MAX_PCT, DEAR_MIN_PCT } from '../lib/format'
 import { useMapFrame } from '../lib/mapFrame'
 import type { CityMark } from '../lib/mapView'
+import { hasRoomForLabels } from '../lib/mapViewport'
 import styles from './PriceMarkers.module.scss'
 
 /** What the badge of a city says when there is no % to show. */
@@ -33,7 +34,7 @@ export function PriceMarkers({ marks, opened, onOpen }: PriceMarkersProps) {
     return () => cancelAnimationFrame(scrolling)
   }, [opened, show, element])
 
-  const hasBadges = detail === 'full' || detail === 'small'
+  const hasBadges = hasRoomForLabels(detail)
 
   return marks.map(({ city, level, pct, text, disputed }) => {
     const { position, nameSide } = CITY_FACTS[city]

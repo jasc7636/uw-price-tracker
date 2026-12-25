@@ -1,9 +1,11 @@
 import type { City } from '../api/types'
+import { isEmpty, type Sailing } from '../lib/analyzerView'
 import { CITY_FACTS } from '../lib/cityFacts'
 import { fontScale, useMapFrame } from '../lib/mapFrame'
-import { scaleOf, type Point } from '../lib/mapViewport'
-import { drawArc, routeArcs } from '../lib/routeMap'
+import { hasRoomForLabels, scaleOf, type Point } from '../lib/mapViewport'
+import { besideArc, drawArc, routeArcs } from '../lib/routeMap'
 import { CITIES } from '../lib/rules'
+import { LegLabel, LegNumber } from './LegLabel'
 import styles from './RouteLayer.module.scss'
 import { MapDrawing } from './WorldMap'
 
@@ -13,9 +15,17 @@ const START_GAP = 13
 /** How long an arrowhead is, in pixels at the usual font size. */
 const ARROWHEAD = 11
 
-/** The layer of the world map with a route: its cities are marked and named, and each sailing is an arc with its number. The other cities are only dots. */
-export function RouteLayer({ cities }: { cities: City[] }) {
-  const { view, frame, place } = useMapFrame()
+interface RouteLayerProps {
+  cities: City[]
+  sailings: Sailing[]
+}
+
+/**
+ * The layer of the world map with a route: its cities are marked and named, and each sailing is an arc with its number
+ * and, where there is room, its cargo. The other cities are only dots.
+ */
+export function RouteLayer({ cities, sailings }: RouteLayerProps) {
+  const { view, frame, detail, place } = useMapFrame()
   const at = (position: Point) => {
     const { x, y } = place(position)
     return { left: x, top: y }
@@ -33,7 +43,7 @@ export function RouteLayer({ cities }: { cities: City[] }) {
         {arcs.map((arc, i) => {
           const { line, arrowhead } = drawArc(arc, (arc.destination === start ? START_GAP : STOP_GAP) * unit, ARROWHEAD * unit)
           return (
-            <g key={i} data-arc>
+            <g key={i} data-arc data-empty={isEmpty(sailings[i]!) || undefined}>
               <path className={styles.arc} d={line} />
               <polygon className={styles.arrowhead} points={arrowhead} data-arrowhead />
             </g>
@@ -54,11 +64,17 @@ export function RouteLayer({ cities }: { cities: City[] }) {
           </span>
         </span>
       ))}
-      {arcs.map(({ start, destination, middle }, i) => (
-        <span key={i} className={styles.leg} style={at(middle)} role="img" aria-label={`Sailing ${i + 1}: ${start} to ${destination}`}>
-          {i + 1}
-        </span>
-      ))}
+      {arcs.map((arc, i) =>
+        hasRoomForLabels(detail) ? (
+          <div key={i} className={styles.label} style={{ ...at(arc.middle), transform: besideArc(arc, place(arc.middle), frame) }} data-leg aria-hidden>
+            <LegLabel leg={i + 1} sailing={sailings[i]!} />
+          </div>
+        ) : (
+          <div key={i} className={styles.leg} style={at(arc.middle)} data-leg aria-hidden>
+            <LegNumber leg={i + 1} />
+          </div>
+        ),
+      )}
     </>
   )
 }

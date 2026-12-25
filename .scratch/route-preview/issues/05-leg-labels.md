@@ -10,24 +10,28 @@ Where there isn't room on the map, the labels move to a list under it. See the s
 
 **Blocked by:** 02 — Crate and coin on trade lines; 04 — Route preview dialog with the route's arcs
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] **Goods to buy:**
+- [x] **Goods to buy:**
   - a leg's label shows its leg number, then its stop's purchases in the order received, one per line: name, crate and quantity, coin and price
   - purchases are not re-sorted in the frontend
-- [ ] **Goods on board** (Next move only):
+- [x] **Goods on board** (Next move only):
   - a leg lists the question's goods on board less what the stops up to its start sold, with what is left
   - they come after a thin divider, muted, with crate and quantity and no price
   - a good drops out of the legs after the stop that sells the last of it
-- [ ] **Empty legs:** a leg with nothing bought and nothing on board is drawn as a dashed arc labelled "Sailing empty". A leg carrying only goods on board is not empty.
-- [ ] **Where labels go:**
+- [x] **Empty legs:** a leg with nothing bought and nothing on board is drawn as a dashed arc labelled "Sailing empty". A leg carrying only goods on board is not empty.
+- [x] **Where labels go:**
   - at the `full` and `small` detail levels, labels sit on the arcs at their midpoints
   - at `names` and `dots`, arcs show only the leg badge, and the labels are a numbered list under the map, in leg order
   - zooming switches between the two
-- [ ] The list of labels is always in the page for assistive technology. It is visually hidden while the labels are on the arcs, so screen readers hear each leg once and in order.
-- [ ] **Tests** on the rendered `/routes` page against the fake backend cover:
+- [x] The list of labels is always in the page for assistive technology. It is visually hidden while the labels are on the arcs, so screen readers hear each leg once and in order.
+- [x] **Tests** on the rendered `/routes` page against the fake backend cover:
   - the order and content of the labels on both tabs
   - goods on board appearing and dropping out
   - "Sailing empty"
   - labels on the arcs in a desktop-sized frame, and in the list in a phone-sized frame, then on the arcs after zooming in
-- [ ] The frontend README mentions the route preview.
+- [x] The frontend README mentions the route preview.
+
+## Comments
+
+- "Goods on board less what the stops sold" is not taken literally: a stop's sales of a good add up what was bought for that stop and what was on board before, so what was bought is subtracted first. Otherwise a good that is kept for a later stop would vanish as soon as the same good is bought and sold on the way.

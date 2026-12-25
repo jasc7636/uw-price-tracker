@@ -87,12 +87,15 @@ $map-start: 1.25rem;
 $map-off-route: 0.4375rem;
 // The arcs of its sailings, and their numbers.
 $map-arc: 2.5px;
+$map-arc-dash: 8 6;
 $map-leg: 1.25rem;
 // The proportions of the map: MAP_SIZE in mapViewport.ts.
 $map-ratio: calc(1798 / 1450);
 // The route preview: as wide as lets the whole map fit below its header, but not narrow where the window is low.
 $preview-max-height: calc(100dvh - #{$space-8});
 $preview-width: min(100vw - #{$space-8}, max(48rem, (100dvh - 7rem) * #{$map-ratio}));
+// On a phone, the list of the sailings is below the map.
+$preview-map-height: min(#{$map-height}, 60%);
 $city-panel-width: 24rem;
 $city-sheet-height: 55vh;
 

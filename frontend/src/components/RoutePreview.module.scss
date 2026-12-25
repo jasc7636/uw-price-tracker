@@ -50,15 +50,48 @@
   color: $color-text-heading;
 }
 
-// The map fills it.
+// The map fills it. On a phone it always leaves room for the list, also while that is hidden:
+// if its size depended on the zoom, the zoom would depend on its size too.
 .map {
-  flex: 1;
+  flex: none;
+  height: $preview-map-height;
   min-height: 0;
   position: relative;
+
+  // From about this width, the labels are always on the arcs.
+  @include bp-up('sm') {
+    flex: 1;
+    height: auto;
+  }
 
   // The whole map, unless the header is high or the window low.
   @include bp-up('md') {
     aspect-ratio: $map-ratio;
     flex: 0 1 auto;
   }
+}
+
+.sailings {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: $space-2 $space-4;
+
+  &[data-hidden] {
+    @include visually-hidden;
+  }
+}
+
+.sailing {
+  padding: $space-2 0;
+
+  & + & {
+    border-top: $border-width solid $color-divider;
+  }
+}
+
+.spoken {
+  @include visually-hidden;
 }

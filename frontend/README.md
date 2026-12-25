@@ -260,6 +260,15 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
     that, as on a phone, the margin gets smaller first, and then the map shows the start and as many of the first
     stops as fit.
   - The route's cities have names at every detail level, the others never.
+  - Each arc's label has what the hold carries on that sailing: the goods to buy, in the server's order (never sort
+    them: bought in that order, each as many as fit, they give the route's quantities), and on "Next move" the goods
+    already on board that are still carried, muted and without a price. `sailingsOf()` in `src/lib/analyzerView.ts` works it out.
+    A stop's sales of a good add up what was bought for it and what was on board before, so it subtracts the first. With an
+    empty hold, the arc is dashed and says "Sailing empty".
+  - The labels are on the arcs at the detail levels `full` and `small`. With less room, the arcs have only their
+    numbers, and the labels are in a list under the map. The list is always in the page, visually hidden while the labels are on the
+    arcs: screen readers hear the sailings from it alone. On a phone the map leaves room for the list also while that is
+    hidden. If the map grew then, its size would change the detail level, and that the size again.
 
 ## Map
 
@@ -267,7 +276,7 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
 with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the address is the chosen good.
 
 - **Frame and layer:** `WorldMap` is the frame: the coastline, pan, zoom, the zoom buttons and the
-  detail level. What is on the map is the layer its caller puts inside, here `PriceMarkers`. A layer
+  detail level. What is on the map is the layer its caller puts inside, here `PriceMarkers`. `onDetail` tells the caller the detail level. A layer
   places HTML elements with `useMapFrame()` (`src/lib/mapFrame.ts`), and draws SVG shapes in map units
   inside a `MapDrawing`. `start` sets another start view, which "Reset view" returns to. With `fill`, the
   map fills the element around it instead of having the map's proportions.
@@ -335,7 +344,7 @@ and commit the result after changing the contract.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
   draft of an upload's changes, the URL state of the market, uploads, analyzer and map pages,
-  the map's cities and viewport, a route's arcs and view on it, and hooks for loading data.
+  the map's cities and viewport, a route's cargo, arcs and view on it, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links and their rotation, the token store, and `useAccess()`.
@@ -353,7 +362,8 @@ refactoring. There is one exception, because jsdom has no layout:
 `src/lib/mapNames.test.ts` works out where the names on the map are. For the same reason,
 the map's tests give its frame a size (`src/test/mapFrame.ts`) and read which detail it chose from `data-detail`.
 The drawing is hidden from screen readers, so the route preview's tests read from the SVG which part of the map is in
-view and where arrows end, and find arcs and the dots off the route by `data-arc`, `data-arrowhead` and `data-off-route`.
+view and where arrows end, and find arcs and the dots off the route by `data-arc`, `data-arrowhead` and `data-off-route`. `data-leg` is the number or
+label of an arc, `data-empty` marks a dashed arc, and `data-hidden` the list of the sailings while it is visually hidden.
 
 `spoken()` in `src/test/spoken.ts` gives what a screen reader says for an element, and
 `withIcons()` its text with the names of its icons, from `data-icon`.

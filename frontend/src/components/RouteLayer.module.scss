@@ -21,6 +21,10 @@
   stroke-width: $map-arc;
   // As wide at every zoom.
   vector-effect: non-scaling-stroke;
+
+  [data-empty] > & {
+    stroke-dasharray: $map-arc-dash;
+  }
 }
 
 .arrowhead {
@@ -50,14 +54,18 @@
 }
 
 .leg {
-  @include round($map-leg);
-  @include text-data($font-size-xs, $weight-bold);
-  align-items: center;
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.label {
   background: $color-surface-raised;
   border: $border-width solid $color-map-route;
-  color: $color-map-route;
-  display: flex;
-  justify-content: center;
+  border-radius: $radius-md;
+  box-shadow: $shadow-raised;
+  padding: $space-1 $space-2;
+  position: absolute;
+  width: max-content;
 }
 
 .name {

@@ -2,11 +2,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, onTestFinished, test } from 'vitest'
-import type { City } from './api/types'
+import type { City, Item, RouteStop } from './api/types'
 import { createFakeBackend } from './fake/backend'
 import { findMap, frameOf, isInFrame, placeOf } from './test/mapFrame'
 import { setMarket, type Market } from './test/market'
 import { openAsMember } from './test/member'
+import { spoken, withIcons } from './test/spoken'
 
 /** Tobacco weighs 50 a unit, Dye 20. */
 const THREE_CITIES: Market = {
@@ -22,14 +23,15 @@ function openMarket(url = '/routes?capacity=1000', market = THREE_CITIES) {
   return openAsMember(url, { backend })
 }
 
-/** Opens the analyzer with one route through these cities, whatever the prices are. */
-function openRoute(...cities: City[]) {
+/** Opens the analyzer with one route with these stops, whatever the prices are. */
+function openStops(stops: RouteStop[], url = '/routes?capacity=1000&legs=10') {
   const backend = createFakeBackend()
-  const stops = cities.map((city) => ({ city, sell: [], buy: [] }))
   const answer = { valid_until: '2099-01-01T00:00:00Z', searched_legs: 10, routes: [{ rank: 1, net_gain: 1, gain_per_capacity: 1, stops, warnings: [] }] }
   backend.handlers.unshift(http.get('/api/v1/routes', () => HttpResponse.json(answer)))
-  return openAsMember('/routes?capacity=1000&legs=10', { backend })
+  return openAsMember(url, { backend })
 }
+/** The same with stops that trade nothing. */
+const openRoute = (...cities: City[]) => openStops(cities.map((city) => ({ city, sell: [], buy: [] })))
 
 const card = (name: string) => screen.findByRole('article', { name })
 const showOnMap = async (route: string) => within(await card(route)).getByRole('button', { name: 'Show on map' })
@@ -116,14 +118,15 @@ test('Back leads to the question before, and closes the preview', async () => {
 // ---- The cities ----
 
 const DESKTOP = [900, 726] as const
-const PHONE = [390, 660] as const
+/** The list of the sailings is below the map. */
+const PHONE = [388, 380] as const
 
 /** Opens the preview of a route and gives what is on its map. */
 async function openPreview(route: string, opened = openMarket()) {
   await opened.user.click(await showOnMap(route))
   return { ...opened, map: within(await findMap()) }
 }
-const stops = (map: Pick<typeof screen, 'getAllByRole'>) => map.getAllByRole('img', { name: /^(?!Sailing)/ })
+const stops = (map: Pick<typeof screen, 'getAllByRole'>) => map.getAllByRole('img')
 const names = (elements: HTMLElement[]) => elements.map((element) => element.getAttribute('aria-label'))
 
 test("the route's cities are marked and named, and the start city says that it is the start", async () => {
@@ -174,7 +177,8 @@ test("the route's cities are named at every detail level", async () => {
 
 /** Opens the preview of a route through these cities. */
 const previewOf = (...cities: City[]) => openPreview(`1. ${cities.join(' → ')}`, openRoute(...cities))
-const legs = (map: Pick<typeof screen, 'getAllByRole'>) => map.getAllByRole('img', { name: /^Sailing/ })
+/** What is at the middle of each arc: its number, and its cargo where there is room. */
+const legs = () => [...document.querySelectorAll<HTMLElement>('[data-leg]')]
 const stop = (map: Pick<typeof screen, 'getByRole'>, city: string) => map.getByRole('img', { name: new RegExp(`^${city}(, start)?$`) })
 
 /** How far a place is from the straight line between two others, in pixels: positive to the left of the way from `a` to `b`. */
@@ -186,10 +190,9 @@ function leftOf(a: HTMLElement, b: HTMLElement, place: HTMLElement) {
 
 test('each sailing is an arc with an arrowhead and its number, in the order of the route', async () => {
   frameOf(...DESKTOP)
-  const { map } = await previewOf('Lisbon', 'Boston', 'Edo')
+  await previewOf('Lisbon', 'Boston', 'Edo')
 
-  expect(names(legs(map))).toEqual(['Sailing 1: Lisbon to Boston', 'Sailing 2: Boston to Edo'])
-  expect(legs(map).map((leg) => leg.textContent)).toEqual(['1', '2'])
+  expect(legs().map((leg) => leg.textContent)).toEqual([expect.stringMatching(/^1/), expect.stringMatching(/^2/)])
   const frame = await findMap()
   expect(frame.querySelectorAll('[data-arc]')).toHaveLength(2)
   expect(frame.querySelectorAll('[data-arrowhead]')).toHaveLength(2)
@@ -221,7 +224,7 @@ test.each([
 test('sailings there and back curve to the same side of the direction of travel, so that they are apart', async () => {
   frameOf(...DESKTOP)
   const { map } = await previewOf('Lisbon', 'Istanbul', 'Lisbon')
-  const [there, back] = legs(map) as [HTMLElement, HTMLElement]
+  const [there, back] = legs() as [HTMLElement, HTMLElement]
   const [lisbon, istanbul] = [stop(map, 'Lisbon'), stop(map, 'Istanbul')]
 
   expect(leftOf(lisbon, istanbul, there)).toBeGreaterThan(20)
@@ -231,7 +234,7 @@ test('sailings there and back curve to the same side of the direction of travel,
 test('the same sailing made again has an arc of its own', async () => {
   frameOf(...DESKTOP)
   const { map } = await previewOf('Lisbon', 'Istanbul', 'Lisbon', 'Istanbul')
-  const [first, , again] = legs(map) as [HTMLElement, HTMLElement, HTMLElement]
+  const [first, , again] = legs() as [HTMLElement, HTMLElement, HTMLElement]
   const [lisbon, istanbul] = [stop(map, 'Lisbon'), stop(map, 'Istanbul')]
 
   expect(leftOf(lisbon, istanbul, again)).toBeGreaterThan(leftOf(lisbon, istanbul, first) + 20)
@@ -239,10 +242,10 @@ test('the same sailing made again has an arc of its own', async () => {
 
 test('an arc along the edge of the map stays on it, with its number', async () => {
   frameOf(...DESKTOP)
-  const { map } = await previewOf('Cape Town', 'Buenos Aires', 'Cape Town')
+  await previewOf('Cape Town', 'Buenos Aires', 'Cape Town')
 
-  for (const leg of legs(map)) expect(isInFrame(leg, ...DESKTOP)).toBe(true)
-  const [there, back] = legs(map).map(placeOf)
+  for (const leg of legs()) expect(isInFrame(leg, ...DESKTOP)).toBe(true)
+  const [there, back] = legs().map(placeOf)
   expect(Math.abs(there!.y - back!.y)).toBeGreaterThan(20)
 })
 
@@ -298,10 +301,10 @@ test('stops in a corner of the map still open zoomed in: beyond the edge no room
 
 test('where not every stop fits, the start and as many of the first sailings as fit are in view', async () => {
   frameOf(...PHONE)
-  // Without Boston, Kolkata, Basrah and Aden would fit.
-  const { map } = await previewOf('Nantes', 'Boston', 'Kolkata', 'Basrah', 'Aden')
+  // Without Buenos Aires, Boston would fit.
+  const { map } = await previewOf('Edo', 'Lisbon', 'Buenos Aires', 'Boston')
 
-  expect(inView(map, PHONE)).toEqual(['Nantes', 'Boston'])
+  expect(inView(map, PHONE)).toEqual(['Edo', 'Lisbon'])
 })
 
 test('where the margin gets small, a stop is still kept from under the zoom buttons', async () => {
@@ -318,7 +321,7 @@ test('where the margin gets small, the numbers of the arcs still have room', asy
   frameOf(...PHONE)
   const { map } = await previewOf('Stockholm', 'Athens', 'Boston')
   expect(inView(map, PHONE)).toEqual(['Stockholm', 'Athens', 'Boston'])
-  expect(placeOf(legs(map)[0]!).x).toBeLessThan(PHONE[0] - 10)
+  expect(placeOf(legs()[0]!).x).toBeLessThan(PHONE[0] - 10)
 })
 
 test('where not even the first sailing fits, the start is in view', async () => {
@@ -332,7 +335,7 @@ test('after panning and zooming, "Reset view" returns to the fitted view', async
   frameOf(...DESKTOP)
   const { map, user } = await previewOf('Lisbon', 'Seville', 'Nantes')
   const fitted = await seen()
-  const places = () => [...stops(map), ...legs(map)].map(placeOf)
+  const places = () => [...stops(map), ...legs()].map(placeOf)
   const before = places()
   const frame = await findMap()
   // jsdom has no pointer capture.
@@ -356,4 +359,153 @@ test('after panning and zooming, "Reset view" returns to the fitted view', async
 
   expect(await seen()).toEqual(fitted)
   expect(places()).toEqual(before)
+})
+
+// ---- The labels ----
+
+/** What is at the middle of each arc, with its icons. */
+const onArcs = () => legs().map(withIcons)
+const list = async () => within(await preview()).getByRole('list', { name: 'Sailings' })
+const listed = async () => [...(await list()).children] as HTMLElement[]
+
+/** What a screen reader says for each sailing in the list: which one it is, and its lists of goods. */
+const heard = async () =>
+  (await listed()).map((sailing) => [
+    spoken(sailing.firstElementChild!),
+    ...within(sailing)
+      .queryAllByRole('list')
+      .map((goods) => `${goods.getAttribute('aria-label')}: ${[...goods.children].map(spoken).join(', ')}`),
+  ])
+
+/** Per weight, Tobacco gains more than Dye in Boston. */
+const TWO_GOODS: Market = {
+  Lisbon: { Dye: [200, 5000], Tobacco: [400, 10] },
+  Boston: { Dye: [300, null], Tobacco: [900, null], Alcohol: [850, 1] },
+  Edo: { Alcohol: [1000, null] },
+}
+
+test('on "Best routes", the label of a sailing lists the goods to buy for it in the order of the server, with quantity and price', async () => {
+  frameOf(...DESKTOP)
+  await openPreview(BEST, openMarket('/routes?capacity=1000', TWO_GOODS))
+
+  expect(onArcs()).toEqual([
+    '1Tobacco [crate]10 units at [coin]400 eachDye [crate]25 units at [coin]200 each',
+    '2Alcohol [crate]1 unit at [coin]850 each',
+  ])
+})
+
+test('in a desktop-sized frame, the labels are on the arcs, and the list of them is hidden', async () => {
+  frameOf(...DESKTOP)
+  await openPreview(BEST, openMarket('/routes?capacity=1000', TWO_GOODS))
+
+  expect(onArcs()[0]).toContain('Tobacco')
+  expect(await list()).toHaveAttribute('data-hidden')
+})
+
+test('in a phone-sized frame, the arcs have only their numbers, and the labels are in a list; zooming in brings them onto the arcs, and zooming out back', async () => {
+  frameOf(...PHONE)
+  const { user } = await openPreview(BEST, openMarket('/routes?capacity=1000', TWO_GOODS))
+  const inList = async () => {
+    expect(onArcs()).toEqual(['1', '2'])
+    expect(await list()).not.toHaveAttribute('data-hidden')
+    expect((await listed()).map((leg) => leg.textContent)).toEqual([expect.stringMatching(/1Tobacco.*Dye/), expect.stringMatching(/2Alcohol/)])
+  }
+  await inList()
+
+  await user.click(screen.getByRole('button', { name: 'Zoom in' }))
+  expect(onArcs()).toEqual([expect.stringMatching(/^1Tobacco.*Dye/), expect.stringMatching(/^2Alcohol/)])
+  expect(await list()).toHaveAttribute('data-hidden')
+
+  await user.click(zoomOut())
+  await inList()
+})
+
+test.each([
+  ['on the arcs', DESKTOP],
+  ['in the list', PHONE],
+] as const)('screen readers hear each sailing once and in order, also with the labels %s', async (_, frame) => {
+  frameOf(frame[0], frame[1])
+  await openPreview(BEST, openMarket('/routes?capacity=1000', TWO_GOODS))
+
+  expect(await heard()).toEqual([
+    ['Sailing 1: Lisbon to Boston', 'To buy: Tobacco 10 units at 400 each, Dye 25 units at 200 each'],
+    ['Sailing 2: Boston to Edo', 'To buy: Alcohol 1 unit at 850 each'],
+  ])
+  expect(spoken(await findMap())).not.toMatch(/Tobacco|Dye|Alcohol|[12]/)
+})
+
+const trade = (item: Item, quantity: number, price: number) => ({ item, quantity, price, amount: quantity * price })
+
+test('the goods to buy stay in the order received, whatever it is', async () => {
+  frameOf(...DESKTOP)
+  const buy = [trade('Tin', 3, 350), trade('Agate', 1, 1000), trade('Fish', 7, 70)]
+  await openPreview('1. Lisbon → Boston', openStops([{ city: 'Lisbon', sell: [], buy }, { city: 'Boston', sell: [], buy: [] }]))
+
+  expect(await heard()).toEqual([['Sailing 1: Lisbon to Boston', 'To buy: Tin 3 units at 350 each, Agate 1 unit at 1,000 each, Fish 7 units at 70 each']])
+  expect(onArcs()[0]).toMatch(/Tin.*Agate.*Fish/)
+})
+
+test('on "Next move", goods already on board come after the goods to buy, without a price', async () => {
+  frameOf(...DESKTOP)
+  // No city has a price for Medicine. 4 of it weigh 44.
+  const url = '/routes?tab=next&from=Lisbon&capacity=1044&legs=2&items=Medicine:4'
+  await openPreview(BEST, openMarket(url, TWO_GOODS))
+
+  expect(onArcs()).toEqual([
+    '1Tobacco [crate]10 units at [coin]400 eachDye [crate]25 units at [coin]200 eachMedicine [crate]4 units',
+    '2Alcohol [crate]1 unit at [coin]850 eachMedicine [crate]4 units',
+  ])
+  expect(await heard()).toEqual([
+    ['Sailing 1: Lisbon to Boston', 'To buy: Tobacco 10 units at 400 each, Dye 25 units at 200 each', 'Already on board: Medicine 4 units'],
+    ['Sailing 2: Boston to Edo', 'To buy: Alcohol 1 unit at 850 each', 'Already on board: Medicine 4 units'],
+  ])
+})
+
+/** What is listed as already on board on each sailing. */
+const onBoard = async () => (await heard()).map((lists) => lists.find((goods) => goods.startsWith('Already on board'))?.replace(/^.*: /, ''))
+
+test('a good on board is listed with what is left of it, until the stop that sells the last of it', async () => {
+  const stops: RouteStop[] = [
+    { city: 'Lisbon', sell: [trade('Tin', 2, 350)], buy: [] },
+    { city: 'Boston', sell: [trade('Tin', 3, 350)], buy: [] },
+    { city: 'Edo', sell: [trade('Dye', 6, 300)], buy: [] },
+    { city: 'Manila', sell: [], buy: [] },
+  ]
+  await openPreview('1. Lisbon → Boston → Edo → Manila', openStops(stops, '/routes?tab=next&from=Lisbon&capacity=1000&legs=3&items=Tin:9&items=Dye:6'))
+
+  expect(await onBoard()).toEqual(['Tin 7 units, Dye 6 units', 'Tin 4 units, Dye 6 units', 'Tin 4 units'])
+})
+
+test('selling what was bought for a sailing leaves the same good that was on board before', async () => {
+  // The server adds up what a stop sells of a good, wherever it is from.
+  const stops: RouteStop[] = [
+    { city: 'Lisbon', sell: [], buy: [trade('Tobacco', 10, 400)] },
+    { city: 'Boston', sell: [trade('Tobacco', 10, 450)], buy: [trade('Tobacco', 4, 450)] },
+    { city: 'Edo', sell: [trade('Tobacco', 9, 500)], buy: [trade('Dye', 1, 200)] },
+    { city: 'Manila', sell: [trade('Dye', 1, 300)], buy: [] },
+  ]
+  await openPreview('1. Lisbon → Boston → Edo → Manila', openStops(stops, '/routes?tab=next&from=Lisbon&capacity=1000&legs=3&items=Tobacco:5'))
+
+  expect(await onBoard()).toEqual(['Tobacco 5 units', 'Tobacco 5 units', undefined])
+})
+
+/** Nothing is known to be for sale in Lisbon. */
+const NOTHING_IN_LISBON: Market = { Boston: { Dye: [200, 5000] }, Edo: { Dye: [300, null] } }
+const dashed = async () => [...(await findMap()).querySelectorAll('[data-arc]')].map((arc) => arc.hasAttribute('data-empty'))
+
+test('a sailing with an empty hold is a dashed arc and says "Sailing empty"', async () => {
+  frameOf(...DESKTOP)
+  await openPreview(BEST, openMarket('/routes?tab=next&from=Lisbon&capacity=1000&legs=2', NOTHING_IN_LISBON))
+
+  expect(onArcs()).toEqual(['1Sailing empty', expect.stringContaining('Dye')])
+  expect((await listed()).map(spoken)[0]).toBe('Sailing 1: Lisbon to Boston Sailing empty')
+  expect(await dashed()).toEqual([true, false])
+})
+
+test('a sailing with only goods on board is not empty', async () => {
+  frameOf(...DESKTOP)
+  await openPreview(BEST, openMarket('/routes?tab=next&from=Lisbon&capacity=1000&legs=2&items=Medicine:4', NOTHING_IN_LISBON))
+
+  expect(onArcs()).toEqual(['1Medicine [crate]4 units', expect.stringMatching(/Dye.*Medicine/)])
+  expect(await dashed()).toEqual([false, false])
 })

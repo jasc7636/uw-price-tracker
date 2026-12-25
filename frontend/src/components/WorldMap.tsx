@@ -1,7 +1,7 @@
-import { useCallback, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import coastline from '../assets/coastline.svg'
 import { fontScale, MapFrameContext, useMapFrame } from '../lib/mapFrame'
-import { detailAt, MAP_SIZE, MAX_ZOOM, MIN_ZOOM, placeIn, scaleOf, seenIn, showing, zoomBy, type Point, type Size, type Viewport } from '../lib/mapViewport'
+import { detailAt, MAP_SIZE, MAX_ZOOM, MIN_ZOOM, placeIn, scaleOf, seenIn, showing, zoomBy, type Detail, type Point, type Size, type Viewport } from '../lib/mapViewport'
 import { usePanZoom } from '../lib/usePanZoom'
 import { Button } from './Button'
 import type { IconName } from './Icon'
@@ -15,18 +15,21 @@ interface WorldMapProps {
   start?: (frame: Size) => Viewport
   /** It fills the positioned element around it, instead of having the proportions of the map. */
   fill?: boolean
+  /** Told what there is room for at a city, first and whenever it changes. Must keep its identity. */
+  onDetail?: (detail: Detail) => void
   /** The layer on top of the coastline. Its components place HTML elements with `useMapFrame()`, and draw in map units in a `MapDrawing`. */
   children?: ReactNode
 }
 
 /** The map of the world, to pan and zoom. What is on it comes from the caller. */
-export function WorldMap({ start, fill, children }: WorldMapProps) {
+export function WorldMap({ start, fill, onDetail, children }: WorldMapProps) {
   const element = useRef<HTMLDivElement>(null)
   const { view, frame, change, reset, handlers } = usePanZoom(element, start)
   const place = (position: Point) => placeIn(view, frame, position)
   const show = useCallback((position: Point) => change((view, frame) => showing(view, frame, position)), [change])
 
   const detail = detailAt((MAP_SIZE.width * scaleOf(view, frame)) / fontScale())
+  useEffect(() => onDetail?.(detail), [detail, onDetail])
   const seen = seenIn(view, frame)
   // Less than a map unit is rounding.
   const fitsAcross = seen.width > MAP_SIZE.width - 1

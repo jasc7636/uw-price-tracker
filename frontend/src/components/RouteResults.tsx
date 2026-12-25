@@ -138,7 +138,7 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
         </div>
       )}
       <SourceSheet price={openPrice} onClose={() => setOpenPrice(null)} />
-      {preview && <RoutePreview {...preview} onClose={() => setPreview(null)} />}
+      {preview && <RoutePreview {...preview} onBoard={question.onBoard} onClose={() => setPreview(null)} />}
     </>
   )
 }

@@ -106,3 +106,6 @@ export function detailAt(mapWidth: number): Detail {
   if (mapWidth >= 460) return 'names'
   return 'dots'
 }
+
+/** Whether there is room for more than the names of the cities: for their %, and for the labels of a route's arcs. */
+export const hasRoomForLabels = (detail: Detail) => detail === 'full' || detail === 'small'
