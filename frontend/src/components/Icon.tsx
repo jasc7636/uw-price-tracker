@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react'
+import styles from './Icon.module.scss'
 
 const PATHS = {
   upload: 'M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
@@ -19,8 +20,8 @@ const PATHS = {
   share: 'M15.5 7 8.5 11m0 2 7 4M18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM6 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
   check: 'm5 12.5 4.5 4.5L19 7.5',
   clock: 'M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
-  crate: 'M4 8 12 4l8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4M12 12v8',
-  coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-4a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z',
+  crate: 'M8 3.5h8V12h4.5v8.5h-17V12H8V3.5ZM8 12h8M12 12v8.5',
+  coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM14.5 9.6C14.1 8.7 13.2 8.2 12 8.2c-1.5 0-2.5.7-2.5 1.85 0 2.7 5 1.2 5 3.9 0 1.15-1 1.85-2.5 1.85-1.2 0-2.1-.5-2.5-1.4M12 6.5v1.7m0 7.6v1.7',
   download: 'M12 4v12m0 0-5-5m5 5 5-5M4 20h16',
   info: 'M12 11v5m0-8v.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   focus: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
@@ -35,7 +36,14 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
+/** The icons in colour: the area behind the lines, and the class with its colour. The others are lines only. */
+const FILLS: Partial<Record<IconName, { area: string; colour: string | undefined }>> = {
+  crate: { area: 'M8 3.5h8V12h4.5v8.5h-17V12H8V3.5Z', colour: styles.wood },
+  coin: { area: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', colour: styles.gold },
+}
+
 export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
+  const fill = FILLS[name]
   return (
     <svg
       viewBox="0 0 24 24"
@@ -51,6 +59,7 @@ export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGEle
       data-icon={name}
       {...props}
     >
+      {fill && <path d={fill.area} className={fill.colour} stroke="none" />}
       <path d={PATHS[name]} />
     </svg>
   )

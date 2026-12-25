@@ -3,7 +3,7 @@ import { formatNumber } from '../lib/format'
 import { Icon } from './Icon'
 import styles from './QuantityAndPrice.module.scss'
 
-/** A number of units, marked with a crate. A screen reader says "120 units". */
+/** A number of units, marked with a pile of crates. A screen reader says "120 units". */
 export function Units({ quantity }: { quantity: number }) {
   return (
     <span className={styles.number}>

@@ -246,8 +246,8 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
 - **The routes** stay fresh like prices do, through `useCycleData()`. They are
   loaded together with the prices, because a trade has no source of its own: its
   price opens the source of the current price of that city and good.
-- **Crate and coin:** a trade line marks the number of units with a crate, and the
-  price and the total with a coin. Screen readers hear "120 units at 412 each,
+- **Crate and coin:** a trade line marks the number of units with a pile of crates,
+  and the price and the total with a gold coin. Screen readers hear "120 units at 412 each,
   49,440" instead. `QuantityAndPrice` has this notation; use it wherever a quantity
   stands next to a price.
 
@@ -396,6 +396,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   (`text-display`, `text-body`, `text-label`, `text-data`).
 - `src/styles/_mixins.scss`: breakpoints (`bp-up('sm' | 'md' | 'lg')`), the
   focus ring, and surfaces.
+- Icons are lines in the colour of the text around them. `crate` and `coin` are filled as well,
+  with a colour of the theme (`FILLS` in `src/components/Icon.tsx`).
 - Component styles (`*.module.scss`) start with `@use '@/styles' as *;` and
   use only tokens and mixins. `npm run check:styles` fails on raw colours and
   lengths in them.
