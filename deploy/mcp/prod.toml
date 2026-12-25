@@ -1,0 +1,26 @@
+# The MCP server uw-db-prod (../../.mcp.json): the production database, read-only.
+# deploy/debug_tunnel.py opens the port. DBHub takes the password from .env.
+
+[[sources]]
+id = "prod"
+description = "Uncharted Waters: the production database"
+type = "postgres"
+host = "127.0.0.1"
+port = 55434
+database = "uw"
+user = "uw_debug"
+password = "${PROD_DEBUG_DB_PASSWORD}"
+sslmode = "disable"
+# Connect at the first query, so the server starts while the port is closed.
+lazy = true
+
+# The role's permissions are the real protection (server/internal/db/debug.go).
+[[tools]]
+name = "execute_sql"
+source = "prod"
+readonly = true
+max_rows = 1000
+
+[[tools]]
+name = "search_objects"
+source = "prod"

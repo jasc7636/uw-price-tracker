@@ -222,15 +222,18 @@ type worker struct {
 	id string
 }
 
-// workerURL is the test database's URL with the worker role's credentials.
-func (h *harness) workerURL() string {
+// roleURL is the test database's URL with a role's credentials.
+func (h *harness) roleURL(role, password string) string {
 	u, err := url.Parse(h.dbURL)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	u.User = url.UserPassword("uw_worker", testWorkerPassword)
+	u.User = url.UserPassword(role, password)
 	return u.String()
 }
+
+// workerURL is the test database's URL with the worker role's credentials.
+func (h *harness) workerURL() string { return h.roleURL("uw_worker", testWorkerPassword) }
 
 // worker connects to the database as the worker role.
 func (h *harness) worker() *worker {

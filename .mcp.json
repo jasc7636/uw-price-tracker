@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "uw-db-local": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@bytebase/dbhub@2.4.1",
+        "--transport",
+        "stdio",
+        "--config",
+        "deploy/mcp/local.toml"
+      ]
+    },
+    "uw-db-prod": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@bytebase/dbhub@2.4.1",
+        "--transport",
+        "stdio",
+        "--config",
+        "deploy/mcp/prod.toml"
+      ]
+    }
+  }
+}

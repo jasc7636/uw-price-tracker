@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), and the end-to-end smoke test (`smoke_test.py`). |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), and the end-to-end smoke test (`smoke_test.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -27,6 +27,7 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
+- For debugging there is a read-only role, `uw_debug`, if `DEBUG_DB_PASSWORD` is set. See "Looking into the database".
 - Prices are computed when they are read, from the readings of the current price cycle.
 - The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any other path without a file, except the health check at `/healthz`, gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).
 
@@ -79,6 +80,41 @@ docker compose exec caddy sh -c 'zcat /var/log/caddy/full-*.gz; cat /var/log/cad
 ```
 
 While Caddy runs, no entry in the full log gets older than 14 days. The file is rotated every day at midnight UTC and at 10 MB, and besides it at most 13 compressed files are kept, so on a busy site entries are deleted sooner. While Caddy is stopped, nothing is deleted; that happens at its next start. To delete the full log at once, for example when shutting the site down, remove the volume: `docker compose down`, then `docker volume rm uncharted-waters_caddy_logs`.
+
+### Looking into the database
+
+`.mcp.json` gives Claude Code, and other MCP clients that read this file, two read-only connections. Both use [DBHub](https://github.com/bytebase/dbhub), pinned to a version and run with `npx` (Node.js 22.5 or newer), and log in as the role `uw_debug`. Start the client in the repository's root folder, because DBHub looks for its configuration (`deploy/mcp/`) and `.env` there. DBHub reads the whole `.env`, so its process also holds the other secrets in it.
+
+| Connection    | Database   | Port on `127.0.0.1` | Password in `.env`       | Opened by |
+| ------------- | ---------- | ------------------- | ------------------------ | --------- |
+| `uw-db-local` | local      | 55433               | `DEBUG_DB_PASSWORD`      | `compose.debug.yaml` |
+| `uw-db-prod`  | production | 55434               | `PROD_DEBUG_DB_PASSWORD` | `deploy/debug_tunnel.py` |
+
+**Local:** set `DEBUG_DB_PASSWORD` in `.env` (`openssl rand -hex 32`), then start the stack with the override. It adds a small container that passes connections on to Postgres. `compose.yaml` alone never opens a database port, but a plain `docker compose up -d` leaves that container running, so close the port with the second command.
+
+```sh
+docker compose -f compose.yaml -f compose.debug.yaml up -d --build
+docker compose -f compose.yaml -f compose.debug.yaml rm --stop --force postgres-port   # close the port again
+```
+
+**Production:** set `DEBUG_DB_PASSWORD` in the `.env` of the production host and run `docker compose up -d` there. On your machine, put the same password into `PROD_DEBUG_DB_PASSWORD`, and into `PROD_SSH_HOST` how `ssh` reaches the host (`user@host`, or a name from `~/.ssh/config`). That user must be allowed to run `docker`. Then keep the tunnel open while you work:
+
+```sh
+python deploy/debug_tunnel.py   # Ctrl+C closes it
+```
+
+No port is published on the production host. The tunnel goes to the Postgres container's address in the internal network, which is looked up at each start. After Postgres was created again, restart the tunnel.
+
+A connection whose password is empty shows as failed in the client, which is normal for `uw-db-prod` until there is a production host. After changing a password in `.env`, reconnect it (`/mcp` in Claude Code).
+
+**What the role can do:**
+
+- It can read every table, except the columns with secrets: `member_token_hash`, `member_token_enc` and `admin_token_hash` in `alliances`, and `token_hash` in `edit_tokens`. `SELECT *` on these two tables is therefore refused; name the columns instead.
+- It sees the data of all alliances, including the names of uploaded files.
+- It can't change data or call the queue functions. Its transactions are read-only and its statements stop after 30 seconds. A session can switch off these two settings. The role still can't touch the app's data then, but it could fill the disk with temporary tables or large objects, which Postgres allows every role.
+- DBHub also refuses anything but reading statements, and returns at most 1,000 rows.
+
+**Switching it off:** empty `DEBUG_DB_PASSWORD` and run `docker compose up -d`. The server then takes away the role's login. Connections that are already open stay open until they are closed.
 
 ## About Uncharted Waters
 

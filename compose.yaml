@@ -5,7 +5,8 @@
 #   docker compose up -d --build
 #
 # Only Caddy publishes ports (80, 443). The server, the workers and Postgres
-# are reachable only on the internal networks.
+# are reachable only on the internal networks. For development,
+# compose.debug.yaml also opens Postgres on this machine's loopback address.
 #
 # Uploaded files live in ./media on the host. The server mounts it
 # read-write, the workers read-only; both run as UID/GID 65532.
@@ -59,6 +60,8 @@ services:
       PGSSLMODE: disable
       # The server creates the workers' database role with this password.
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?set WORKER_DB_PASSWORD in .env}
+      # And the read-only role for debugging, if it has a password.
+      DEBUG_DB_PASSWORD: ${DEBUG_DB_PASSWORD:-}
       WORKER_COUNT: ${WORKER_COUNT:-1}
       MEDIA_DIR: /media
       UPLOAD_MAX_FILE_BYTES: ${UPLOAD_MAX_FILE_BYTES:-200000000}

@@ -1,0 +1,26 @@
+# The MCP server uw-db-local (../../.mcp.json): the local database, read-only.
+# compose.debug.yaml opens the port. DBHub takes the password from .env.
+
+[[sources]]
+id = "local"
+description = "Uncharted Waters: the local database"
+type = "postgres"
+host = "127.0.0.1"
+port = 55433
+database = "uw"
+user = "uw_debug"
+password = "${DEBUG_DB_PASSWORD}"
+sslmode = "disable"
+# Connect at the first query, so the server starts while the port is closed.
+lazy = true
+
+# The role's permissions are the real protection (server/internal/db/debug.go).
+[[tools]]
+name = "execute_sql"
+source = "local"
+readonly = true
+max_rows = 1000
+
+[[tools]]
+name = "search_objects"
+source = "local"

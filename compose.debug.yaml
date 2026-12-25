@@ -1,0 +1,32 @@
+# For development only: opens Postgres on this machine's loopback address, for
+# the MCP connection uw-db-local (README.md, "Looking into the database").
+#
+#   docker compose -f compose.yaml -f compose.debug.yaml up -d
+#   docker compose -f compose.yaml -f compose.debug.yaml rm --stop --force postgres-port   # close it again
+#
+# A plain `docker compose up -d` leaves the port open.
+#
+# Never use it in production: there, deploy/debug_tunnel.py reaches Postgres
+# through SSH.
+services:
+  # Passes connections on to Postgres. Docker publishes no port of a container
+  # that is only on an internal network, and Postgres itself on another network
+  # would have a way to the internet.
+  postgres-port:
+    image: alpine/socat:1.8.1.3@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    command: ["TCP-LISTEN:5432,fork,reuseaddr", "TCP:postgres:5432"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    user: "65534:65534"
+    ports:
+      # 55432 is the test database's port, 55434 the tunnel's.
+      - "127.0.0.1:55433:5432"
+    networks: [debug, db]
+    depends_on: [postgres]
+
+networks:
+  debug:

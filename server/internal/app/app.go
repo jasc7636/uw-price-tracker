@@ -59,7 +59,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	if err := db.Migrate(ctx, pool, cfg.WorkerDBPassword); err != nil {
+	if err := db.Migrate(ctx, pool, cfg.RolePasswords); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("migrating the database: %w", err)
 	}
@@ -167,15 +167,15 @@ func (a *App) RunMaintenance(ctx context.Context) {
 	}
 }
 
-// Migrate only migrates the database at databaseURL and sets up the worker
-// role with workerPassword.
-func Migrate(ctx context.Context, databaseURL, workerPassword string) error {
+// Migrate only migrates the database at databaseURL and sets up the database
+// roles with passwords.
+func Migrate(ctx context.Context, databaseURL string, passwords db.RolePasswords) error {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
 	defer pool.Close()
-	return db.Migrate(ctx, pool, workerPassword)
+	return db.Migrate(ctx, pool, passwords)
 }
 
 // ErrUnknownAlliance means no alliance has the given ID; NewAdminLink's

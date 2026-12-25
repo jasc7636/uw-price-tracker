@@ -29,10 +29,11 @@ type Config struct {
 	// MemberTokenKey encrypts member tokens at rest (MEMBER_TOKEN_KEY,
 	// required: 32 bytes, base64).
 	MemberTokenKey []byte
-	// WorkerDBPassword is the password of the database role the OCR workers
-	// connect as (WORKER_DB_PASSWORD, required). The server creates the role
-	// and sets its password at startup.
-	WorkerDBPassword string
+	// RolePasswords are the passwords of the database roles the server sets up
+	// at startup: the one the OCR workers connect as (WORKER_DB_PASSWORD,
+	// required), and the read-only one for debugging (DEBUG_DB_PASSWORD; empty
+	// means no such login).
+	RolePasswords db.RolePasswords
 	// MediaDir is the folder uploaded files are kept in (MEDIA_DIR,
 	// required). The workers read it at the same paths.
 	MediaDir string
@@ -107,11 +108,16 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		cfg.MemberTokenKey = k
 	}
 
-	cfg.WorkerDBPassword = getenv("WORKER_DB_PASSWORD")
-	if cfg.WorkerDBPassword == "" {
+	cfg.RolePasswords = RolePasswordsFromEnv(getenv)
+	if cfg.RolePasswords.Worker == "" {
 		errs = append(errs, errors.New("WORKER_DB_PASSWORD is required (e.g. `openssl rand -hex 32`)"))
-	} else if err := db.ValidateWorkerPassword(cfg.WorkerDBPassword); err != nil {
+	} else if err := db.ValidateRolePassword(cfg.RolePasswords.Worker); err != nil {
 		errs = append(errs, fmt.Errorf("WORKER_DB_PASSWORD %w", err))
+	}
+	if cfg.RolePasswords.Debug != "" {
+		if err := db.ValidateRolePassword(cfg.RolePasswords.Debug); err != nil {
+			errs = append(errs, fmt.Errorf("DEBUG_DB_PASSWORD %w", err))
+		}
 	}
 
 	cfg.MediaDir = strings.TrimSpace(getenv("MEDIA_DIR"))
@@ -158,6 +164,12 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 
 	return cfg, errors.Join(errs...)
+}
+
+// RolePasswordsFromEnv reads the database roles' passwords through getenv, without
+// checking them. `server migrate` needs nothing else of the configuration.
+func RolePasswordsFromEnv(getenv func(string) string) db.RolePasswords {
+	return db.RolePasswords{Worker: getenv("WORKER_DB_PASSWORD"), Debug: getenv("DEBUG_DB_PASSWORD")}
 }
 
 // intVar reads an integer variable between lo and hi, with a default.

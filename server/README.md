@@ -30,7 +30,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `internal/health`   | Answers `GET /healthz`: whether the database and the workers are up. |
 | `internal/webapp`   | Serves the built web app: its files, and its `index.html` for every other path outside `/api/` except `/healthz` and under `/assets/`. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
-| `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
+| `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions, and the database roles for the workers and for debugging, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
 
 ## Web app
@@ -114,7 +114,15 @@ The jobs table and the functions the workers call are created by the migrations 
 - **Leases and attempts:** the worker extends its lease while it works. When a lease expires, the job is waiting again and the next claim takes it over as a new attempt; the earlier attempt's `complete_job`, `fail_job` and `extend_job` then do nothing. A job gets at most 3 attempts: when the lease of the third expires, the next `claim_job` marks the observation `failed` with an error message and deletes the job. `fail_job` ends a job at once, on any attempt: the worker calls it for files it can't process, which a retry wouldn't change.
 - The result-document schema is the shared [`../api/result-document.schema.json`](../api/result-document.schema.json). The server embeds a copy (`internal/db/result-document.schema.json`; a test fails while the copies differ, and the image copies the shared file over it) and writes it to the `json_schemas` table at every start. `jsonschema_errors` in the migration validates against it in plain PL/pgSQL; it supports the keywords the schema uses and raises on any other, so a schema change that needs a new keyword fails loudly.
 - The workers connect as the role `uw_worker`. At every start the server creates it if needed, sets its password from `WORKER_DB_PASSWORD` (sent as a SCRAM verifier, never in plain text) and grants it `EXECUTE` on the four functions and nothing else. The functions run as their owner (`SECURITY DEFINER`, fixed `search_path`); the migrations' other functions aren't executable by `PUBLIC`.
-- `server migrate` runs only the migrations and the role setup, then exits; it needs `DATABASE_URL` (or the libpq variables) and `WORKER_DB_PASSWORD`. The worker's integration test uses it.
+- `server migrate` runs only the migrations and the role setup, then exits; it needs `DATABASE_URL` (or the libpq variables) and `WORKER_DB_PASSWORD`, and takes `DEBUG_DB_PASSWORD`. The worker's integration test uses it.
+
+## Debug role
+
+If `DEBUG_DB_PASSWORD` is set, the server also creates the role `uw_debug` at every start and sets its password, the same way as the workers' role. If it isn't set, the role isn't created, and one that an earlier start created loses its login and password. How to connect is in the [main README](../README.md), "Looking into the database".
+
+- It may only `SELECT`: whole tables, but in `alliances` and `edit_tokens` only the columns without token hashes and the encrypted member token. The grants are in `internal/db/debug.go` and are set anew at every start.
+- **A new table is hidden from it until it is granted.** So is a new column of `alliances` or `edit_tokens`. A test fails until the new table is granted or its columns are listed as hidden (`hiddenFromDebug`). A new column of any other table is readable at once.
+- `default_transaction_read_only = on` and `statement_timeout = 30s` are defaults that a session can change. The missing privileges are what protects the app's data.
 
 ## Prices
 
@@ -222,6 +230,7 @@ Environment variables:
 | `MEMBER_TOKEN_KEY` | required | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts member tokens. |
 | `DATABASE_URL`     | empty   | Postgres connection string. When empty, the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`, …) are used; Compose sets those. The user must be allowed to create roles. |
 | `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
+| `DEBUG_DB_PASSWORD` | empty | Password of the read-only database role `uw_debug`, with the same rules as `WORKER_DB_PASSWORD`; see "Debug role". Empty: nobody can log in as this role. |
 | `MEDIA_DIR`        | required | Folder for uploaded files. |
 | `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue. |
 | `ALLIANCE_CREATE_MAX_PER_HOUR` | `5` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
@@ -247,5 +256,7 @@ docker run -d --rm --name uw-test-pg -p 55432:5432 -e POSTGRES_PASSWORD=test pos
 export TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'
 go test ./...
 ```
+
+The database roles belong to the whole Postgres server, not to one test's database. The tests of `uw_debug` remove that role again, and every start without `DEBUG_DB_PASSWORD` takes away its login, so don't run the worker's tests against the same Postgres at the same time.
 
 Use `127.0.0.1`, not `localhost`: on Windows, `localhost` tries IPv6 first and adds about a second per connection. Without `TEST_DATABASE_URL` the database tests fail with these instructions.
