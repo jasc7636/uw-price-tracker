@@ -1,0 +1,64 @@
+@use '@/styles' as *;
+
+.scrim {
+  @include scrim;
+}
+
+.dialog {
+  background: $bg-surface, $color-surface;
+  box-shadow: $shadow-dialog;
+  color: $color-text;
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  position: fixed;
+  z-index: $z-dialog;
+
+  @include bp-up('md') {
+    border: $border-width-strong solid $color-accent;
+    border-radius: $radius-lg;
+    inset: 50% auto auto 50%;
+    max-height: $preview-max-height;
+    transform: translate(-50%, -50%);
+    width: $preview-width;
+  }
+}
+
+.head {
+  align-items: start;
+  display: grid;
+  gap: $space-1 $space-3;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: $space-3 $space-4;
+
+  @include bp-up('md') {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+// On a phone it is below the cities.
+.gains {
+  grid-area: 2 / 1;
+
+  @include bp-up('md') {
+    grid-area: auto;
+  }
+}
+
+.title {
+  @include text-display($font-size-lg);
+  color: $color-text-heading;
+}
+
+// The map fills it.
+.map {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+
+  // The whole map, unless the header is high or the window low.
+  @include bp-up('md') {
+    aspect-ratio: $map-ratio;
+    flex: 0 1 auto;
+  }
+}

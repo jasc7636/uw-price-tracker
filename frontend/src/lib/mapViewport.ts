@@ -8,7 +8,7 @@ export interface Size {
   height: number
 }
 
-/** The size of the map, in map units: the pixels of the picture that scripts/trace-coastline.py traces. */
+/** The size of the map, in map units: the pixels of the picture that scripts/trace-coastline.py traces. `$map-ratio` in _sizes.scss has its proportions. */
 export const MAP_SIZE: Size = { width: 1798, height: 1450 }
 
 /** The part of the map that is in view, in a frame of any proportions. */
@@ -26,12 +26,15 @@ const START_X = 1015
 /** A place this near to the edge of the frame, in pixels, can't be seen well. */
 const EDGE = 10
 /** What the zoom buttons cover in the bottom right corner, in pixels. */
-const BUTTONS: Size = { width: 40, height: 104 }
+export const BUTTONS: Size = { width: 40, height: 104 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
+/** How many pixels a map unit takes when the map just fills the frame. */
+export const fillingScale = (frame: Size) => Math.max(frame.width / MAP_SIZE.width, frame.height / MAP_SIZE.height)
+
 /** How many pixels a map unit takes. */
-export const scaleOf = ({ zoom }: Viewport, frame: Size) => zoom * Math.max(frame.width / MAP_SIZE.width, frame.height / MAP_SIZE.height)
+export const scaleOf = ({ zoom }: Viewport, frame: Size) => zoom * fillingScale(frame)
 
 /** The nearest viewport that shows nothing beyond the map. */
 export function within({ center, zoom }: Viewport, frame: Size): Viewport {

@@ -1,9 +1,10 @@
 import { useId } from 'react'
 import type { City, Item, Price, Route, RouteStop, Trade } from '../api/types'
-import { formatNumber } from '../lib/format'
 import { findPrice } from '../lib/useOpenPrice'
+import { Button } from './Button'
 import { Coins, UnitsAtPrice } from './QuantityAndPrice'
 import styles from './RouteCard.module.scss'
+import { RouteGains, RouteName } from './RouteSummary'
 import { Warning } from './Warning'
 
 interface TradesProps {
@@ -58,28 +59,29 @@ function Stop({ stop: { city, sell, buy }, ...rest }: { stop: RouteStop } & Pick
   )
 }
 
+interface RouteCardProps extends Pick<TradesProps, 'prices' | 'onOpen'> {
+  route: Route
+  /** `button` is what was clicked. */
+  onShowOnMap: (route: Route, button: HTMLElement) => void
+}
+
 /** One route: what it gains, and what to sell and buy at each stop. */
-export function RouteCard({ route, ...rest }: { route: Route } & Pick<TradesProps, 'prices' | 'onOpen'>) {
+export function RouteCard({ route, onShowOnMap, ...rest }: RouteCardProps) {
   const titleId = useId()
-  const { rank, net_gain, gain_per_capacity, stops, warnings } = route
+  const { stops, warnings } = route
   return (
     <article className={styles.card} aria-labelledby={titleId}>
       <header className={styles.head}>
         <h2 id={titleId} className={styles.title}>
-          <span className={styles.rank}>{rank}.</span> {stops.map((s) => s.city).join(' → ')}
+          <RouteName route={route} />
         </h2>
-        <dl className={styles.gains}>
-          <div>
-            <dt className={styles.label}>Net gain</dt>
-            <dd className={styles.gain}>{formatNumber(net_gain)}</dd>
-          </div>
-          {gain_per_capacity != null && (
-            <div>
-              <dt className={styles.label}>Per capacity</dt>
-              <dd className={styles.gain}>{gain_per_capacity.toFixed(2)}</dd>
-            </div>
-          )}
-        </dl>
+        <div className={styles.side}>
+          <RouteGains route={route} perCapacity />
+          <Button size="sm" icon="compass" aria-label="Show on map" title="Show on map" onClick={(event) => onShowOnMap(route, event.currentTarget)}>
+            {/* A narrow card needs the room for the cities. */}
+            <span className={styles.buttonLabel}>Show on map</span>
+          </Button>
+        </div>
       </header>
       <ol className={styles.stops}>
         {stops.map((stop, i) => (

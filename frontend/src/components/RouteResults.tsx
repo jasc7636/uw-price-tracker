@@ -3,12 +3,14 @@ import { ApiError, MAX_ROUTES } from '../api/client'
 import { useApi } from '../api/context'
 import type { Price, Route, RouteQuestion, StockMode } from '../api/types'
 import { MAX_LEGS } from '../lib/analyzerView'
+import { citiesOf } from '../lib/routeMap'
 import { useCycleData } from '../lib/useCycleData'
 import { useOpenPrice } from '../lib/useOpenPrice'
 import { Button, ButtonLink } from './Button'
 import { ErrorText } from './ErrorText'
 import { LoadState } from './LoadState'
 import { RouteCard } from './RouteCard'
+import { RoutePreview } from './RoutePreview'
 import styles from './RouteResults.module.scss'
 import { SourceSheet } from './SourceSheet'
 
@@ -92,6 +94,8 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
   const { data, tryAgain, showMore, loadingMore, moreFailed } = useRoutes(question)
   const prices = data.status === 'done' ? data.value.prices : []
   const [openPrice, setOpenPrice] = useOpenPrice(prices)
+  /** The route on the map, and the button that opened it. */
+  const [preview, setPreview] = useState<{ route: Route; button: HTMLElement } | null>(null)
 
   const refusal = data.status === 'done' ? data.value.refusal : null
   useEffect(() => onRefused(refusal), [refusal, onRefused])
@@ -120,8 +124,8 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
       {notice}
       <ol className={styles.routes} aria-label="Routes">
         {routes.map((route) => (
-          <li key={route.stops.map((s) => s.city).join('|')}>
-            <RouteCard route={route} prices={prices} onOpen={setOpenPrice} />
+          <li key={citiesOf(route).join('|')}>
+            <RouteCard route={route} prices={prices} onOpen={setOpenPrice} onShowOnMap={(route, button) => setPreview({ route, button })} />
           </li>
         ))}
       </ol>
@@ -134,6 +138,7 @@ export function RouteResults({ question, onRefused }: RouteResultsProps) {
         </div>
       )}
       <SourceSheet price={openPrice} onClose={() => setOpenPrice(null)} />
+      {preview && <RoutePreview {...preview} onClose={() => setPreview(null)} />}
     </>
   )
 }

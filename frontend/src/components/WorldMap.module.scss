@@ -5,6 +5,12 @@
   align-self: start;
   min-width: 0;
   position: relative;
+
+  &[data-fill] {
+    align-self: stretch;
+    inset: 0;
+    position: absolute;
+  }
 }
 
 .frame {
@@ -26,6 +32,12 @@
   touch-action: none;
   user-select: none;
   width: 100%;
+
+  [data-fill] > & {
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+  }
 
   @include bp-up('lg') {
     scroll-margin-bottom: $space-2;

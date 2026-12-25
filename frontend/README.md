@@ -250,6 +250,16 @@ anywhere; "Next move" starts in the city the user is in, with the goods on board
   and the price and the total with a gold coin. Screen readers hear "120 units at 412 each,
   49,440" instead. `QuantityAndPrice` has this notation; use it wherever a quantity
   stands next to a price.
+- **Route preview:** "Show on map" on a route card opens a dialog with the route on the map
+  (`RoutePreview`, with `RouteLayer` on the `WorldMap`). It isn't in the address. `src/lib/routeMap.ts`
+  has the arcs and the view it opens with:
+  - Every arc is bent to the left of the way it goes, so there and back are two arcs. The same
+    sailing made again is bent further. Near the edge of the map, arcs are flatter, so that
+    their numbers stay on it.
+  - It opens as near as the whole route fits, with room for the names. Where the route is too long for
+    that, as on a phone, the margin gets smaller first, and then the map shows the start and as many of the first
+    stops as fit.
+  - The route's cities have names at every detail level, the others never.
 
 ## Map
 
@@ -259,7 +269,8 @@ with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the
 - **Frame and layer:** `WorldMap` is the frame: the coastline, pan, zoom, the zoom buttons and the
   detail level. What is on the map is the layer its caller puts inside, here `PriceMarkers`. A layer
   places HTML elements with `useMapFrame()` (`src/lib/mapFrame.ts`), and draws SVG shapes in map units
-  inside a `MapDrawing`. `start` sets another start view, which "Reset view" returns to.
+  inside a `MapDrawing`. `start` sets another start view, which "Reset view" returns to. With `fill`, the
+  map fills the element around it instead of having the map's proportions.
 - **How a city is marked** (`markCity()` in `src/lib/mapView.ts`): by the %
   of its cheapest good with `current_stock > 0`, or of the chosen good, in stock or
   not. A city without such a price has a light badge with a `?`. One that has prices, but
@@ -271,7 +282,7 @@ with `GET /coverage` and `GET /prices` through `useCycleData()`. `?item=` in the
   `scripts/trace-coastline.py` traces them from a picture of the in-game map, which is
   the game's art and stays out of the repository. Where ships, towns and names cover the coast,
   the script has it drawn by hand.
-- **Names show all at once or not at all** (`detailAt()` in `src/lib/mapViewport.ts`). With
+- **Names on `/map` show all at once or not at all** (`detailAt()` in `src/lib/mapViewport.ts`). With
   less room, first badges and names get smaller, then the badge becomes a diamond without the %, then all
   names are hidden. `src/lib/mapNames.test.ts` checks that no name covers another one or a
   marker at any zoom, and no marker the % of another one. It knows the sizes from the style sheet and the widths of the names, so change
@@ -324,7 +335,7 @@ and commit the result after changing the contract.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
   draft of an upload's changes, the URL state of the market, uploads, analyzer and map pages,
-  the map's cities and viewport, and hooks for loading data.
+  the map's cities and viewport, a route's arcs and view on it, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links and their rotation, the token store, and `useAccess()`.
@@ -340,7 +351,9 @@ could see: the page, local storage, and the HTTP requests that went out. They
 never reach into component state, hooks or module internals, so they survive
 refactoring. There is one exception, because jsdom has no layout:
 `src/lib/mapNames.test.ts` works out where the names on the map are. For the same reason,
-the map's tests give its frame a size and read which detail it chose from `data-detail`.
+the map's tests give its frame a size (`src/test/mapFrame.ts`) and read which detail it chose from `data-detail`.
+The drawing is hidden from screen readers, so the route preview's tests read from the SVG which part of the map is in
+view and where arrows end, and find arcs and the dots off the route by `data-arc`, `data-arrowhead` and `data-off-route`.
 
 `spoken()` in `src/test/spoken.ts` gives what a screen reader says for an element, and
 `withIcons()` its text with the names of its icons, from `data-icon`.

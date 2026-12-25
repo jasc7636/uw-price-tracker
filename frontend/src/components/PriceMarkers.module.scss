@@ -189,48 +189,11 @@
 }
 
 .name {
-  @include text-body($font-size-sm);
-  color: $color-text-heading;
-  line-height: $line-height-tight;
-  position: absolute;
-  // Keeps the name readable on the coast.
-  text-shadow:
-    0 0 $border-width-strong $color-map-land,
-    0 0 $border-width-strong $color-map-land,
-    0 0 $space-1 $color-map-land;
-  white-space: nowrap;
-
-  // From the middle of the marker to beyond its badge or dot.
-  --beside: calc(50% + var(--marker-width) / 2 + #{$space-1});
-  --beyond: calc(50% + var(--marker-height) / 2 + #{$space-px} * 2);
-
-  [data-detail]:not([data-detail='full']) & {
-    font-size: $font-size-xs;
-  }
+  @include map-name;
 
   // Not all names fit: they are hidden at once.
   [data-detail='dots'] & {
     visibility: hidden;
-  }
-
-  &[data-side='right'] {
-    left: var(--beside);
-  }
-
-  &[data-side='left'] {
-    right: var(--beside);
-  }
-
-  &[data-side='below'] {
-    left: 50%;
-    top: var(--beyond);
-    transform: translateX(-50%);
-  }
-
-  &[data-side='above'] {
-    bottom: var(--beyond);
-    left: 50%;
-    transform: translateX(-50%);
   }
 }
 

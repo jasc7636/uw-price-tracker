@@ -1,6 +1,9 @@
 import { createContext, useContext, type RefObject } from 'react'
 import type { Detail, Point, Size, Viewport } from './mapViewport'
 
+/** How much larger than usual the font is that the browser is set to. Markers and names grow with it. */
+export const fontScale = () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
+
 /** What the world map gives the layer on top of it, to place things. */
 export interface MapFrame {
   view: Viewport

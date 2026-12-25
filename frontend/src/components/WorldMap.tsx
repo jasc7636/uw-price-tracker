@@ -1,6 +1,6 @@
 import { useCallback, useRef, type ReactNode } from 'react'
 import coastline from '../assets/coastline.svg'
-import { MapFrameContext, useMapFrame } from '../lib/mapFrame'
+import { fontScale, MapFrameContext, useMapFrame } from '../lib/mapFrame'
 import { detailAt, MAP_SIZE, MAX_ZOOM, MIN_ZOOM, placeIn, scaleOf, seenIn, showing, zoomBy, type Point, type Size, type Viewport } from '../lib/mapViewport'
 import { usePanZoom } from '../lib/usePanZoom'
 import { Button } from './Button'
@@ -10,18 +10,17 @@ import styles from './WorldMap.module.scss'
 /** How much a click on the zoom buttons zooms. On a phone, one click is enough for the %. */
 const ZOOM_STEP = 1.5
 
-/** How much larger than usual the font is that the browser is set to. Badges and names grow with it. */
-const fontScale = () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
-
 interface WorldMapProps {
   /** What the map shows first, and after "Reset view"; without it, as much of the map as fits. */
   start?: (frame: Size) => Viewport
+  /** It fills the positioned element around it, instead of having the proportions of the map. */
+  fill?: boolean
   /** The layer on top of the coastline. Its components place HTML elements with `useMapFrame()`, and draw in map units in a `MapDrawing`. */
   children?: ReactNode
 }
 
 /** The map of the world, to pan and zoom. What is on it comes from the caller. */
-export function WorldMap({ start, children }: WorldMapProps) {
+export function WorldMap({ start, fill, children }: WorldMapProps) {
   const element = useRef<HTMLDivElement>(null)
   const { view, frame, change, reset, handlers } = usePanZoom(element, start)
   const place = (position: Point) => placeIn(view, frame, position)
@@ -34,13 +33,13 @@ export function WorldMap({ start, children }: WorldMapProps) {
   const fitsDown = seen.height > MAP_SIZE.height - 1
 
   return (
-    <div className={styles.map}>
+    <div className={styles.map} data-fill={fill}>
       <div
         ref={element}
         className={styles.frame}
         role="group"
         aria-label="Map of the cities"
-        style={{ aspectRatio: `${MAP_SIZE.width} / ${MAP_SIZE.height}` }}
+        style={fill ? undefined : { aspectRatio: `${MAP_SIZE.width} / ${MAP_SIZE.height}` }}
         data-detail={detail}
         data-fits={fitsDown ? (fitsAcross ? 'whole' : 'height') : undefined}
         {...handlers}

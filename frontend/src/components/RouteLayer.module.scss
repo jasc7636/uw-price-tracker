@@ -1,0 +1,66 @@
+@use '@/styles' as *;
+
+// A round marker with its middle at the city's place.
+@mixin round($size) {
+  border-radius: $radius-pill;
+  height: $size;
+  margin: calc($size / -2);
+  position: absolute;
+  width: $size;
+}
+
+.dot {
+  @include round($map-off-route);
+  background: $color-map-coast;
+  opacity: $opacity-muted;
+}
+
+.arc {
+  fill: none;
+  stroke: $color-map-route;
+  stroke-width: $map-arc;
+  // As wide at every zoom.
+  vector-effect: non-scaling-stroke;
+}
+
+.arrowhead {
+  fill: $color-map-route;
+}
+
+// RouteLayer.tsx knows how large the markers are, for the tips of the arrows.
+.stop {
+  @include round($map-stop);
+  --marker-width: #{$map-stop};
+  --marker-height: #{$map-stop};
+  // The name is in line with the marker.
+  align-items: center;
+  background: $color-map-route;
+  border: $border-width-strong solid $color-map-land;
+  box-shadow: 0 0 0 $border-width $color-map-route;
+  display: flex;
+
+  // Larger, with a ring in it.
+  &[data-start] {
+    @include round($map-start);
+    --marker-width: #{$map-start};
+    --marker-height: #{$map-start};
+    background: radial-gradient(circle, $color-map-start 40%, $color-map-land 45%, $color-map-land 60%, $color-map-start 65%);
+    box-shadow: 0 0 0 $border-width $color-map-start;
+  }
+}
+
+.leg {
+  @include round($map-leg);
+  @include text-data($font-size-xs, $weight-bold);
+  align-items: center;
+  background: $color-surface-raised;
+  border: $border-width solid $color-map-route;
+  color: $color-map-route;
+  display: flex;
+  justify-content: center;
+}
+
+.name {
+  @include map-name;
+  font-weight: $weight-bold;
+}

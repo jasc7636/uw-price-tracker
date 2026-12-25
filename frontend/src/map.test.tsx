@@ -1,11 +1,12 @@
 // The map: how each city is marked, the good selector, the panel of one city, and where screenshots are missing.
 import { screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { expect, onTestFinished, test, vi } from 'vitest'
+import { expect, onTestFinished, test } from 'vitest'
 import { createFakeBackend, type FakeBackend } from './fake/backend'
 import { cycleAt } from './fake/clock'
 import { SEED } from './fake/seed'
 import { coverageOf } from './fake/state'
+import { findMap, frameOf, isInFrame } from './test/mapFrame'
 import { setMarket, type Market } from './test/market'
 import { openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
@@ -32,7 +33,7 @@ function dispute(backend: FakeBackend, city: string, item: string) {
   backend.state.observations.push({ ...structuredClone(upload!), id: '01JF0BZZZZZZZZZZZZZZZZZZZZ', readings: [reading] })
 }
 
-const markers = async () => within(await screen.findByRole('group', { name: 'Map of the cities' }))
+const markers = async () => within(await findMap())
 const marker = async (city: string) => (await markers()).getByRole('button', { name: new RegExp(`^${city}:`) })
 const panel = () => screen.findByRole('dialog')
 const missing = () => within(screen.getByRole('region', { name: 'No data yet' }))
@@ -76,36 +77,18 @@ test('a city with a disputed price is flagged, whichever good is shown', async (
 
 // ---- Size and zoom ----
 
-/** jsdom has no layout: says how large the map's frame is, in pixels. */
-function frameOf(width: number, height: number) {
-  const size = { contentRect: { width, height } } as ResizeObserverEntry
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(private readonly callback: ResizeObserverCallback) {}
-      observe() {
-        this.callback([size], this)
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  )
-}
 const PHONE = [341, 378] as const
 const NARROW_PHONE = [326, 378] as const
 const DESKTOP = [774, 624] as const
 
 /** What the markers have room for: `full`, `small`, `names` (dots and names) or `dots`. The style sheet shows or hides all names by it. */
-const detail = async () => (await screen.findByRole('group', { name: 'Map of the cities' })).dataset.detail
+const detail = async () => (await findMap()).dataset.detail
 
 /** The cities whose place is in a frame of this size. */
 const inView = async (width: number, height: number) =>
   (await markers())
     .getAllByRole('button')
-    .filter(({ style }) => {
-      const [x, y] = [parseFloat(style.left), parseFloat(style.top)]
-      return x >= 0 && x <= width && y >= 0 && y <= height
-    })
+    .filter((button) => isInFrame(button, width, height))
     .map((button) => button.getAttribute('aria-label')!.split(':')[0])
 
 test('on a desktop the whole map is in view, with every name and %', async () => {

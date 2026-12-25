@@ -22,23 +22,18 @@
   color: $color-text-heading;
 }
 
-.rank {
-  color: $color-accent-text;
-}
-
-.gains {
+.side {
+  align-items: center;
   display: flex;
   gap: $space-5;
 }
 
-.label {
-  @include text-label;
-  color: $color-text-muted;
-}
+.buttonLabel {
+  display: none;
 
-.gain {
-  @include text-data($font-size-lg, $weight-bold);
-  color: $color-text-heading;
+  @include bp-up('md') {
+    display: inline;
+  }
 }
 
 .stops {
