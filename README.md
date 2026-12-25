@@ -28,7 +28,7 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
 - Prices are computed when they are read, from the readings of the current price cycle.
-- The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any path outside `/api/` without a file gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).
+- The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any other path without a file, except the health check at `/healthz`, gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).
 
 ## Running it
 
@@ -43,7 +43,7 @@ docker compose up -d --build
 
 `compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files go to `./media` on the host, which the server mounts read-write and the workers read-only; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
 
-End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed and checks its prices; with `--video`, the same for a screen recording):
+End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed, checks its prices and that `/healthz` says everything is up; with `--video`, the same for a screen recording):
 
 ```sh
 python deploy/smoke_test.py https://<DOMAIN>
@@ -54,6 +54,10 @@ python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
 # on the stack's own host: also check the log limits, the workers' log format, and Caddy's logs for personal data and tokens
 python deploy/smoke_test.py https://localhost --insecure --logs
 ```
+
+### Health
+
+`https://<DOMAIN>/healthz` says whether the database and the workers are up, without a token: `{"database":"ok","workers":"ok"}`. It answers `503` when the database can't be reached. See "Health" in the [server README](server/README.md).
 
 ### Logs
 

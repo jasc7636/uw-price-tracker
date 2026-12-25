@@ -218,6 +218,8 @@ func (h *harness) getObservation(token, id string) observation {
 type worker struct {
 	t    *testing.T
 	conn *pgx.Conn
+	// id is the worker ID it claims with.
+	id string
 }
 
 // workerURL is the test database's URL with the worker role's credentials.
@@ -238,7 +240,7 @@ func (h *harness) worker() *worker {
 		h.t.Fatalf("connecting as the worker role: %v", err)
 	}
 	h.t.Cleanup(func() { conn.Close(context.Background()) })
-	return &worker{t: h.t, conn: conn}
+	return &worker{t: h.t, conn: conn, id: "test-worker"}
 }
 
 // claimedJob is a row of claim_job.
@@ -263,7 +265,7 @@ func (w *worker) claimFor(lease time.Duration) (job claimedJob, ok bool) {
 	w.t.Helper()
 	err := w.conn.QueryRow(context.Background(),
 		"SELECT job_id, attempt, observation_id, kind, content_type, media_path FROM claim_job($1, $2)",
-		"test-worker", lease,
+		w.id, lease,
 	).Scan(&job.JobID, &job.Attempt, &job.ObservationID, &job.Kind, &job.ContentType, &job.MediaPath)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return claimedJob{}, false

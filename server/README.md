@@ -4,7 +4,7 @@ Go API server, implementing [`../api/openapi.yaml`](../api/openapi.yaml) under `
 
 Responsibilities:
 
-- HTTP API under `/api/v1`, and the built web app from `../frontend` under `/`.
+- HTTP API under `/api/v1`, the health check at `/healthz`, and the built web app from `../frontend` under `/`.
 - Capability tokens (member, admin, edit), rate limits, upload and queue limits.
 - Upload checks from file headers only (size, type, image dimensions, video duration and resolution), `captured_at` from EXIF / video metadata, media files in the host folder.
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
@@ -17,7 +17,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | Package             | What it does |
 | ------------------- | ------------ |
 | `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. Also the subcommands `migrate` and `new-admin-link`. |
-| `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
+| `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the health check at `/healthz`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
@@ -27,7 +27,8 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
 | `internal/coverage` | Which cities and goods have no price yet, from the prices. |
 | `internal/routes`   | The most profitable trade routes, from the prices and the goods' weights. |
-| `internal/webapp`   | Serves the built web app: its files, and its `index.html` for every other path outside `/api/` except under `/assets/`. |
+| `internal/health`   | Answers `GET /healthz`: whether the database and the workers are up. |
+| `internal/webapp`   | Serves the built web app: its files, and its `index.html` for every other path outside `/api/` except `/healthz` and under `/assets/`. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions and the worker role, set up at startup in one transaction. |
 | `internal/dbtest`   | Throwaway Postgres databases for tests. |
@@ -37,11 +38,28 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 The image builds the web app from [`../frontend`](../frontend) in a Node stage (`npm run build`, as in CI) and copies its `dist` folder to `/web`; `WEB_DIR=/web` makes the server serve it (`internal/webapp`). The files are read into memory at startup, so a deploy is a new image. A `WEB_DIR` without `index.html` stops the server; without `WEB_DIR` (`go run` on its own) it serves the API only.
 
 - Paths under `/api/` are the API's. One that matches no operation is a `problem+json` `404`, never the app.
+- `/healthz` is the health check's (see "Health").
 - Any other path is the file of that name in the build, or else the app's `index.html`, so the app's own routes (`/uploads`, `/market`, …) load and reload. Only `GET` and `HEAD`; other methods get `405`.
 - A missing file under `assets/` is a plain `404` (`no-cache`), not the index: it belongs to another build, and a tab still running an old build after a deploy then gets a clear error instead of HTML in place of a script.
 - Content types come from the file extension, from a fixed table for the files Vite writes (`.js`, `.css`, `.svg`, `.woff2`, …), not from the host's MIME database. Every file gets `X-Content-Type-Options: nosniff` and a strong `ETag` (its SHA-256).
 - **Caching:** files under `assets/` have a hash of their content in their name, so they get `Cache-Control: public, max-age=31536000, immutable`. Everything else, `index.html` included, gets `no-cache`: browsers check it with its `ETag` (`304` when unchanged) before each use, so a deploy takes effect on the next load.
-- The access log covers the API only; Caddy's access log has every request (see "Logs" in the [main README](../README.md)).
+- The access log covers the API only, not the web app or the health check; Caddy's access log has every request (see "Logs" in the [main README](../README.md)).
+
+## Health
+
+`GET /healthz` tells anyone, without a token, whether the database and the workers are up. It is outside the API and its contract, and is never cached (`Cache-Control: no-store`).
+
+| Answer | When |
+| --- | --- |
+| `200` `{"database":"ok","workers":"ok"}` | The database answered within 2 seconds, and at least one worker was seen in the last 2 minutes. |
+| `200` `{"database":"ok","workers":"down"}` | No worker was seen in the last 2 minutes. Prices, routes and uploads still work, but uploads wait in the queue. |
+| `503` `{"database":"down","workers":"unknown"}` | The server got no answer from the database within 2 seconds. |
+
+- It says nothing else, because it is public. Why the database didn't answer is in the server's log, as `health check failed`.
+- `claim_job` and `extend_job` record in the `workers` table when each worker was last seen, also when no job was waiting. An idle worker claims every 10 to 30 seconds, and a working one extends its lease every 40 seconds. Workers not seen for a day are removed.
+- `workers` can lag behind: it stays `ok` for up to 2 minutes after the last worker stopped, and after a longer stop it is `down` until a worker has loaded its engines and claims.
+- A worker whose observation is deleted while it reads the file can't extend its lease any more, so it isn't seen again until it claims the next job.
+- The 2 seconds include waiting for a free connection of the server's pool. A server that can't reach the database when it starts exits, and Caddy then answers `502`.
 
 ## Access
 
@@ -83,12 +101,12 @@ Every 15 minutes (and at startup) the server removes files over an hour old from
 
 ## Queue
 
-The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`, `0004_fair_queue.sql`):
+The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`, `0004_fair_queue.sql`, `0008_workers_last_seen.sql`):
 
 | Function | What it does |
 | --- | --- |
-| `claim_job(worker_id text, lease interval)` | Takes the next waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path` (relative to the media folder), or no row. |
-| `extend_job(job_id bigint, attempt int, lease interval)` | Renews the lease of a claimed job, to expire `lease` from now. `false` when the job is gone or was claimed again since. |
+| `claim_job(worker_id text, lease interval)` | Takes the next waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path` (relative to the media folder), or no row. Either way it records that the worker was seen (see "Health"). |
+| `extend_job(job_id bigint, attempt int, lease interval)` | Renews the lease of a claimed job, to expire `lease` from now, and records that its worker was seen. `false` when the job is gone or was claimed again since. |
 | `complete_job(job_id bigint, attempt int, result jsonb)` | Validates `result` against the result-document schema (`SQLSTATE 22023` with the problems if it doesn't match), inserts its readings, marks the observation `done` and deletes the job, in one transaction. `false` when the job is gone or was claimed again since. |
 | `fail_job(job_id bigint, attempt int, error text)` | Marks the observation `failed` with the error and deletes the job. `false` when the job is gone or was claimed again since. |
 

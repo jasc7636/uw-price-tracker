@@ -1,6 +1,6 @@
 // Package app assembles the server: it connects to Postgres, runs the
-// migrations and builds the HTTP handler, which serves the API under /api/
-// and the web app everywhere else.
+// migrations and builds the HTTP handler, which serves the API under /api/,
+// the health check at /healthz and the web app everywhere else.
 package app
 
 import (
@@ -15,6 +15,7 @@ import (
 
 	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/db"
+	"uncharted-waters/server/internal/health"
 	"uncharted-waters/server/internal/httpapi"
 	"uncharted-waters/server/internal/media"
 	"uncharted-waters/server/internal/observations"
@@ -107,6 +108,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	if web != nil {
 		handler = apiOrWebApp(apiHandler, web)
 	}
+	handler = withHealthCheck(health.NewHandler(pool, now, logger), handler)
 	return &App{
 		pool: pool, handler: handler, media: mediaStore, observations: obsStore, now: now, logger: logger,
 	}, nil
@@ -122,6 +124,18 @@ func apiOrWebApp(api, web http.Handler) http.Handler {
 			return
 		}
 		web.ServeHTTP(w, r)
+	})
+}
+
+// withHealthCheck serves the health check at its path and next everywhere
+// else.
+func withHealthCheck(check, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == health.Path {
+			check.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

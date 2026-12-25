@@ -10,7 +10,8 @@ its capture time, so that it counts for the current price cycle), polls
 the observation until the worker has finished it, and checks that GET /prices shows prices
 from it, valid until the next reset. With ``--video``, it does the same for a screen
 recording, which must have no capture time either (``worker/tests/videos.py`` writes one
-from the tracked screenshots).
+from the tracked screenshots). Then it checks that GET /healthz says that the database and
+the workers are up.
 
 With ``--logs``, it also checks the logs of the stack through ``docker compose``: every
 container's log files are limited, every line of the workers is a JSON object, Caddy's output
@@ -112,6 +113,8 @@ def main() -> int:
     for name, data in files:
         if not upload_and_check(client, name, data, args.timeout):
             return 1
+    if not check_health(client):
+        return 1
     if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client)):
         return 1
     print("OK")
@@ -154,6 +157,26 @@ def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> 
     for p in ours:
         print(f"  {p['city']:<12} {p['item']:<12} {p['price']:>6} {p['price_pct']:>4}%  stock {p['current_stock']}")
     print(f"{len(ours)} prices, valid until {prices['valid_until']}")
+    return True
+
+
+def check_health(client: Client) -> bool:
+    """The health check, outside the API and without a token, says that everything is up."""
+    url = urlsplit(client.base)._replace(path="/healthz").geturl()
+    try:
+        with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), context=client.context, timeout=60) as response:
+            body = response.read().decode(errors="replace")
+    except HTTPError as exc:
+        print(f"FAIL GET /healthz: {exc.code} {exc.read().decode(errors='replace')}")
+        return False
+    try:
+        health = json.loads(body)
+    except ValueError:
+        health = None
+    if health != {"database": "ok", "workers": "ok"}:
+        print(f"FAIL GET /healthz: {body}")
+        return False
+    print("the database and the workers are up")
     return True
 
 
