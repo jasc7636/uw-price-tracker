@@ -4,6 +4,7 @@
     python deploy/smoke_test.py https://localhost --insecure   # DOMAIN=localhost: Caddy's local CA
     python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
     python deploy/smoke_test.py https://localhost --insecure --logs   # on the stack's host
+    python deploy/smoke_test.py https://localhost --insecure --observability   # with compose.smoke.yaml
 
 It creates a throwaway alliance, uploads a tracked screenshot with the member token (without
 its capture time, so that it counts for the current price cycle), polls
@@ -18,6 +19,11 @@ container's log files are limited, every line of the workers is a JSON object, C
 has no personal data, and Caddy's full log has it, but no token. It breaks off some uploads
 for that.
 
+With ``--observability``, it checks what the collector sends, in a stack that runs with
+observability on and ``compose.smoke.yaml``, whose stand-in for Grafana Cloud records what it
+receives: the logs of all four services arrive without personal data, the Docker proxy refuses
+everything but reading, and an upload is processed while the stand-in is stopped.
+
 Exits 0 on success, 1 on failure. Standard library only.
 """
 
@@ -29,11 +35,13 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -47,11 +55,16 @@ USER_AGENT = f"uw-smoke-test/{uuid.uuid4().hex}"
 # An IPv4 address, or an IPv6 address the way Go writes it in front of a port.
 ADDRESS = re.compile(r"\d+(\.\d+){3}|\[[0-9a-f:.]+\]")
 
+# What the collector may pass on of a line of Caddy.
+CADDY_FIELDS = {"ts", "level", "msg", "method", "host", "path", "status", "size", "duration", "error"}
+
 LOG_LIMIT = {"Type": "json-file", "Config": {"max-size": "10m", "max-file": "5"}}
 
 
 class Client:
     def __init__(self, base: str, insecure: bool) -> None:
+        self.origin = base
+        self.insecure = insecure
         self.base = base.rstrip("/") + "/api/v1"
         self.context = ssl._create_unverified_context() if insecure else None
         self.token = ""
@@ -68,6 +81,12 @@ class Client:
                 return json.load(response)
         except HTTPError as exc:
             raise SystemExit(f"FAIL {method} {path}: {exc.code} {exc.read().decode(errors='replace')}") from exc
+
+    def create_alliance(self) -> None:
+        body = json.dumps({"name": "Smoke test"}).encode()
+        alliance = self.call("POST", "/alliances", body, "application/json")
+        self.token = alliance["member_url"].split("#", 1)[1]
+        print(f"created alliance {alliance['id']}")
 
 
 def multipart(field: str, name: str, data: bytes) -> tuple[bytes, str]:
@@ -98,38 +117,42 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for processing")
     parser.add_argument("--video", type=Path, help="also upload this screen recording (MP4 or MOV)")
     parser.add_argument("--logs", action="store_true", help="also check the logs, with docker compose")
+    parser.add_argument(
+        "--observability", action="store_true", help="also check what the collector sends (needs compose.smoke.yaml)"
+    )
     args = parser.parse_args()
     client = Client(args.base_url, args.insecure)
-
-    alliance = client.call(
-        "POST", "/alliances", json.dumps({"name": "Smoke test"}).encode(), "application/json"
-    )
-    client.token = alliance["member_url"].split("#", 1)[1]
-    print(f"created alliance {alliance['id']}")
+    client.create_alliance()
 
     files = [(SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()))]
     if args.video:
         files.append((args.video.name, args.video.read_bytes()))
     for name, data in files:
-        if not upload_and_check(client, name, data, args.timeout):
+        observation = upload_and_check(client, name, data, args.timeout)
+        if not observation:
             return 1
     if not check_health(client):
         return 1
     if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client)):
         return 1
+    if args.observability and not (observation and check_observability(client, observation, args.timeout)):
+        return 1
     print("OK")
     return 0
 
 
-def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> bool:
-    """Upload one file, wait until it's processed, and check that its prices are current."""
+def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> str | None:
+    """Upload one file, wait until it's processed, and check that its prices are current.
+
+    Returns the observation's ID, or None if something is wrong.
+    """
     body, content_type = multipart("files", name, data)
     upload = client.call("POST", "/uploads", body, content_type)
     entry = upload["observations"][0]
     if entry.get("status") != "queued":
         print(f"FAIL upload: {entry}")
-        return False
-    oid = entry["id"]
+        return None
+    oid: str = entry["id"]
     print(f"uploaded {name} as observation {oid}")
 
     deadline = time.monotonic() + timeout
@@ -140,7 +163,7 @@ def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> 
         time.sleep(2)
     if observation["status"] != "done":
         print(f"FAIL observation is {observation['status']}: {observation.get('error')}")
-        return False
+        return None
     accepted = [r for r in observation["readings"] if r["status"] != "rejected"]
     print(f"observation done in {observation['processing_ms']} ms: {len(observation['readings'])} readings, "
           f"{len(accepted)} accepted, cities {observation['cities']}")
@@ -149,15 +172,15 @@ def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> 
     ours = [p for p in prices["prices"] if (p.get("price_source") or {}).get("observation_id") == oid]
     if not ours:
         print(f"FAIL no prices from observation {oid}: {prices}")
-        return False
+        return None
     valid_until = datetime.fromisoformat(prices["valid_until"])
     if not datetime.now(UTC) < valid_until <= datetime.now(UTC) + timedelta(days=1):
         print(f"FAIL valid_until {prices['valid_until']} isn't the next reset")
-        return False
+        return None
     for p in ours:
         print(f"  {p['city']:<12} {p['item']:<12} {p['price']:>6} {p['price_pct']:>4}%  stock {p['current_stock']}")
     print(f"{len(ours)} prices, valid until {prices['valid_until']}")
-    return True
+    return oid
 
 
 def check_health(client: Client) -> bool:
@@ -248,8 +271,7 @@ def check_caddy_logs(client: Client) -> bool:
         for _ in range(20):
             break_off_upload(client)
         time.sleep(1)
-        read_all = "cd /var/log/caddy; zcat full-*.gz 2>/dev/null; cat full.log"
-        full = compose("exec", "-T", "caddy", "sh", "-c", read_all)
+        full = caddy_full_log()
         ours = [json.loads(line) for line in full.splitlines() if USER_AGENT in line]
         if any(ADDRESS.search(line.get("error", "")) for line in ours):
             break
@@ -259,8 +281,7 @@ def check_caddy_logs(client: Client) -> bool:
     if not any(line.get("status") == 308 for line in ours):
         print("FAIL the redirect from HTTP isn't in Caddy's full log")
         return False
-    # Without the requests from inside the container.
-    addresses = {line["request"]["remote_ip"] for line in ours} - {"127.0.0.1", "::1"}
+    addresses = client_addresses(full)
     if not addresses:
         print("FAIL the client's address isn't in Caddy's full log")
         return False
@@ -280,7 +301,7 @@ def check_caddy_logs(client: Client) -> bool:
             print(f"FAIL Caddy's output has an address in an error text: {line}")
             return False
     for address in addresses:
-        if re.search(rf"(?<!\d){re.escape(address)}(?!\d)", output):
+        if contains_address(output, address):
             print(f"FAIL Caddy's output has the client's address {address}")
             return False
     if USER_AGENT in output:
@@ -292,6 +313,21 @@ def check_caddy_logs(client: Client) -> bool:
             return False
     print(f"Caddy's full log has {len(ours)} lines of this run from {sorted(addresses)}, its output has no address")
     return True
+
+
+def caddy_full_log() -> str:
+    read_all = "cd /var/log/caddy; zcat full-*.gz 2>/dev/null; cat full.log"
+    return compose("exec", "-T", "caddy", "sh", "-c", read_all)
+
+
+def client_addresses(full_log: str) -> set[str]:
+    """The addresses this run's requests came from, except those from inside the container."""
+    ours = [json.loads(line) for line in full_log.splitlines() if USER_AGENT in line]
+    return {line["request"]["remote_ip"] for line in ours} - {"127.0.0.1", "::1"}
+
+
+def contains_address(text: str, address: str) -> bool:
+    return re.search(rf"(?<!\d){re.escape(address)}(?!\d)", text) is not None
 
 
 def break_off_upload(client: Client) -> None:
@@ -311,6 +347,252 @@ def break_off_upload(client: Client) -> None:
         # Linger for 0 seconds: closing sends a reset instead of a regular end.
         linger = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
         connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+
+
+class LogLine(NamedTuple):
+    service: str
+    environment: str
+    level: str
+    text: str
+
+
+def check_observability(client: Client, observation: str, timeout: float) -> bool:
+    containers = {
+        c["Config"]["Labels"]["com.docker.compose.service"]: c
+        for c in json.loads(docker("inspect", *compose("ps", "--quiet").split()))
+    }
+    missing = {"alloy", "docker-proxy", "otlp-receiver"} - containers.keys()
+    if missing:
+        print(f"FAIL {sorted(missing)} don't run: is observability on, with compose.smoke.yaml?")
+        return False
+    if not (check_isolation(containers) and check_docker_proxy(containers) and check_missing_credentials()):
+        return False
+    secret = uuid.uuid4().hex
+    if not check_logs_arrive(client, observation, secret):
+        return False
+    # Another alliance, because one alliance can't upload the same file twice.
+    second = Client(client.origin, client.insecure)
+    if not check_receiver_down(second, timeout):
+        return False
+    forbidden = {"the token": client.token, "the second token": second.token, "the browser name": USER_AGENT,
+                 "a detail of Postgres or a field of Caddy that must stay on the host": secret}  # fmt: skip
+    return check_received(containers, forbidden)
+
+
+def check_isolation(containers: dict[str, Any]) -> bool:
+    """Who has the Docker socket, who reaches whom, and what the collector may do."""
+    networks = {service: set(c["NetworkSettings"]["Networks"]) for service, c in containers.items()}
+    internal = {n["Name"] for n in json.loads(docker("network", "inspect", *set().union(*networks.values())))
+                if n["Internal"]}  # fmt: skip
+    alloy = containers["alloy"]["HostConfig"]
+    problems = []
+    for service in ("worker", "postgres", "docker-proxy"):
+        if not networks[service] <= internal:
+            problems.append(f"{service} has a route to the internet")
+    if {s for s, names in networks.items() if names & networks["docker-proxy"]} != {"alloy", "docker-proxy"}:
+        problems.append("not only the collector reaches the Docker proxy")
+    if {s for s, c in containers.items() if any("docker.sock" in m["Destination"] for m in c["Mounts"])} != {
+        "docker-proxy"
+    }:
+        problems.append("not only the Docker proxy has the Docker socket")
+    for service in ("alloy", "docker-proxy"):
+        if containers[service]["HostConfig"]["PortBindings"]:
+            problems.append(f"{service} publishes a port")
+    if alloy["Privileged"] or alloy["CapAdd"] or not alloy["Memory"]:
+        problems.append("the collector is privileged, has extra capabilities or no memory limit")
+    for problem in problems:
+        print(f"FAIL {problem}")
+    if not problems:
+        print("the Docker proxy, the workers and Postgres are isolated")
+    return not problems
+
+
+def check_docker_proxy(containers: dict[str, Any]) -> bool:
+    """It lists containers, and refuses to create one, run something in one or export its files."""
+    caddy = containers["caddy"]["Id"]
+    for status, method, path in (
+        (200, "GET", "/containers/json"),
+        (403, "POST", "/containers/create"),
+        (403, "POST", f"/containers/{caddy}/exec"),
+        (403, "GET", f"/containers/{caddy}/export"),
+        (403, "GET", f"/containers/{caddy}/archive?path=/etc"),
+        (403, "GET", f"/containers/{caddy}/json/../export"),
+    ):
+        post = ["--post-data", "{}"] if method == "POST" else []
+        # Prints the status line, also when it is an error.
+        answer = compose(
+            "exec", "-T", "docker-proxy", "sh", "-c", 'wget -S -O /dev/null "$@" 2>&1 || true', "sh",
+            *post, f"http://127.0.0.1:2375{path}",
+        )  # fmt: skip
+        if f"HTTP/1.1 {status} " not in answer:
+            print(f"FAIL the Docker proxy doesn't answer {status} to {method} {path}: {answer}")
+            return False
+    print("the Docker proxy only lets the collector read")
+    return True
+
+
+def check_missing_credentials() -> bool:
+    """Without its credentials, the collector stops and names the missing setting."""
+    run = subprocess.run(
+        ["docker", "compose", "run", "--rm", "--no-deps", "-T", "-e", "GRAFANA_CLOUD_TOKEN=", "alloy"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", timeout=60,
+    )  # fmt: skip
+    if run.returncode != 1 or "GRAFANA_CLOUD_TOKEN" not in run.stdout:
+        print(f"FAIL the collector without a token: exit code {run.returncode}, {run.stdout}")
+        return False
+    print("without a token, the collector stops with a message")
+    return True
+
+
+def check_logs_arrive(client: Client, observation: str, secret: str) -> bool:
+    """Lines of all four services arrive. ``secret`` is put where the collector must remove it."""
+    # Not under /api, so the server answers with the web app and doesn't log it.
+    page = f"/{uuid.uuid4().hex}"
+    url = urlsplit(client.base)._replace(path=page, query=f"token={client.token}&x={secret}").geturl()
+    with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), context=client.context, timeout=60):
+        pass
+    # What Caddy never writes itself: a line that isn't JSON, and a field that isn't known.
+    unknown_field = json.dumps({"level": "info", "ts": time.time(), "msg": f"smoke test {page}", "new": secret})
+    compose(
+        "exec", "-T", "caddy", "sh", "-c", 'printf "%s\\n" "$@" > /proc/1/fd/1', "sh",
+        f"not JSON {secret}", unknown_field,
+    )  # fmt: skip
+    # The detail has a second line, and its first one is longer than Docker's limit for one entry.
+    compose(
+        "exec", "-T", "postgres", "psql", "-U", "uw", "-d", "uw", "-q", "-c",
+        "SET client_min_messages = error;"  # psql doesn't need to show it
+        f"DO $$ BEGIN RAISE WARNING 'smoke test {page}'"
+        f" USING DETAIL = repeat('{secret} ', 1000) || E'\\n{secret}';"
+        f" RAISE WARNING 'after the detail {page}'; END $$",
+    )  # fmt: skip
+    # The worker logs the text of database errors, which has the details too.
+    database_error = json.dumps({
+        "time": datetime.now(UTC).isoformat(), "level": "WARN", "msg": f"smoke test {page}",
+        "error": f'refused\nDETAIL:  a "{secret}"\nCONTEXT:  \\{secret}', "attempt": 1,
+    })  # fmt: skip
+    compose(
+        "exec", "-T", "worker", "sh", "-c", 'printf "%s\\n" "$1" > /proc/1/fd/2', "sh", database_error
+    )
+    return wait_for_lines({
+        "the page's request in Caddy's log": lambda line: line.service == "caddy" and f'"path":"{page}"' in line.text,
+        "Caddy's line with an unknown field": lambda line: line.service == "caddy" and f"test {page}" in line.text,
+        "Postgres's warning": lambda line: (line.service, line.level) == ("postgres", "warn") and page in line.text,
+        "its next one": lambda line: line.service == "postgres" and f"after the detail {page}" in line.text,
+        "a database error in the worker's log": lambda line: is_worker_error(line, f"smoke test {page}"),
+        "a request in the server's log": lambda line: line.service == "server" and observation in line.text,
+        "the finished job in the worker's log": lambda line: is_finished_job(line, observation),
+    })  # fmt: skip
+
+
+def check_receiver_down(client: Client, timeout: float) -> bool:
+    """An upload is processed while the receiver is stopped. Its log lines arrive later."""
+    compose("stop", "otlp-receiver")
+    try:
+        client.create_alliance()
+        observation = upload_and_check(client, SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()), timeout)
+    finally:
+        compose("start", "otlp-receiver")
+    if not observation:
+        return False
+    print("an upload was processed while the receiver was stopped")
+    return wait_for_lines({"the job of that upload": lambda line: is_finished_job(line, observation)})
+
+
+def is_worker_error(line: LogLine, message: str) -> bool:
+    """The line about it is still whole: only the details are missing."""
+    if line.service != "worker" or message not in line.text:
+        return False
+    entry = json.loads(line.text)
+    return (entry["error"], entry["attempt"]) == ("refused (details removed)", 1)
+
+
+def is_finished_job(line: LogLine, observation: str) -> bool:
+    return line.service == "worker" and '"job finished"' in line.text and observation in line.text
+
+
+def wait_for_lines(wanted: dict[str, Callable[[LogLine], bool]], seconds: float = 90) -> bool:
+    """Wait until the receiver has a line for each of ``wanted``."""
+    deadline = time.monotonic() + seconds
+    while True:
+        lines = log_lines(received())
+        missing = [name for name, matches in wanted.items() if not any(matches(line) for line in lines)]
+        if not missing:
+            print(f"arrived at the receiver: {', '.join(wanted)}")
+            return True
+        if time.monotonic() > deadline:
+            print(f"FAIL didn't arrive at the receiver within {seconds:.0f} s: {', '.join(missing)}")
+            return False
+        time.sleep(2)
+
+
+def received() -> str:
+    """Everything the receiver has recorded, as one JSON document per line."""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "received.jsonl"
+        copy = subprocess.run(
+            ["docker", "compose", "cp", "otlp-receiver:/received.jsonl", str(file)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+        )  # fmt: skip
+        if copy.returncode:
+            raise SystemExit(f"FAIL can't read what the receiver recorded: {copy.stdout}")
+        return file.read_text(encoding="utf-8")
+
+
+def log_lines(text: str) -> list[LogLine]:
+    lines = []
+    # The last line can be incomplete, because the receiver goes on writing.
+    for document in text.split("\n")[:-1]:
+        for resource in json.loads(document).get("resourceLogs", []):
+            attributes = {a["key"]: a["value"].get("stringValue", "") for a in resource["resource"]["attributes"]}
+            for scope in resource["scopeLogs"]:
+                for record in scope["logRecords"]:
+                    lines.append(LogLine(
+                        attributes.get("service.name", ""), attributes.get("deployment.environment.name", ""),
+                        record.get("severityText", ""), record["body"].get("stringValue", ""),
+                    ))  # fmt: skip
+    return lines
+
+
+def check_received(containers: dict[str, Any], forbidden: dict[str, str]) -> bool:
+    """Every line has its labels, and nothing received has personal data."""
+    text = received()
+    lines = log_lines(text)
+    settings = dict(setting.split("=", 1) for setting in containers["alloy"]["Config"]["Env"])
+    for line in lines:
+        problem = None
+        if line.service not in {"server", "worker", "postgres", "caddy"}:
+            problem = "is of an unknown service"
+        elif line.environment != settings["OBSERVABILITY_ENVIRONMENT"]:
+            problem = "has the wrong environment"
+        elif line.level not in {"debug", "info", "warn", "error", "fatal"}:
+            problem = "has no level"
+        elif line.service == "postgres" and "DETAIL:" in line.text:
+            problem = "has details"
+        elif line.service == "caddy":
+            entry = json.loads(line.text)
+            if not entry.keys() <= CADDY_FIELDS:
+                problem = "has fields that aren't allowed"
+            elif "?" in entry.get("path", ""):
+                problem = "has a query"
+            elif entry.get("path") == "/healthz":
+                problem = "is about the health check"
+        if problem:
+            print(f"FAIL a received line {problem}: {line}")
+            return False
+    for name, value in forbidden.items():
+        if value in text:
+            print(f"FAIL the receiver got {name}")
+            return False
+    addresses = client_addresses(caddy_full_log())
+    if not addresses:
+        print("FAIL the client's address isn't in Caddy's full log, so it can't be looked for")
+        return False
+    for address in addresses:
+        if contains_address(text, address):
+            print(f"FAIL the receiver got the client's address {address}")
+            return False
+    print(f"{len(lines)} received lines have labels and no personal data, also not {sorted(addresses)}")
+    return True
 
 
 if __name__ == "__main__":

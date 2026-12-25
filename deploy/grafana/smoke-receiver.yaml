@@ -1,0 +1,31 @@
+# The stand-in for Grafana Cloud in the smoke test (compose.smoke.yaml): an
+# OpenTelemetry collector that checks the credentials and writes everything it
+# receives to a file, one JSON document per line.
+extensions:
+  basicauth:
+    htpasswd:
+      inline: "smoke:smoke"
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: basicauth
+
+exporters:
+  file:
+    path: /received.jsonl
+    # The smoke test stops and starts the receiver.
+    append: true
+
+service:
+  extensions: [basicauth]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [file]

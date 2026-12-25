@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), and the end-to-end smoke test (`smoke_test.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`). |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), and the end-to-end smoke test (`smoke_test.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -21,12 +21,17 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
                                   │                          ▲
                                   └──── media folder ────────┘
                                         (rw)        (ro)
+
+only with observability:
+logs of all four ──▶ Docker ──▶ docker-proxy ──▶ alloy ──HTTPS──▶ Grafana Cloud
+                               (read-only)
 ```
 
 - One Docker Compose file runs `caddy` (TLS), `server`, `worker` and `postgres` on a single VPS.
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
+- With observability switched on, two more containers run. `alloy` (Grafana Alloy) reads the containers' logs, removes personal data and sends them to Grafana Cloud. `docker-proxy` is the only container with Docker's socket and lets `alloy` read from Docker, nothing else. The app doesn't depend on either. The workers, Postgres and `docker-proxy` have no route to the internet.
 - For debugging there is a read-only role, `uw_debug`, if `DEBUG_DB_PASSWORD` is set. See "Looking into the database".
 - Prices are computed when they are read, from the readings of the current price cycle.
 - The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any other path without a file, except the health check at `/healthz`, gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).
@@ -56,6 +61,8 @@ python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
 python deploy/smoke_test.py https://localhost --insecure --logs
 ```
 
+With `--observability`, it also checks what is sent to Grafana Cloud, against a stand-in. See "Testing it" in [`deploy/grafana/README.md`](deploy/grafana/README.md).
+
 ### Health
 
 `https://<DOMAIN>/healthz` says whether the database and the workers are up, without a token: `{"database":"ok","workers":"ok"}`. It answers `503` when the database can't be reached. See "Health" in the [server README](server/README.md).
@@ -80,6 +87,8 @@ docker compose exec caddy sh -c 'zcat /var/log/caddy/full-*.gz; cat /var/log/cad
 ```
 
 While Caddy runs, no entry in the full log gets older than 14 days. The file is rotated every day at midnight UTC and at 10 MB, and besides it at most 13 compressed files are kept, so on a busy site entries are deleted sooner. While Caddy is stopped, nothing is deleted; that happens at its next start. To delete the full log at once, for example when shutting the site down, remove the volume: `docker compose down`, then `docker volume rm uncharted-waters_caddy_logs`.
+
+To search the logs in Grafana Cloud instead, see [`deploy/grafana/README.md`](deploy/grafana/README.md). It is off unless `.env` switches it on.
 
 ### Looking into the database
 

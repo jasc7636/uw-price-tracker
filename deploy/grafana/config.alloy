@@ -1,0 +1,253 @@
+// The collector: reads the logs of the stack's containers through the Docker
+// proxy, removes what must not leave the host, and sends the rest to Grafana
+// Cloud. See README.md in this folder.
+
+// ---- Which containers ----
+
+discovery.docker "stack" {
+	host             = "tcp://docker-proxy:2375"
+	refresh_interval = "15s"
+
+	// Only this Compose project, and not the containers of `docker compose run`:
+	// the worker's command-line tool prints OCR texts.
+	filter {
+		name   = "label"
+		values = [
+			"com.docker.compose.project=" + sys.env("COMPOSE_PROJECT"),
+			"com.docker.compose.oneoff=False",
+		]
+	}
+}
+
+discovery.relabel "stack" {
+	targets = discovery.docker.stack.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "server|worker|postgres|caddy"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		target_label = "environment"
+		replacement  = sys.env("OBSERVABILITY_ENVIRONMENT")
+	}
+
+	// The collector remembers how far it has read under all of these labels. With
+	// the others, such as the container's address, it would read a log from the
+	// beginning again after a restart of the container.
+	rule {
+		regex  = "__meta_docker_container_id|service|environment"
+		action = "labelkeep"
+	}
+}
+
+// Remembers in its volume how far it has read each container's log.
+loki.source.docker "stack" {
+	host       = "tcp://docker-proxy:2375"
+	targets    = discovery.relabel.stack.output
+	forward_to = [loki.process.stack.receiver]
+}
+
+// ---- Whole lines: old ones and Postgres's details ----
+
+loki.process "stack" {
+	forward_to = [otelcol.receiver.loki.stack.receiver]
+
+	// Grafana Cloud refuses lines older than a week. They come up when
+	// observability is switched on for containers that have run for long.
+	stage.drop {
+		older_than          = "144h"
+		drop_counter_reason = "too old"
+	}
+
+	stage.match {
+		selector = "{service=\"postgres\"}"
+
+		// A message can span several lines. Postgres starts the further ones with a tab.
+		stage.multiline {
+			firstline = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"
+		}
+
+		// DETAIL can quote whole rows. It stays on the host.
+		stage.drop {
+			expression          = "^\\S+ \\S+ \\S+ \\[\\d+\\] DETAIL:"
+			drop_counter_reason = "detail"
+		}
+
+		// The rest of a message whose beginning was cut off, for example because
+		// it is very long. It could belong to a DETAIL.
+		stage.drop {
+			expression          = "^\\t"
+			drop_counter_reason = "rest of a message"
+		}
+	}
+}
+
+// ---- Labels, levels and Caddy's allow-list ----
+
+otelcol.receiver.loki "stack" {
+	output {
+		logs = [otelcol.processor.groupbyattrs.labels.input]
+	}
+}
+
+// Moves the labels from each line to the source of the lines, the "resource".
+otelcol.processor.groupbyattrs "labels" {
+	keys = ["service", "environment"]
+
+	output {
+		logs = [otelcol.processor.transform.logs.input]
+	}
+}
+
+otelcol.processor.transform "logs" {
+	// A failed statement is skipped. The statements for Caddy are written so that
+	// the line is then dropped and not passed on.
+	error_mode = "ignore"
+
+	// The names OpenTelemetry has for them, which Grafana Cloud turns into labels.
+	log_statements {
+		context    = "resource"
+		statements = [
+			`set(resource.attributes["service.name"], resource.attributes["service"])`,
+			`set(resource.attributes["deployment.environment.name"], resource.attributes["environment"])`,
+			`keep_keys(resource.attributes, ["service.name", "deployment.environment.name"])`,
+		]
+	}
+
+	// Only lists the labels' old names.
+	log_statements {
+		context    = "log"
+		statements = [`delete_key(log.attributes, "loki.attribute.labels")`]
+	}
+
+	// The server and the workers write JSON. Anything else is what a crash prints.
+	log_statements {
+		context    = "log"
+		conditions = [`resource.attributes["service.name"] == "server"`, `resource.attributes["service.name"] == "worker"`]
+		statements = [
+			`set(log.severity_text, "error")`,
+			`set(log.cache["line"], ParseJSON(log.body)) where IsMatch(log.body, "^\\{")`,
+			`set(log.severity_text, ConvertCase(log.cache["line"]["level"], "lower")) where log.cache["line"]["level"] != nil`,
+		]
+	}
+
+	// The text of a database error in the worker's log also has Postgres's DETAIL.
+	// Everything from there to the end of the field is cut off.
+	log_statements {
+		context    = "log"
+		conditions = [`resource.attributes["service.name"] == "worker"`]
+		statements = [
+			`replace_pattern(log.body, "\\\\nDETAIL:([^\"\\\\]|\\\\.)*", " (details removed)")`,
+		]
+	}
+
+	log_statements {
+		context    = "log"
+		conditions = [`resource.attributes["service.name"] == "postgres"`]
+		statements = [
+			`set(log.severity_text, "info")`,
+			`set(log.severity_text, "warn") where IsMatch(log.body, "^\\S+ \\S+ \\S+ \\[\\d+\\] WARNING:")`,
+			`set(log.severity_text, "error") where IsMatch(log.body, "^\\S+ \\S+ \\S+ \\[\\d+\\] ERROR:")`,
+			`set(log.severity_text, "fatal") where IsMatch(log.body, "^\\S+ \\S+ \\S+ \\[\\d+\\] (FATAL|PANIC):")`,
+		]
+	}
+
+	// Caddy: only the fields named here are passed on. The line is emptied first
+	// and written again at the end. Lines that are still empty then are dropped
+	// below: those that aren't JSON or have no message, and those about the health
+	// check.
+	log_statements {
+		context    = "log"
+		conditions = [`resource.attributes["service.name"] == "caddy"`]
+		statements = [
+			`set(log.cache["raw"], log.body)`,
+			`set(log.body, "")`,
+			`set(log.cache["in"], ParseJSON(log.cache["raw"]))`,
+			`set(log.severity_text, "info")`,
+			`set(log.severity_text, ConvertCase(log.cache["in"]["level"], "lower")) where log.cache["in"]["level"] != nil`,
+			`set(log.cache["out"], ParseJSON("{}"))`,
+			`set(log.cache["out"]["ts"], log.cache["in"]["ts"]) where log.cache["in"]["ts"] != nil`,
+			`set(log.cache["out"]["level"], log.cache["in"]["level"]) where log.cache["in"]["level"] != nil`,
+			`set(log.cache["out"]["msg"], log.cache["in"]["msg"]) where log.cache["in"]["msg"] != nil`,
+			`set(log.cache["out"]["error"], log.cache["in"]["error"]) where log.cache["in"]["error"] != nil`,
+			`set(log.cache["out"]["status"], log.cache["in"]["status"]) where log.cache["in"]["status"] != nil`,
+			`set(log.cache["out"]["size"], log.cache["in"]["size"]) where log.cache["in"]["size"] != nil`,
+			`set(log.cache["out"]["duration"], log.cache["in"]["duration"]) where log.cache["in"]["duration"] != nil`,
+			`set(log.cache["out"]["method"], log.cache["in"]["request"]["method"]) where log.cache["in"]["request"]["method"] != nil`,
+			`set(log.cache["out"]["host"], log.cache["in"]["request"]["host"]) where log.cache["in"]["request"]["host"] != nil`,
+			`set(log.cache["path"], Split(log.cache["in"]["request"]["uri"], "?")) where log.cache["in"]["request"]["uri"] != nil`,
+			`set(log.cache["out"]["path"], log.cache["path"][0]) where log.cache["path"] != nil`,
+			`set(log.body, String(log.cache["out"])) where log.cache["out"]["msg"] != nil and log.cache["out"]["path"] != "/healthz"`,
+		]
+	}
+
+	log_statements {
+		context    = "log"
+		statements = [
+			`set(log.severity_number, SEVERITY_NUMBER_DEBUG) where log.severity_text == "debug"`,
+			`set(log.severity_number, SEVERITY_NUMBER_INFO) where log.severity_text == "info"`,
+			`set(log.severity_number, SEVERITY_NUMBER_WARN) where log.severity_text == "warn"`,
+			`set(log.severity_number, SEVERITY_NUMBER_ERROR) where log.severity_text == "error"`,
+			`set(log.severity_number, SEVERITY_NUMBER_FATAL) where log.severity_text == "fatal"`,
+		]
+	}
+
+	output {
+		logs = [otelcol.processor.filter.logs.input]
+	}
+}
+
+otelcol.processor.filter "logs" {
+	// If a condition can't be checked, drop the lines instead of passing them on.
+	error_mode = "propagate"
+
+	logs {
+		log_record = [`resource.attributes["service.name"] == "caddy" and log.body == ""`]
+	}
+
+	output {
+		logs = [otelcol.exporter.otlphttp.grafana_cloud.input]
+	}
+}
+
+// ---- The only way out ----
+
+otelcol.auth.basic "grafana_cloud" {
+	username = sys.env("GRAFANA_CLOUD_INSTANCE_ID")
+	password = sys.env("GRAFANA_CLOUD_TOKEN")
+}
+
+otelcol.exporter.otlphttp "grafana_cloud" {
+	client {
+		endpoint = sys.env("GRAFANA_CLOUD_OTLP_ENDPOINT")
+		auth     = otelcol.auth.basic.grafana_cloud.handler
+	}
+
+	// While Grafana Cloud can't be reached, up to 16 MiB wait in memory. When
+	// that is full, the collector stops reading and goes on later. Docker skips
+	// lines for it if a log file is rotated in the meantime. What couldn't be
+	// sent for an hour is dropped.
+	sending_queue {
+		sizer             = "bytes"
+		queue_size        = 16777216
+		block_on_overflow = true
+
+		batch {
+			flush_timeout = "1s"
+			sizer         = "bytes"
+			min_size      = 262144
+			max_size      = 1048576
+		}
+	}
+
+	retry_on_failure {
+		max_elapsed_time = "1h"
+	}
+}

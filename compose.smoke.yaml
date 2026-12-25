@@ -1,0 +1,28 @@
+# For the smoke test with observability only (deploy/smoke_test.py --observability,
+# and CI): a stand-in for Grafana Cloud that records what it receives.
+#
+# How to run it: deploy/grafana/README.md, "Testing it".
+#
+# The collector then sends nothing to Grafana Cloud, also with real credentials
+# in .env.
+services:
+  alloy:
+    environment:
+      GRAFANA_CLOUD_OTLP_ENDPOINT: http://otlp-receiver:4318
+      GRAFANA_CLOUD_INSTANCE_ID: smoke
+      GRAFANA_CLOUD_TOKEN: smoke
+
+  otlp-receiver:
+    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    profiles: [observability]
+    command: ["--config=/etc/smoke-receiver.yaml"]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    # So that it can write its file, which `docker compose cp` reads.
+    user: "0:0"
+    volumes:
+      - ./deploy/grafana/smoke-receiver.yaml:/etc/smoke-receiver.yaml:ro
+    networks: [telemetry]

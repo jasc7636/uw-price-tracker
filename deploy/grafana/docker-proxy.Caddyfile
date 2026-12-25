@@ -1,0 +1,33 @@
+# The Docker proxy: the only container with the Docker socket. It passes on the
+# read-only requests the collector needs and answers 403 to everything else:
+# every write, running commands in a container, and exporting its files.
+#
+# A container's details include its environment variables, so whoever can reach
+# this proxy can read the passwords in them. Only the collector can.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:2375 {
+	@allowed {
+		method GET
+		path_regexp docker ^(/v1\.[0-9]+)?/(_ping|version|info|events|networks|containers/json|containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(json|logs|stats))$
+	}
+
+	handle @allowed {
+		# Send exactly the path that was checked. Caddy checks a cleaned one,
+		# without `..` and the like. The query stays.
+		rewrite {re.docker.0}
+
+		# Logs and events are streams: pass on every line at once.
+		reverse_proxy unix//var/run/docker.sock {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		respond 403
+	}
+}

@@ -124,7 +124,7 @@ Tokens, IP addresses and browser details never leave the host. Telemetry never g
 - **One switch.** The profile is chosen in the environment file, and the same setting gives the server and the workers the collector's address. Without an address they set up no exporter at all.
 - **New settings,** all optional unless observability is on:
   - Grafana Cloud's OTLP endpoint, instance ID and access token, which only the collector gets
-  - the environment name
+  - the environment name, `OBSERVABILITY_ENVIRONMENT`
   - `MONITOR_DB_PASSWORD` and `DEBUG_DB_PASSWORD`, following the same rules as the worker role's password
 - **The example environment file lists the settings with empty values.** When this is built, random passwords are added to the developer's own environment file without being printed. That file stays ignored by git.
 
@@ -181,7 +181,7 @@ worker ─┤
   - Libraries in C and C++ print past Python's logging, so a small parent process reads the job loop's output and turns such lines into log lines. It also logs when the job loop crashes.
 - **The worker's command-line tool keeps its current output.** Only the job loop's logging changes.
 - **The server and the worker add the trace and span ID** to every line written within a request or a job. The server's access log line also gets the route pattern.
-- **Labels stay few:** environment, service, level. Everything else is searched in the line.
+- **Labels stay few:** environment, service, level. Everything else is searched in the line. They are sent under OpenTelemetry's names, so in Grafana they are called `deployment_environment_name`, `service_name` and `detected_level`.
 - **Docker rotates every container's log files:** at most 5 files of 10 MB each, so 50 MB per container. When the limit is reached, the oldest file is deleted.
   - It is set once in the Compose file and shared by all services, including the collector and the Docker proxy. It applies whether or not observability is on.
   - Docker applies it only to newly created containers, so existing ones have to be recreated once.
@@ -227,7 +227,7 @@ worker ─┤
 ### Access to Docker and the host
 
 - **Only the Docker proxy mounts the Docker socket.** It has no published port, and only the collector can reach it.
-- **It filters by method and path.** It allows the `GET` requests needed to list and inspect containers, read their logs and statistics, follow events, and read Docker's version and system information. Everything else gets a 403: every write, running commands in a container, and exporting a container's files.
+- **It filters by method and path.** It allows the `GET` requests needed to list and inspect containers, list networks (Alloy does so whenever it lists containers), read logs and statistics, follow events, and read Docker's version and system information. Everything else gets a 403: every write, running commands in a container, and exporting a container's files.
 - **The collector runs without privileged mode and without extra capabilities.** It gets the host folders it needs, read-only, and never the host's whole disk, because that would include the environment file and the uploads.
 - **If a container metric turns out to need privileged mode, that metric is left out** and the documentation says so.
 

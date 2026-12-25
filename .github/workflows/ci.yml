@@ -118,9 +118,15 @@ jobs:
 
   # Upload a screenshot and a screen recording to the whole Compose stack and see their prices. Then
   # check the health endpoint, the log limits, the workers' log format and that Caddy's output has no
-  # personal data.
+  # personal data. It runs twice: as the stack is by default, and with observability, where a stand-in
+  # for Grafana Cloud records what the collector sends.
   compose-smoke:
+    name: compose-smoke${{ matrix.observability && ' (observability)' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        observability: [false, true]
     steps:
       - uses: actions/checkout@v4
       - name: Environment file with throwaway secrets
@@ -132,13 +138,23 @@ jobs:
             echo WORKER_DB_PASSWORD=$(openssl rand -hex 32)
           } > .env
           mkdir media && sudo chown 65532:65532 media
+      - name: Switch on observability, with the stand-in for Grafana Cloud
+        if: matrix.observability
+        run: |
+          {
+            echo COMPOSE_PROFILES=observability
+            echo COMPOSE_FILE=compose.yaml:compose.smoke.yaml
+          } >> .env
       - run: docker compose up -d --build --wait
+      - name: Without observability, only the four services run
+        if: ${{ !matrix.observability }}
+        run: test "$(docker compose ps --all --services | sort | xargs)" = "caddy postgres server worker"
       - name: Screen recording generated from the tracked screenshots, with the worker image
         run: >-
           docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/out" worker
           python tests/videos.py /out/recording.mp4
           tests/imgs/Screenshot_20250403-212831.png tests/imgs/Screenshot_20250403-212847.png
-      - run: python3 deploy/smoke_test.py https://localhost --insecure --video recording.mp4 --logs
+      - run: python3 deploy/smoke_test.py https://localhost --insecure --video recording.mp4 --logs ${{ matrix.observability && '--observability' || '' }}
       - if: always()
         run: docker compose logs
       - if: always()

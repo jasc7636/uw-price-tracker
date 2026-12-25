@@ -127,12 +127,66 @@ services:
       timeout: 5s
       retries: 10
 
+  # Observability (deploy/grafana/README.md): the two services below run only
+  # with COMPOSE_PROFILES=observability in .env.
+
+  # The collector (Grafana Alloy): sends the containers' logs to Grafana Cloud,
+  # without personal data. Without credentials it exits with a message.
+  alloy:
+    image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
+    profiles: [observability]
+    entrypoint: ["sh", "/etc/alloy/start-alloy.sh"]
+    restart: unless-stopped
+    logging: *logging
+    user: "473:473"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment:
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+      OBSERVABILITY_ENVIRONMENT: ${OBSERVABILITY_ENVIRONMENT:-local}
+      # Not required here: the check is in start-alloy.sh, because Compose would
+      # refuse to start the whole stack, also without the profile.
+      GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT:-}
+      GRAFANA_CLOUD_INSTANCE_ID: ${GRAFANA_CLOUD_INSTANCE_ID:-}
+      GRAFANA_CLOUD_TOKEN: ${GRAFANA_CLOUD_TOKEN:-}
+    volumes:
+      - ./deploy/grafana/config.alloy:/etc/alloy/config.alloy:ro
+      - ./deploy/grafana/start-alloy.sh:/etc/alloy/start-alloy.sh:ro
+      - alloy_data:/var/lib/alloy/data
+    networks: [docker_api, telemetry]
+    depends_on: [docker-proxy]
+
+  # The only container with the Docker socket. It lets the collector read the
+  # containers' logs and details, and nothing else (docker-proxy.Caddyfile).
+  docker-proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: [observability]
+    restart: unless-stopped
+    logging: *logging
+    read_only: true
+    # Root owns the socket and needs no capability to use it. But the image's
+    # program has NET_BIND_SERVICE set on its file and doesn't start without it.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    volumes:
+      - ./deploy/grafana/docker-proxy.Caddyfile:/etc/caddy/Caddyfile:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker_api]
+
 networks:
   # Caddy ↔ server.
   edge:
   # Server ↔ Postgres; no route to the outside.
   db:
     internal: true
+  # Collector ↔ Docker proxy; no route to the outside.
+  docker_api:
+    internal: true
+  # The collector's way to Grafana Cloud.
+  telemetry:
 
 volumes:
   # Caddy's full log, with IP addresses (deploy/Caddyfile).
@@ -140,3 +194,5 @@ volumes:
   caddy_data:
   caddy_config:
   postgres_data:
+  # How far the collector has read each container's log.
+  alloy_data:
