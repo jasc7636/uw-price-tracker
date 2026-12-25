@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile`), and the end-to-end smoke test (`smoke_test.py`). |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), and the end-to-end smoke test (`smoke_test.py`). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -51,7 +51,30 @@ python deploy/smoke_test.py https://localhost --insecure   # with DOMAIN=localho
 # with a recording generated from the tracked screenshots (needs the worker's Python environment)
 python worker/tests/videos.py recording.mp4 worker/tests/imgs/Screenshot_20250403-212831.png worker/tests/imgs/Screenshot_20250403-212847.png
 python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
+# on the stack's own host: also check the log limits, and Caddy's logs for personal data and tokens
+python deploy/smoke_test.py https://localhost --insecure --logs
 ```
+
+### Logs
+
+`docker compose logs` shows the output of all containers. Docker keeps at most 5 files of 10 MB per container and then deletes the oldest. It applies this limit only to new containers. After updating from a version without the limit, recreate the existing ones once (Postgres and Caddy keep their data, which is in volumes):
+
+```sh
+docker compose up -d --build --force-recreate
+```
+
+Caddy writes its log twice, both times without tokens:
+
+- **Its output,** `docker compose logs caddy`, has no IP addresses, ports or headers. Addresses in error texts are replaced by `REMOVED`.
+- **The full log** has them, for looking into abuse. It is in the volume `caddy_logs`, and only the operator can read it, on the host:
+
+```sh
+docker compose exec caddy tail -f /var/log/caddy/full.log                        # follow it
+docker compose exec caddy cat /var/log/caddy/full.log                            # since the last rotation
+docker compose exec caddy sh -c 'zcat /var/log/caddy/full-*.gz; cat /var/log/caddy/full.log'   # all of it
+```
+
+While Caddy runs, no entry in the full log gets older than 14 days. The file is rotated every day at midnight UTC and at 10 MB, and besides it at most 13 compressed files are kept, so on a busy site entries are deleted sooner. While Caddy is stopped, nothing is deleted; that happens at its next start. To delete the full log at once, for example when shutting the site down, remove the volume: `docker compose down`, then `docker volume rm uncharted-waters_caddy_logs`.
 
 ## About Uncharted Waters
 

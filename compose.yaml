@@ -11,10 +11,22 @@
 # read-write, the workers read-only; both run as UID/GID 65532.
 name: uncharted-waters
 
+# Docker's log files of every container: at most 5 of 10 MB each. Docker applies
+# it only when it creates a container. The limit is by size, not by age, so no
+# container's output may hold IP addresses; Caddy's full log is in a volume of
+# its own.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   caddy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: ["sh", "/etc/caddy/start-caddy.sh"]
     restart: unless-stopped
+    logging: *logging
     ports:
       - "80:80"
       - "443:443"
@@ -23,6 +35,8 @@ services:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/start-caddy.sh:/etc/caddy/start-caddy.sh:ro
+      - caddy_logs:/var/log/caddy
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge]
@@ -33,6 +47,7 @@ services:
       context: .
       dockerfile: server/Dockerfile
     restart: unless-stopped
+    logging: *logging
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
       MEMBER_TOKEN_KEY: ${MEMBER_TOKEN_KEY:?set MEMBER_TOKEN_KEY in .env}
@@ -70,6 +85,7 @@ services:
       dockerfile: worker/Dockerfile
     command: ["python", "-m", "uncharted_waters_ocr.worker"]
     restart: unless-stopped
+    logging: *logging
     user: "65532:65532"
     deploy:
       replicas: ${WORKER_COUNT:-1}
@@ -94,6 +110,7 @@ services:
   postgres:
     image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: uw
       POSTGRES_USER: uw
@@ -115,6 +132,8 @@ networks:
     internal: true
 
 volumes:
+  # Caddy's full log, with IP addresses (deploy/Caddyfile).
+  caddy_logs:
   caddy_data:
   caddy_config:
   postgres_data:

@@ -41,7 +41,7 @@ The image builds the web app from [`../frontend`](../frontend) in a Node stage (
 - A missing file under `assets/` is a plain `404` (`no-cache`), not the index: it belongs to another build, and a tab still running an old build after a deploy then gets a clear error instead of HTML in place of a script.
 - Content types come from the file extension, from a fixed table for the files Vite writes (`.js`, `.css`, `.svg`, `.woff2`, …), not from the host's MIME database. Every file gets `X-Content-Type-Options: nosniff` and a strong `ETag` (its SHA-256).
 - **Caching:** files under `assets/` have a hash of their content in their name, so they get `Cache-Control: public, max-age=31536000, immutable`. Everything else, `index.html` included, gets `no-cache`: browsers check it with its `ETag` (`304` when unchanged) before each use, so a deploy takes effect on the next load.
-- The access log covers the API only; Caddy's access log has every request.
+- The access log covers the API only; Caddy's access log has every request (see "Logs" in the [main README](../README.md)).
 
 ## Access
 

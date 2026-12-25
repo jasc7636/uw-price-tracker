@@ -2,32 +2,87 @@
 # automatically) and proxies everything to the server. Plain HTTP on port 80
 # redirects to HTTPS and answers the ACME challenges.
 
-# Logs on stdout without secrets: the token query parameter is deleted from
-# the logged URI, and so are the credential headers (Caddy redacts those by
-# default; deleting them states it here).
-(no_secrets) {
-	output stdout
-	format filter {
-		request>uri query {
-			delete token
-		}
-		request>headers>Authorization delete
-		request>headers>Cookie delete
-	}
-}
-
+# Everything is logged twice: the access log, with the error text of failed
+# requests, and Caddy's own messages. No token is in either log: the token query
+# parameter is deleted from the logged URIs, and so are the credential headers
+# (Caddy redacts those by default; deleting them states it here).
 {
-	# Every log that isn't an access log, including the error log, which
-	# records the request when the server can't be reached.
+	# The output, `docker compose logs caddy`: without personal data, because
+	# Docker limits it only by size, so lines may stay for months.
 	log default {
-		import no_secrets
+		output stdout
+
+		# Go's HTTP server names the client in `msg` when a handler panics, and
+		# Caddy can't filter that field. The full log has these lines.
+		exclude http.stdlib
+
+		format filter {
+			request>uri query {
+				delete token
+			}
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers delete
+			resp_headers delete
+
+			# Errors on a connection name both of its ends, for example when a
+			# client breaks off an upload or a download.
+			error regexp `(\d{1,3}(\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+(%\w+)?\])(:\d+)?` REMOVED
+
+			# Lines about certificate challenges and Caddy's admin API have the
+			# same details outside of `request`.
+			remote delete
+			remote_addr delete
+			remote_ip delete
+			remote_port delete
+			user_agent delete
+			headers delete
+		}
+	}
+
+	# The full log, for looking into abuse. Only the operator reads it, on the
+	# host. It has no `include`, so that Caddy's start messages are in it too:
+	# the daily rotation begins with the first line written.
+	#
+	# While Caddy runs, no entry gets older than 14 days: a file covers at most one day, and 13
+	# are kept besides the current one. The age limit is for days on which Caddy
+	# didn't run. It is checked at each rotation and start, so a file can get
+	# almost a day older than the limit, and its first entry is up to a day
+	# older than the file: 12 + 1 + 1. start-caddy.sh takes care of the file
+	# that a stopped Caddy leaves behind.
+	log full {
+		output file /var/log/caddy/full.log {
+			roll_size 10MiB
+			roll_at 00:00
+			roll_keep 13
+			roll_keep_for 12d
+		}
+		format filter {
+			request>uri query {
+				delete token
+			}
+			request>headers>Referer query {
+				delete token
+			}
+			resp_headers>Location query {
+				delete token
+			}
+			request>headers>Authorization delete
+			request>headers>Cookie delete
+		}
 	}
 }
 
 {$DOMAIN} {
-	# The access log.
-	log {
-		import no_secrets
+	# The access log, in both logs above.
+	log
+
+	# The error text goes into the access log line. Without this, Caddy writes a
+	# line of its own with the text as `msg`, and it can't filter that field. The
+	# answer stays the same: the status and an empty body.
+	handle_errors {
+		log_append error {err.message}
 	}
 
 	# Request bodies (uploads) are streamed to the server, never buffered;

@@ -188,10 +188,11 @@ worker ─┤
 - **Caddy writes its log twice:**
   - **To its output, without personal data:** the filter that already removes tokens also removes IP addresses, ports and all headers. `docker compose logs caddy` shows this version, and it is the only one the collector can read.
   - **In full, except for tokens, to a file in a volume of its own,** for looking into abuse on the host. Only the operator reads it, through the Caddy container.
-  - This covers access logs and the error log, which also records requests.
+  - This covers failed requests too. Their error text is a field of the access log line and not a line of its own, because it can name the client's address, and Caddy can't filter the message of a line. In the output, addresses in it are replaced.
 - **No entry in Caddy's full log gets older than 14 days.** Caddy's age limit alone doesn't ensure that, because it deletes only files that have been rotated, and only when the next rotation happens. So:
   - the file is rotated every day at midnight UTC, even without requests, and also when it reaches 10 MB
-  - rotated files are compressed, at most 13 are kept, and an age limit covers days on which Caddy didn't run
+  - rotated files are compressed, at most 13 are kept, and an age limit of 12 days covers days on which Caddy didn't run
+  - before Caddy starts, a file last written on an earlier day is rotated under the time of its last entry. Caddy would count its age from the next midnight on.
   - on a busy site, the number of files can delete entries sooner than after 14 days
 
 ### Metrics
@@ -348,7 +349,7 @@ worker ─┤
   - **Notifications:** how to make sure that nothing is ever sent. A new account may start with an e-mail contact point.
   - **Importing alert rules again:** whether it updates or duplicates them, with fixed IDs. If it duplicates them, the README says to delete the old folder first.
   - **Container metrics without privileged mode,** through the Docker proxy.
-  - **Two logs from Caddy:** that one site can write both versions, and that the daily rotation deletes old files as described. The rotation options exist in the pinned version 2.11.9, but this setup hasn't been tried.
+  - **Two logs from Caddy:** settled, see the comments in ticket 02.
   - **The free plan's limits:** what happens above them, and how many alert rules it allows.
 - **Free plan figures** from Grafana's pricing page on 2026-12-25: 10,000 active series, 50 GB of logs and 50 GB of traces per month, 14 days of retention for metrics, logs and traces, 3 users, 100,000 API check runs per month, no credit card.
 - **Retention in Grafana needs no setting.** The free plan keeps everything for 14 days, which is also what is wanted. A paid plan would keep logs and traces for 30 days and metrics for 13 months.
