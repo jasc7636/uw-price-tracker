@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 JOB_FIELDS = ("job_id", "attempt", "observation_id", "trace_id", "span_id")
 """The fields that say which job a line is about, and which trace while traces are recorded."""
 
-TRACE_EXPORT_LOGGER = "uncharted_waters_ocr.trace_export"
+TELEMETRY_EXPORT_LOGGER = "uncharted_waters_ocr.telemetry_export"
 """Logs from a thread of its own, at any time. So its lines don't say whether a job is running."""
 
 _fields: ContextVar[dict[str, Any]] = ContextVar("log_fields", default={})

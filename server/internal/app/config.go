@@ -42,7 +42,8 @@ type Config struct {
 	// required). The workers read it at the same paths.
 	MediaDir string
 	// WorkerCount is the number of OCR worker processes (WORKER_COUNT,
-	// default 1). It feeds the Retry-After estimate of a full queue.
+	// default 1). It feeds the Retry-After estimate of a full queue,
+	// and is sent as a metric.
 	WorkerCount int
 	// AllianceCreateMaxPerHour is how many alliances one client (IP address,
 	// IPv6 /64 network) may create within an hour

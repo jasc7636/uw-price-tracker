@@ -25,9 +25,9 @@ receives: the logs of all four services arrive without personal data, and so doe
 a request, with its database queries. The upload of the screenshot is a single trace, from the
 request to the worker's saved result. The Docker proxy refuses everything but reading, the
 collector can't read the environment file or the uploads, and an upload is processed while the
-stand-in is stopped. Every query of the dashboards in
-``deploy/grafana/dashboards`` returns data, and there are fewer than 5,000 series. Metrics are
-collected once a minute, so that takes up to three minutes.
+stand-in is stopped. Every query of the dashboards in ``deploy/grafana/dashboards`` returns
+data, every worker sends metrics, and there are fewer than 5,000 series. Metrics are collected
+once a minute, so that takes up to three minutes.
 
 Exits 0 on success, 1 on failure. Standard library only.
 """
@@ -709,7 +709,8 @@ def text_attributes(source: dict[str, Any]) -> dict[str, str]:
 
 
 def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
-    """The dashboards' metrics arrived, their queries return data, and every container has its start time.
+    """The dashboards' metrics arrived, their queries return data, every container has its start time,
+    and every worker sends metrics.
 
     They are asked of the Prometheus behind the receiver, which names metrics as Grafana Cloud does.
     """
@@ -724,6 +725,10 @@ def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
         )
         for c in running_containers()
     }
+    # The ID of its container tells a worker's metrics from those of the others.
+    workers = {c["Config"]["Hostname"] for c in running_containers()
+               if c["Config"]["Labels"]["com.docker.compose.service"] == "worker"}  # fmt: skip
+    claims = f'job_claims_total{{deployment_environment_name="{environment}"}}'
     start_times = f'container_start_time_seconds{{deployment_environment_name="{environment}"}}'
     deadline = time.monotonic() + seconds
     while True:
@@ -734,6 +739,8 @@ def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
                    for s in prometheus("query", start_times)["result"]}  # fmt: skip
         if started != expected:
             problems.append(f"the containers' start times are {started} instead of {expected}")
+        silent = workers - {s["metric"].get("service_instance_id") for s in prometheus("query", claims)["result"]}
+        problems += [f"no metrics from the worker {worker}" for worker in sorted(silent)]
         if not problems:
             break
         if time.monotonic() > deadline:
@@ -741,7 +748,8 @@ def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
                 print(f"FAIL after {seconds:.0f} s, {problem}")
             return False
         time.sleep(3)
-    print(f"{len(queries)} dashboard queries return data, {len(expected)} containers have their start time")
+    print(f"{len(queries)} dashboard queries return data, {len(expected)} containers have their start time, "
+          f"{len(workers)} workers send metrics")
 
     # Also counts series that have ended, so it is never less than what Grafana Cloud counts.
     series = prometheus("status/tsdb")["headStats"]["numSeries"]

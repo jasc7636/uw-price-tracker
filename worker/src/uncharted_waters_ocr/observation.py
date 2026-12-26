@@ -44,7 +44,8 @@ class ObservationProcessor:
     def process(self, path: Path) -> ResultDocument:
         """The result document of the image or video at ``path``.
 
-        Raises ``ProcessingError`` when the file can't be processed. A file that shows no
+        Raises ``ProcessingError`` when the file can't be read or decoded, and any other
+        exception when reading it fails because of a bug. A file that shows no
         known screen isn't an error: its document has no readings and says why in its
         warnings.
         """
@@ -54,6 +55,8 @@ class ObservationProcessor:
             return merge(frames, _ms_since(start), warnings)
         with tracing.image_span("read image"):
             image = self._pipeline.process(path)
+            if image.bug is not None:
+                raise image.bug
             if image.errors:
                 raise ProcessingError(f"{path}: {'; '.join(image.errors)}")
         return result_document(image, _ms_since(start), self._pipeline.rules)

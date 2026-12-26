@@ -105,7 +105,7 @@ A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 
 - `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
 - It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
 - It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
-- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces".
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces" and "Metrics".
 
 ### Log format
 
@@ -152,21 +152,45 @@ A job continues the trace of the upload request that queued it, so one view show
 - **`job attempt` has the attributes** `observation_id`, `job_id`, `attempt`, `kind`, `engine` and `outcome`, with the same outcomes as the log. `wait in queue` has them too, except `outcome`.
 - **Errors:** `unreadable` and `internal_error` mark the attempt as an error, `taken_over` doesn't. The spans in which it failed are errors too. So is a `read frame` whose frame couldn't be read, which doesn't fail the job. An attempt that lost its database connection is an error without an `outcome`.
 - **Never recorded:** file names and paths, texts and prices that were read, and the text of an error. The log has the error's text.
-- **Jobs don't wait for the collector.** Spans are sent in the background, about every 5 seconds, from a buffer for 2,048 of them, and dropped when it is full. A failed attempt to send is repeated for up to 10 seconds. Failures are logged as `sending traces failed`, at most once a minute. Stopping the worker waits up to 3 seconds for the last spans.
+- **Jobs don't wait for the collector.** Spans are sent in the background, about every 5 seconds, from a buffer for 2,048 of them, and dropped when it is full. A failed attempt to send is repeated for up to 10 seconds. Failures are logged as `sending traces failed`, at most once a minute together with failures to send metrics. Stopping the worker waits up to 3 seconds for the last spans and metrics.
 - **A worker that is killed** loses the spans it hasn't sent, among them the one of the attempt. Its log lines still have the trace's ID, and the next attempt's span has `attempt` 2.
 
-The spans are in `uncharted_waters_ocr/tracing.py`, and sending them in `trace_export.py`. The command-line tool records nothing.
+The spans are in `uncharted_waters_ocr/tracing.py`, and sending them in `telemetry_export.py`. The command-line tool records nothing.
+
+### Metrics
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the worker also sends metrics to the collector, at its start and then once a minute. Without it, nothing is measured. The dashboard is `../deploy/grafana/dashboards/worker.json`. In Grafana, the names have underscores instead of dots, and an ending for the unit and the kind of metric:
+
+| Metric | Name in Grafana | Labels |
+| ------ | --------------- | ------ |
+| `job.attempts`: attempts at jobs that ended | `job_attempts_total` | `kind`: `image` or `video`; `outcome`: as in the log, `done`, `unreadable`, `internal_error` or `taken_over` |
+| `job.claims`: claimed jobs | `job_claims_total` | `attempt`: `1` to `3` |
+| `job.duration`: from the claim to the saved result, only of jobs that were `done` | `job_duration_seconds_count`, `…_sum`, `…_bucket` | `kind` |
+| `ocr.stage.duration`: total time of a stage within one image or frame | `ocr_stage_duration_seconds_count`, `…_sum`, `…_bucket` | `stage`: `load`, `classify`, `segment`, `ocr` or `fallback`, as in the traces |
+| `ocr.reads`: pieces of an image that were read | `ocr_reads_total` | `engine` |
+| `ocr.fallback.reads`: those that the fallback engine read, which `ocr.reads` has too | `ocr_fallback_reads_total` | `trigger`: why the first engine wasn't trusted (see below) |
+| `ocr.confidence`: confidence of the reads that found text, from 0 to 1 | `ocr_confidence_count`, `…_sum`, `…_bucket` | `engine` |
+
+- **`trigger`** is `no_text`, `unparsed`, `invalid` or `low_confidence`, which are the cases (a) to (d) of "Engine fallback", or `button_labels`: the classifier found two buttons that didn't read as the market's tabs, and had both read again.
+- **`ocr.reads` includes the labels that tell which screen it is.** They have no confidence.
+- **Each worker sends its own values,** with its container's ID as the label `service_instance_id`. No label says which job, observation or alliance a value is from, or what was read.
+- **An idle worker keeps sending,** so a worker that has gone missing can be noticed.
+- **The counters start at zero** for each value of their labels, so that the first one shows as an increase. The other metrics have no value until there is one, so the first job after a start doesn't show in a processing time.
+- **An attempt whose end isn't known** is only in `job.claims`: the worker was killed, or it lost the database. After three such attempts the database gives the job up without any worker noticing, so a claim with `attempt` 3 is the only sign of it. The worker therefore sends its metrics right after such a claim, before it reads the file, and waits up to 2 seconds for that.
+- **Other jobs don't wait for the collector.** Failures are logged as `sending metrics failed`. Each value is the total since the worker's start, so a failure only leaves a gap. What a worker counted since the last successful time is lost when it is killed.
+
+The metrics are in `uncharted_waters_ocr/metrics.py`.
 
 ### Tests
 
-`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. Other tests check failed jobs, the lease, the log lines and the spans. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
+`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. Other tests check failed jobs, the lease, the log lines, the spans and the metrics. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
 
 ```sh
 export TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'
 python -m pytest tests/test_worker_loop.py
 ```
 
-`tests/test_trace_export.py` checks sending the spans, against a stand-in for the collector. It needs none of these.
+`tests/test_telemetry_export.py` checks sending the spans and metrics, against a stand-in for the collector. It needs none of these.
 
 ## Model files
 

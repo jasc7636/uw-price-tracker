@@ -26,14 +26,14 @@ only with observability:
 logs of all four, ──▶ Docker ──▶ docker-proxy ──▶ alloy ──HTTPS──▶ Grafana Cloud
 use per container               (read-only)       ▲ ▲
                                                   │ └── CPU, memory, disk, network of the host
-                                                  └──── traces of the server and the workers, metrics of the server
+                                                  └──── traces and metrics of the server and the workers
 ```
 
 - One Docker Compose file runs `caddy` (TLS), `server`, `worker` and `postgres` on a single VPS.
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
-- With observability switched on, two more containers run. `alloy` (Grafana Alloy) reads the containers' logs, removes personal data and sends them to Grafana Cloud, together with metrics of the host and the containers. The server sends it its own metrics and a trace of every API request, and the workers add their part to the trace of an upload. `docker-proxy` is the only container with Docker's socket and lets `alloy` read from Docker, nothing else. The app doesn't depend on either. The workers, Postgres and `docker-proxy` have no route to the internet.
+- With observability switched on, two more containers run. `alloy` (Grafana Alloy) reads the containers' logs, removes personal data and sends them to Grafana Cloud, together with metrics of the host and the containers. The server sends it its own metrics and a trace of every API request. The workers send their metrics too, and add their part to the trace of an upload. `docker-proxy` is the only container with Docker's socket and lets `alloy` read from Docker, nothing else. The app doesn't depend on either. The workers, Postgres and `docker-proxy` have no route to the internet.
 - For debugging there is a read-only role, `uw_debug`, if `DEBUG_DB_PASSWORD` is set. See "Looking into the database".
 - Prices are computed when they are read, from the readings of the current price cycle.
 - The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any other path without a file, except the health check at `/healthz`, gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).

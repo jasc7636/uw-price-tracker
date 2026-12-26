@@ -106,7 +106,7 @@ services:
       OCR_FALLBACK_MIN_CONFIDENCE: ${OCR_FALLBACK_MIN_CONFIDENCE:-0.50}
       VIDEO_SAMPLE_FPS: ${VIDEO_SAMPLE_FPS:-4}
       VIDEO_MAX_OCR_FRAMES: ${VIDEO_MAX_OCR_FRAMES:-150}
-      # As for the server, but only for traces.
+      # As for the server.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_PROFILES:+http://alloy:4318}
     volumes:
       - ./media:/media:ro
@@ -136,7 +136,7 @@ services:
   # with COMPOSE_PROFILES=observability in .env.
 
   # The collector (Grafana Alloy): sends the containers' logs, the metrics of
-  # the host, the containers and the server, and the traces of the server and the
+  # the host and the containers, and the metrics and traces of the server and the
   # workers to Grafana Cloud, without personal data. Without credentials it exits
   # with a message.
   alloy:

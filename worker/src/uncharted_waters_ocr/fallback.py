@@ -22,7 +22,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from uncharted_waters_ocr import tracing
+from uncharted_waters_ocr import metrics, tracing
+from uncharted_waters_ocr.metrics import Trigger
 from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.ocr import OcrEngine, TextLine
 from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock, priced_good_from_lines, shows_placeholder
@@ -82,12 +83,15 @@ class FallbackReader:
     def read[T](self, read: Callable[[OcrEngine], Interpreted[T]], partial: bool = False) -> Chosen[T]:
         """Read one patch: ``read`` reads it with the engine it is given and interprets the text."""
         first = read(self._first)
+        metrics.record_read(self._first.name, first.confidence)
         trigger = self._trigger(first)
         if self._fallback is None or partial or trigger is None:
             return Chosen(first.value, self._first.name)
         with tracing.stage("fallback", reads=1):
             second = read(self._fallback)
-        log.debug("fallback (%s): %r -> %r", trigger, first.text, second.text)
+        metrics.record_read(self._fallback.name, second.confidence)
+        metrics.record_fallback(trigger)
+        log.debug("fallback (%s, confidence %s): %r -> %r", trigger, first.confidence, first.text, second.text)
         if _better(second, first):
             kept, other, engines = second, first, (self._fallback.name, self._first.name)
         else:
@@ -97,12 +101,12 @@ class FallbackReader:
             warnings.append(f"engines disagree: {engines[1]} read {other.text!r}, kept {engines[0]}'s {kept.text!r}")
         return Chosen(kept.value, engines[0], warnings)
 
-    def _trigger(self, read: Interpreted[object]) -> str | None:
+    def _trigger(self, read: Interpreted[object]) -> Trigger | None:
         """Why ``read`` can't be trusted; None when it can."""
         if read.verdict != "valid":
             return read.verdict
         if read.confidence is None or read.confidence < self._min_confidence:
-            return f"confidence {read.confidence}"
+            return "low_confidence"
         return None
 
 

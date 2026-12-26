@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 from rapidfuzz import fuzz
 
-from uncharted_waters_ocr import tracing
+from uncharted_waters_ocr import metrics, tracing
 from uncharted_waters_ocr.models import Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine
 from uncharted_waters_ocr.validation import normalise
@@ -131,6 +131,7 @@ def _find_title_bar(image: Image, hsv: Image, engine: OcrEngine) -> list[Region]
         # A single-line read: full detection would upscale this thin strip many
         # times over and take a second.
         line = engine.read_line(image[bar.y : bar.y + bar.height, bar.x :])
+        metrics.record_read(engine.name)
         text = line.text if line else None
         confirmed = text is not None and _score(text, "Products Info") >= _LABEL_MIN_SCORE
         regions.append(Region("title_bar", bar, text, label="Products Info" if confirmed else None))
@@ -177,6 +178,7 @@ def _find_market_buttons(
     if labels is None and fallback is not None:
         with tracing.stage("fallback", reads=len(pair)):
             texts = [_read_button(image, box, fallback) for box in pair]
+        metrics.record_fallback("button_labels", reads=len(pair))
         labels = _market_labels([_button_label(text) for text in texts])
         reads += f"; {fallback.name} read {_quote_reads(texts)}"
     if labels is None:
@@ -227,6 +229,7 @@ def _read_button(image: Image, box: Box, engine: OcrEngine) -> str | None:
     inset_x = box.width // 10
     crop = image[box.y : box.y + box.height * 3 // 4, box.x + inset_x : box.x + box.width - inset_x]
     line = engine.read_line(crop)
+    metrics.record_read(engine.name)
     return line.text if line else None
 
 

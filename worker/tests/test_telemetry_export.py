@@ -1,7 +1,9 @@
-"""Sending the worker's traces, against a stand-in for the collector."""
+"""Sending the worker's traces and metrics, against a stand-in for the collector."""
 
 import io
 import logging
+import queue
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -13,7 +15,8 @@ import pytest
 
 from conftest import closed_port, log_entries
 from uncharted_waters_ocr.json_log import json_handler
-from uncharted_waters_ocr.trace_export import TraceExport
+from uncharted_waters_ocr.metrics import WorkerMetrics
+from uncharted_waters_ocr.telemetry_export import TelemetryExport
 from uncharted_waters_ocr.tracing import COLLECTOR_VARIABLE, collector_from_environment
 
 
@@ -57,13 +60,63 @@ def test_what_is_left_is_sent_when_the_worker_stops(log: io.StringIO) -> None:
         return 200
 
     with _collector(accept) as address:
-        export = TraceExport(address + "/")
+        export = TelemetryExport(address + "/")
         export.tracer.start_span("a span").end()
+        export.meter.create_counter("a.counter").add(1)
         export.close()
 
-    ((path, body),) = received
-    assert path == "/v1/traces"
-    assert b"a span" in body and b"service.name" in body and b"worker" in body
+    bodies = dict(received)
+    assert len(received) == 2 and bodies.keys() == {"/v1/traces", "/v1/metrics"}
+    assert b"a span" in bodies["/v1/traces"] and b"a.counter" in bodies["/v1/metrics"]
+    for body in bodies.values():
+        assert b"service.name" in body and b"worker" in body
+        # Several workers would otherwise send the same series.
+        assert b"service.instance.id" in body and socket.gethostname().encode() in body
+    assert log.getvalue() == ""
+
+
+def test_an_idle_worker_keeps_sending_its_metrics(log: io.StringIO, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OTEL_METRIC_EXPORT_INTERVAL", "20")  # milliseconds, instead of a minute
+    received: queue.Queue[tuple[str, bytes]] = queue.Queue()
+
+    def accept(path: str, body: bytes) -> int:
+        received.put((path, body))
+        return 200
+
+    with _collector(accept) as address:
+        export = TelemetryExport(address)
+        WorkerMetrics(export.meter, ["tessdata_fast"])
+
+        for _ in range(5):
+            path, body = received.get(timeout=10)
+            assert path == "/v1/metrics"
+            assert b"job.claims" in body and b"job.attempts" in body and b"internal_error" in body
+        export.close()
+
+    assert log.getvalue() == ""
+
+
+@pytest.mark.parametrize("hangs", [False, True], ids=["answers", "hangs"])
+def test_metrics_can_be_sent_at_once(hangs: bool, log: io.StringIO) -> None:
+    received: queue.Queue[bytes] = queue.Queue()
+    release = threading.Event()
+
+    def accept(path: str, body: bytes) -> int:
+        received.put(body)
+        if hangs:
+            release.wait(30)
+        return 200
+
+    with _collector(accept) as address:
+        export = TelemetryExport(address)
+        export.meter.create_counter("a.counter").add(1)
+        start = time.monotonic()
+        export.send_metrics()
+        assert time.monotonic() - start < 4, "the job has to go on"
+        assert b"a.counter" in received.get_nowait()
+        release.set()
+        export.close()
+
     assert log.getvalue() == ""
 
 
@@ -82,7 +135,7 @@ def test_failed_exports_are_logged_once_a_minute(log: io.StringIO, monkeypatch: 
             assert attempts.acquire(timeout=10), "the worker didn't try to send its traces"
 
     with _collector(refuse) as address:
-        export = TraceExport(address, clock=lambda: now)
+        export = TelemetryExport(address, clock=lambda: now)
         fail_to_send(4)
         # By the fourth attempt, the first three have been dealt with.
         (failure,) = log_entries(log.getvalue())
@@ -93,6 +146,30 @@ def test_failed_exports_are_logged_once_a_minute(log: io.StringIO, monkeypatch: 
         fail_to_send(2)
         assert len(log_entries(log.getvalue())) == 2
         export.close()
+
+
+def test_failures_to_send_metrics_share_the_limit(log: io.StringIO, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OTEL_METRIC_EXPORT_INTERVAL", "20")  # milliseconds, instead of a minute
+    attempts: dict[str, threading.Semaphore] = {
+        "/v1/metrics": threading.Semaphore(0), "/v1/traces": threading.Semaphore(0)
+    }  # fmt: skip
+
+    def refuse(path: str, body: bytes) -> int:
+        attempts[path].release()
+        return 400  # which isn't tried again
+
+    with _collector(refuse) as address:
+        export = TelemetryExport(address)
+        export.meter.create_counter("a.counter").add(1)
+        for _ in range(3):
+            assert attempts["/v1/metrics"].acquire(timeout=10), "the worker didn't try to send its metrics"
+        export.tracer.start_span("a span").end()
+        export.close()
+        assert attempts["/v1/traces"].acquire(timeout=10), "the worker didn't try to send its traces"
+
+    (failure,) = log_entries(log.getvalue())
+    assert (failure["msg"], failure["level"]) == ("sending metrics failed", "WARN")
+    assert "400" in failure["error"]
 
 
 @pytest.mark.parametrize("hangs", [False, True], ids=["refuses connections", "hangs"])
@@ -109,7 +186,7 @@ def test_a_collector_that_cannot_be_reached_delays_nothing(
         return 200
 
     with _collector(hang) if hangs else closed_port() as address:
-        export = TraceExport(address)
+        export = TelemetryExport(address)
         start = time.monotonic()
         for _ in range(500):
             export.tracer.start_span("a span").end()

@@ -188,7 +188,7 @@
       "gridPos": {
         "x": 12,
         "y": 1,
-        "w": 12,
+        "w": 8,
         "h": 5
       },
       "datasource": {
@@ -244,6 +244,62 @@
         "colorMode": "value",
         "graphMode": "area",
         "textMode": "auto"
+      }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Uploaded files",
+      "description": "Total size of the images and videos in media/. They are kept until someone deletes the upload.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(media_stored_bytes{deployment_environment_name=\"$environment\"})",
+          "legendFormat": "",
+          "interval": "1m",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 5
       }
     },
     {

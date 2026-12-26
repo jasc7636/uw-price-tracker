@@ -21,7 +21,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors, the access log, and the trace and metrics of each request. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
-| `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. |
+| `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. Also measures the queue and the stored files. |
 | `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
 | `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
@@ -72,7 +72,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every API request is recorded as an Open
 
 - **A request's span** is named after its method and route pattern, for example `GET /api/v1/prices`. It has the method, the route and the status, and is an error when the status is a 5xx.
 - **Each database query is a span below it,** named after its first word, with the statement's text. It lasts until the last row is read. A failed one is an error with Postgres's error code. `BEGIN` and `COMMIT` are queries too.
-- **Not traced:** the health check, the web app's files, the media cleanup and the migrations.
+- **Not traced:** the health check, the web app's files, the media cleanup, the migrations and the query for the queue's metrics.
 - **An upload's trace goes on in the worker.** The server stores the request's trace context with each job, in the column `jobs.trace_context`, in the W3C's `traceparent` format. It is null when no trace is recorded. `claim_job` returns it, and the worker adds its spans to the trace (see the [worker README](../worker/README.md), "Traces").
 - **Never recorded:** the URL, the query string, headers, the client's address, the arguments of a query, and the text of an error, which can quote values. The log has the error's text.
 - **Trace headers sent by a client are ignored:** every request starts a new trace.
@@ -80,7 +80,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every API request is recorded as an Open
 
 ## Metrics
 
-With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the collector, once a minute. Without it, nothing is measured. The dashboard is `../deploy/grafana/dashboards/server.json`. In Grafana, the names have underscores instead of dots, and an ending for the unit and the kind of metric:
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the collector, once a minute. Without it, nothing is measured. Most of them are in the dashboard `../deploy/grafana/dashboards/server.json`, those of the queue and the workers in `worker.json`, and the size of the uploaded files in `host.json`. In Grafana, the names have underscores instead of dots, and an ending for the unit and the kind of metric:
 
 | Metric | Name in Grafana | Labels |
 | ------ | --------------- | ------ |
@@ -89,6 +89,10 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the col
 | `api.problems`: requests answered with a problem | `api_problems_total` | `problem_type`, for example `queue-full`; `too-many-requests` is the limit for creating alliances |
 | `upload.files`: uploaded files by what became of them | `upload_files_total` | `outcome`: `accepted`, `duplicate`, or the reason of a rejected one, for example `file_too_large` |
 | `upload.file.size`: accepted files, without duplicates | `upload_file_size_bytes_count`, `…_sum`, `…_bucket` | `kind`: `image` or `video` |
+| `queue.jobs`: jobs in the queue | `queue_jobs` | `state`: `waiting` or `processing` |
+| `queue.oldest_waiting.age`: time since the oldest waiting job was queued, 0 without one | `queue_oldest_waiting_age_seconds` | |
+| `media.stored`: total size of the uploaded files | `media_stored_bytes` | |
+| `workers.configured`: `WORKER_COUNT` | `workers_configured` | |
 | `db.client.connection.count`, `….max`: the server's connection pool | `db_client_connection_count`, `db_client_connection_max` | `db_client_connection_state`: `idle` or `used` (only the count) |
 | `db.client.connection.waits`, `….wait_duration`: queries that found no free connection, and the total time they waited | `db_client_connection_waits_total`, `db_client_connection_wait_duration_seconds_total` | |
 | `go.…`: memory, goroutines and settings of the Go runtime | `go_memory_used_bytes`, `go_goroutine_count`, … | `go_memory_type` (only the memory in use) |
@@ -97,6 +101,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the col
 - **Requests** are the same ones that are traced: not the health check and not the web app's files. One bucket ends at 2 seconds, which is when a request for prices or routes counts as slow.
 - **The counters of failures, problems and files start at zero** for each value of their labels, so that the first one shows as an increase. One within the first minute after a start can still be missed, because that is when the first values are sent. Requests by status don't start at zero: an operation's first request with a new status doesn't show in a rate. To count failed requests, use `api_failures_total`.
 - **Files are counted when the answer lists them,** also when every one of them was rejected. An upload that was turned away, for example because the queue was full, or that broke off counts only as a problem.
+- **The four figures from `queue.jobs` to `workers.configured`** are taken when metrics are sent: the first three with one query, `workers.configured` from the setting. A job whose lease has run out counts as `waiting`, and its age is still the time since the upload. When the database doesn't answer within 2 seconds, all four are left out, which is logged as `measuring the queue failed`. Prometheus shows the last value for up to five more minutes.
 - **The app doesn't wait for the collector here either.** Failures are logged as `sending metrics failed`. Each value is the total since the server's start, so a failure only leaves a gap. What was counted since the last successful time is lost if the server stops before the next one.
 
 ## Access
@@ -270,7 +275,7 @@ Environment variables:
 | `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
 | `DEBUG_DB_PASSWORD` | empty | Password of the read-only database role `uw_debug`, with the same rules as `WORKER_DB_PASSWORD`; see "Debug role". Empty: nobody can log in as this role. |
 | `MEDIA_DIR`        | required | Folder for uploaded files. |
-| `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue. |
+| `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue, and is sent as a metric. |
 | `ALLIANCE_CREATE_MAX_PER_HOUR` | `5` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
 | `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |
 | `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |

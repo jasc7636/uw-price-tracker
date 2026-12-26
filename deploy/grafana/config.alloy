@@ -1,8 +1,8 @@
 // The collector: reads the logs of the stack's containers through the Docker
 // proxy, removes what must not leave the host, and sends the rest to Grafana
 // Cloud, together with metrics of the host and the containers. See README.md in
-// this folder. The server and the workers send their traces to it directly, and
-// the server also its metrics.
+// this folder. The server and the workers send their traces and metrics to it
+// directly.
 
 // ---- Which containers ----
 
@@ -242,11 +242,13 @@ otelcol.processor.transform "apps" {
 		]
 	}
 
+	// The instance tells several workers apart, which would otherwise send
+	// different values for the same series.
 	metric_statements {
 		context    = "resource"
 		statements = [
 			`set(resource.attributes["deployment.environment.name"], "` + sys.env("OBSERVABILITY_ENVIRONMENT") + `")`,
-			`keep_keys(resource.attributes, ["service.name", "deployment.environment.name"])`,
+			`keep_keys(resource.attributes, ["service.name", "service.instance.id", "deployment.environment.name"])`,
 		]
 	}
 

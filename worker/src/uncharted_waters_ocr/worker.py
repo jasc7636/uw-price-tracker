@@ -24,8 +24,8 @@ environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) o
 ``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
 (default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50),
 ``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_MAX_OCR_FRAMES`` (default 150), ``RULES_FILE`` and
-``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector that gets the jobs' traces (default none; see
-``uncharted_waters_ocr.tracing``).
+``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector that gets the jobs' traces and the worker's metrics
+(default none; see ``uncharted_waters_ocr.tracing`` and ``uncharted_waters_ocr.metrics``).
 
 Both engines are loaded once at start-up: ``OCR_ENGINE`` reads every patch, and RapidOCR
 reads again the patches it can't be trusted on (see ``uncharted_waters_ocr.fallback``).
@@ -45,14 +45,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 import psycopg
+from opentelemetry.metrics import NoOpMeter
 from opentelemetry.trace import NoOpTracer, Tracer
 from psycopg.types.json import Jsonb
 
 from uncharted_waters_ocr import json_log, tracing
 from uncharted_waters_ocr.json_log import log_fields
+from uncharted_waters_ocr.metrics import Outcome, WorkerMetrics
 from uncharted_waters_ocr.observation import ProcessingError
 from uncharted_waters_ocr.result_document import ResultDocument
 
@@ -70,10 +72,6 @@ FALLBACK_ENGINE = "rapidocr"
 
 POLL_SECONDS = (10.0, 30.0)
 """The loop polls at a random interval in this range when no notification arrives."""
-
-type Outcome = Literal["done", "unreadable", "internal_error", "taken_over"]
-"""How an attempt at a job ended. ``taken_over`` means that another worker has the job by now,
-so this one's result was dropped."""
 
 
 class Processor(Protocol):
@@ -101,7 +99,7 @@ class JobLoop:
     """Claims jobs on ``conn`` (an autocommit connection as the worker role) and processes them.
 
     ``tracer`` records each job as part of its upload's trace, by default not at all. ``engine``
-    is the name of the OCR engine there.
+    is the name of the OCR engine there. ``metrics`` counts and measures them, by default not at all.
     """
 
     def __init__(
@@ -113,6 +111,7 @@ class JobLoop:
         lease: timedelta = DEFAULT_LEASE,
         engine: str = "",
         tracer: Tracer | None = None,
+        metrics: WorkerMetrics | None = None,
     ) -> None:
         if not conn.autocommit:
             raise ValueError("the job loop needs an autocommit connection")
@@ -123,12 +122,15 @@ class JobLoop:
         self._lease = lease
         self._engine = engine
         self._tracer = NoOpTracer() if tracer is None else tracer
+        self._metrics = WorkerMetrics(NoOpMeter("none")) if metrics is None else metrics
 
     def run_once(self) -> bool:
         """Claim and finish one job. Returns False when no job was waiting."""
         job = self._claim()
         if job is None:
             return False
+        start = time.perf_counter()
+        self._metrics.claimed(job.attempt)
         ids: dict[str, str | int] = {
             "job_id": job.job_id, "attempt": job.attempt, "observation_id": job.observation_id
         }  # fmt: skip
@@ -138,6 +140,7 @@ class JobLoop:
                 self._tracer, job.trace_context, waiting_since, ids | {"kind": job.kind, "engine": self._engine}
             ) as attempt,
             log_fields(**ids, **tracing.log_ids(attempt)),
+            self._metrics.current(),
         ):
             log.info("job started")
             try:
@@ -146,6 +149,7 @@ class JobLoop:
                 # Neither the result nor a failure can be stored; the job's lease runs out.
                 log.warning("the database connection was lost during the job", extra={"error": str(exc)})
                 raise
+            self._metrics.ended(job.kind, outcome, time.perf_counter() - start)
             attempt.set_attribute("outcome", outcome)
             if outcome in ("unreadable", "internal_error"):
                 tracing.mark_failed(attempt)
@@ -285,11 +289,12 @@ def main() -> int:
     pipeline = Pipeline(engine, None, rules, fallback=fallback, min_confidence=min_confidence)
     processor = ObservationProcessor(pipeline, video)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
-    export = None
+    export = metrics = None
     if collector is not None:
-        from uncharted_waters_ocr.trace_export import TraceExport
+        from uncharted_waters_ocr.telemetry_export import TelemetryExport
 
-        export = TraceExport(collector)
+        export = TelemetryExport(collector)
+        metrics = WorkerMetrics(export.meter, [e.name for e in (engine, fallback) if e is not None], export.send_metrics)
 
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -317,6 +322,7 @@ def main() -> int:
                     worker_id,
                     engine=engine.name,
                     tracer=None if export is None else export.tracer,
+                    metrics=metrics,
                 ).run_forever(stop)
         except psycopg.OperationalError as exc:
             log.warning("database connection lost; reconnecting in 5 s", extra={"error": str(exc)})

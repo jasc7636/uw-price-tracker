@@ -8,12 +8,13 @@ the worker role) and the ``tessdata_fast`` engine. Skipped with a reason otherwi
 import io
 import logging
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import time
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -29,9 +32,12 @@ from opentelemetry.trace import StatusCode
 from conftest import IMGS, REPO_ROOT, closed_port, log_entries, requires_engine
 from videos import read_image, write_video
 from uncharted_waters_ocr.json_log import json_handler
+from uncharted_waters_ocr.metrics import WorkerMetrics
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
+from uncharted_waters_ocr.ocr import Image, TextLine, build_engine
+from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.result_document import ResultDocument
-from uncharted_waters_ocr.trace_export import TraceExport
+from uncharted_waters_ocr.telemetry_export import TelemetryExport
 from uncharted_waters_ocr.worker import JobLoop, Processor
 
 SCREENSHOT = IMGS / "Screenshot_20251103-174706.png"
@@ -131,9 +137,6 @@ def _queue_media(
 @pytest.fixture(scope="module")
 def processor() -> ObservationProcessor:
     """The observation processor as the worker builds it, with the tessdata_fast engine."""
-    from uncharted_waters_ocr.ocr import build_engine
-    from uncharted_waters_ocr.pipeline import Pipeline
-
     return ObservationProcessor(Pipeline(build_engine("tessdata_fast")))
 
 
@@ -520,7 +523,8 @@ def test_every_attempt_continues_the_uploads_trace(database: Database, tmp_path:
     (wait,) = traces.named("wait in queue")
     assert wait.parent is not None and f"{wait.parent.span_id:016x}" == UPLOAD_SPAN
     assert f"{_ids(wait)[0]:032x}" == UPLOAD_TRACE
-    assert wait.start_time and wait.end_time and 30 <= (wait.end_time - wait.start_time) / 1e9 < 60
+    # Postgres's clock, which the wait starts by, can differ a little from this one.
+    assert wait.start_time and wait.end_time and 29 <= (wait.end_time - wait.start_time) / 1e9 < 60
     assert wait.end_time == first.start_time
     assert _attributes(wait)["observation_id"] == observation_id
 
@@ -582,9 +586,6 @@ def test_a_videos_spans_are_the_choice_of_frames_and_each_frame_read(
 
 
 def test_the_fallbacks_reads_are_one_span(database: Database, tmp_path: Path, traces: Traces) -> None:
-    from uncharted_waters_ocr.ocr import build_engine
-    from uncharted_waters_ocr.pipeline import Pipeline
-
     engine = build_engine("tessdata_fast")
     # Nothing is that certain, so every patch that isn't cut off is read again.
     pipeline = Pipeline(engine, fallback=engine, min_confidence=1.0)
@@ -607,12 +608,43 @@ class _Empty:
         )
 
 
+class _BrokenEngine:
+    """An OCR engine with a bug."""
+
+    name = "broken"
+
+    def read_block(self, image: Image) -> list[TextLine]:
+        raise TypeError("a bug in the engine")
+
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
+        raise TypeError("a bug in the engine")
+
+
+def _queue_job_that_ends(database: Database, media_dir: Path, tmp_path: Path, case: str) -> Processor | None:
+    """Queue a job for one of the ways it can end. Returns the processor for it; None for the real one."""
+    if case.startswith("broken"):
+        broken = tmp_path / case
+        broken.write_bytes(b"neither an image nor a video")
+        kind = "video" if broken.suffix == ".mov" else "image"
+        _queue_media(database.admin_url, media_dir, broken, kind, "image/png", UPLOAD)
+    else:
+        _queue_screenshot(database.admin_url, media_dir, SCREENSHOT, UPLOAD)
+    if case == "missing":
+        shutil.rmtree(media_dir)
+    stand_ins: dict[str, Processor] = {
+        "empty": _Empty(), "bug": _Broken(), "ocr bug": ObservationProcessor(Pipeline(_BrokenEngine())),
+        "refused": _OversizedPrice(), "overtaken": _Overtaken(database.admin_url),
+    }  # fmt: skip
+    return stand_ins.get(case)
+
+
 @pytest.mark.parametrize(
-    ("file", "outcome", "failed_spans"),
+    ("case", "outcome", "failed_spans"),
     [
         ("broken.png", "unreadable", ["job attempt", "load", "read image"]),
         ("broken.mov", "unreadable", ["choose frames", "job attempt"]),
         ("bug", "internal_error", ["job attempt"]),
+        ("ocr bug", "internal_error", ["classify", "job attempt", "read image"]),
         ("refused", "internal_error", ["job attempt", "save result"]),
         ("missing", "internal_error", ["job attempt"]),
         ("overtaken", "taken_over", []),
@@ -623,25 +655,14 @@ def test_a_jobs_span_tells_how_it_ended(
     processor: ObservationProcessor,
     tmp_path: Path,
     traces: Traces,
-    file: str,
+    case: str,
     outcome: str,
     failed_spans: list[str],
 ) -> None:
     media_dir = tmp_path / "media"
-    if file.startswith("broken"):
-        broken = tmp_path / file
-        broken.write_bytes(b"neither an image nor a video")
-        kind = "video" if broken.suffix == ".mov" else "image"
-        _queue_media(database.admin_url, media_dir, broken, kind, "image/png", UPLOAD)
-    else:
-        _queue_screenshot(database.admin_url, media_dir, SCREENSHOT, UPLOAD)
-    if file == "missing":
-        shutil.rmtree(media_dir)
-    stand_ins: dict[str, Processor] = {
-        "bug": _Broken(), "refused": _OversizedPrice(), "overtaken": _Overtaken(database.admin_url)
-    }  # fmt: skip
+    stand_in = _queue_job_that_ends(database, media_dir, tmp_path, case)
 
-    _run_traced(database, stand_ins.get(file, processor), media_dir, traces, lease=timedelta(seconds=1))
+    _run_traced(database, stand_in or processor, media_dir, traces, lease=timedelta(seconds=1))
 
     (attempt,) = traces.named("job attempt")
     assert _attributes(attempt)["outcome"] == outcome
@@ -689,7 +710,7 @@ def test_a_jobs_log_lines_carry_its_trace_and_span_id(
 def test_jobs_are_processed_while_the_collector_cannot_be_reached(database: Database, tmp_path: Path) -> None:
     observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, UPLOAD)
     with closed_port() as address:
-        export = TraceExport(address)
+        export = TelemetryExport(address)
 
         with psycopg.connect(database.worker_url, autocommit=True) as conn:
             start = time.monotonic()
@@ -699,3 +720,211 @@ def test_jobs_are_processed_while_the_collector_cannot_be_reached(database: Data
         export.close()
 
     assert _observation(database.admin_url, observation_id) == ("done", None)
+
+
+class Measured:
+    """What the worker counted and measured in a test."""
+
+    def __init__(self, engines: Sequence[str] = ("tessdata_fast",)) -> None:
+        self._reader = InMemoryMetricReader()
+        provider = MeterProvider([self._reader], shutdown_on_exit=False)
+        self.sent: list[dict[tuple[object, ...], int]] = []
+        """The claims of each time that the metrics were sent at once."""
+        self.metrics = WorkerMetrics(
+            provider.get_meter("test"), engines, send_now=lambda: self.sent.append(self.values("job.claims"))
+        )
+
+    def values(self, name: str) -> dict[tuple[object, ...], Any]:
+        """The values of a metric by those of its labels, which are sorted by name.
+
+        A counter's value is a number, a histogram's a data point.
+        """
+        data = self._reader.get_metrics_data()
+        points = [
+            point
+            for resource in (data.resource_metrics if data else [])
+            for scope in resource.scope_metrics
+            for metric in scope.metrics
+            if metric.name == name
+            for point in metric.data.data_points
+        ]
+        return {
+            tuple(value for _, value in sorted((point.attributes or {}).items())): getattr(point, "value", point)
+            for point in points
+        }
+
+    def counted(self, name: str) -> dict[tuple[object, ...], int]:
+        """Like ``values``, without those that are still zero."""
+        return {labels: value for labels, value in self.values(name).items() if value}
+
+
+def _run_measured(database: Database, processor: Processor, media_dir: Path, measured: Measured, **options: Any) -> None:
+    """One iteration of the loop, with its metrics in ``measured``."""
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        loop = JobLoop(conn, processor, media_dir, "test-worker", metrics=measured.metrics, **options)
+        assert loop.run_once() is True
+
+
+@pytest.mark.parametrize(
+    ("case", "kind", "outcome"),
+    [
+        ("empty", "image", "done"),
+        ("broken.png", "image", "unreadable"),
+        ("broken.mov", "video", "unreadable"),
+        ("bug", "image", "internal_error"),
+        ("ocr bug", "image", "internal_error"),
+        ("refused", "image", "internal_error"),
+        ("missing", "image", "internal_error"),
+        ("overtaken", "image", "taken_over"),
+    ],
+)
+def test_an_attempt_counts_under_its_outcome(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, case: str, kind: str, outcome: str
+) -> None:
+    measured = Measured()
+    stand_in = _queue_job_that_ends(database, tmp_path / "media", tmp_path, case)
+
+    _run_measured(database, stand_in or processor, tmp_path / "media", measured, lease=timedelta(seconds=1))
+
+    assert measured.counted("job.attempts") == {(kind, outcome): 1}
+    # Only finished jobs are timed: the others can end early, or late.
+    assert measured.values("job.duration").keys() == ({(kind,)} if outcome == "done" else set())
+
+
+def test_claims_are_counted_by_attempt_also_when_their_end_is_unknown(database: Database, tmp_path: Path) -> None:
+    measured = Measured()
+    media_dir = tmp_path / "media"
+    _queue_screenshot(database.admin_url, media_dir, SCREENSHOT)
+
+    with pytest.raises(psycopg.OperationalError):
+        _run_measured(database, _Disconnected(database.admin_url), media_dir, measured)
+    assert measured.counted("job.claims") == {(1,): 1}
+    assert measured.counted("job.attempts") == {}
+
+    with psycopg.connect(database.admin_url) as conn:
+        conn.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
+    _run_measured(database, _Empty(), media_dir, measured)
+    assert measured.counted("job.claims") == {(1,): 1, (2,): 1}
+    assert measured.counted("job.attempts") == {("image", "done"): 1}
+
+
+def test_the_last_attempt_is_reported_before_the_job_can_kill_the_worker(database: Database, tmp_path: Path) -> None:
+    measured = Measured()
+    assert measured.sent == [{(1,): 0, (2,): 0, (3,): 0}], "without the zeros, the first claim is no increase"
+    media_dir = tmp_path / "media"
+    _queue_screenshot(database.admin_url, media_dir, SCREENSHOT)
+
+    for attempt in (1, 2, 3):
+        with pytest.raises(psycopg.OperationalError):
+            _run_measured(database, _Disconnected(database.admin_url), media_dir, measured)
+        assert len(measured.sent) == (2 if attempt == 3 else 1)
+        with psycopg.connect(database.admin_url) as conn:
+            conn.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
+
+    assert measured.sent[1] == {(1,): 1, (2,): 1, (3,): 1}
+
+
+def test_a_jobs_duration_is_in_seconds(database: Database, tmp_path: Path) -> None:
+    measured = Measured()
+    _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT)
+
+    _run_measured(database, _SlowProcessor(database.worker_url, seconds=0.5), tmp_path / "media", measured)
+
+    duration = measured.values("job.duration")[("image",)]
+    assert duration.count == 1 and 0.5 <= duration.sum < 10
+
+
+def test_counters_start_at_zero() -> None:
+    measured = Measured(["tessdata_fast", "rapidocr"])
+
+    assert measured.values("job.attempts") == {
+        (kind, outcome): 0
+        for kind in ("image", "video")
+        for outcome in ("done", "unreadable", "internal_error", "taken_over")
+    }
+    assert measured.values("job.claims") == {(1,): 0, (2,): 0, (3,): 0}
+    assert measured.values("ocr.reads") == {("tessdata_fast",): 0, ("rapidocr",): 0}
+    assert measured.values("ocr.fallback.reads") == {
+        (trigger,): 0 for trigger in ("no_text", "unparsed", "invalid", "low_confidence", "button_labels")
+    }
+
+
+class _Engine:
+    """``tessdata_fast`` under another name. It counts its reads and can be made to spoil them."""
+
+    def __init__(self, name: str, spoil: Callable[[TextLine], TextLine | None] = lambda line: line) -> None:
+        self.name = name
+        self.reads = 0
+        self._engine = build_engine("tessdata_fast")
+        self._spoil = spoil
+
+    def read_block(self, image: Image) -> list[TextLine]:
+        self.reads += 1
+        return [spoilt for line in self._engine.read_block(image) if (spoilt := self._spoil(line))]
+
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
+        self.reads += 1
+        line = self._engine.read_line(image, allowlist, white_text)
+        return line and self._spoil(line)
+
+
+def _measured_with(database: Database, tmp_path: Path, file: Path, kind: str, first: _Engine, second: _Engine) -> Measured:
+    """What reading ``file`` with the two engines gives."""
+    measured = Measured([first.name, second.name])
+    _queue_media(database.admin_url, tmp_path / "media", file, kind, "image/png")
+    processor = ObservationProcessor(Pipeline(first, fallback=second, min_confidence=0.5))
+    _run_measured(database, processor, tmp_path / "media", measured)
+    assert measured.counted("job.attempts") == {(kind, "done"): 1}
+    return measured
+
+
+def test_reads_are_counted_by_engine_with_their_confidence(database: Database, tmp_path: Path) -> None:
+    first, second = _Engine("first"), _Engine("second")
+
+    measured = _measured_with(database, tmp_path, SCREENSHOT, "image", first, second)
+
+    assert measured.values("ocr.reads") == {("first",): first.reads, ("second",): second.reads}
+    assert first.reads > 5
+    confidence = measured.values("ocr.confidence")[("first",)]
+    # The labels that tell which screen it is aren't rated.
+    assert 5 < confidence.count < first.reads
+    assert 0.5 < confidence.sum / confidence.count <= 1 and confidence.max <= 1
+
+
+@pytest.mark.parametrize(
+    ("trigger", "spoil"),
+    [
+        ("no_text", lambda line: None),
+        ("unparsed", lambda line: replace(line, text="~")),
+        ("invalid", lambda line: replace(line, text=re.sub(r"\d+%", "999%", line.text))),
+        ("low_confidence", lambda line: replace(line, confidence=0.3)),
+    ],
+)
+def test_fallback_reads_are_counted_by_their_trigger(
+    database: Database, tmp_path: Path, trigger: str, spoil: Callable[[TextLine], TextLine | None]
+) -> None:
+    second = _Engine("second")
+
+    measured = _measured_with(database, tmp_path, SCREENSHOT, "image", _Engine("first", spoil), second)
+
+    triggers = measured.counted("ocr.fallback.reads")
+    # The classifier reads both buttons again when they say nothing it knows.
+    buttons = 2 if trigger in ("no_text", "unparsed") else 0
+    assert triggers.pop(("button_labels",), 0) == buttons
+    assert triggers.keys() == {(trigger,)}
+    assert triggers[(trigger,)] + buttons == second.reads
+
+
+def test_the_time_of_each_stage_is_measured_once_per_image_or_frame(database: Database, tmp_path: Path) -> None:
+    video = tmp_path / "recording.mp4"
+    write_video(video, [read_image(IMGS / "Screenshot_20250403-212831.png"), read_image(IMGS / "Screenshot_20250403-212847.png")])
+
+    measured = _measured_with(
+        database, tmp_path, video, "video", _Engine("first", lambda line: None), _Engine("second")
+    )
+
+    stages = measured.values("ocr.stage.duration")
+    assert {stage: value.count for (stage,), value in stages.items()} == {
+        "classify": 2, "segment": 2, "ocr": 2, "fallback": 2
+    }  # fmt: skip
+    assert 0 < stages[("ocr",)].sum < measured.values("job.duration")[("video",)].sum

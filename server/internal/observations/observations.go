@@ -2,7 +2,8 @@
 // in Postgres. The OCR workers fill in the readings through the database's
 // queue functions (claim_job, complete_job, fail_job); this package creates
 // observations with their jobs, reads them back, and applies the edits and
-// deletions of uploaders and admins.
+// deletions of uploaders and admins. It also measures the queue and the stored
+// files.
 package observations
 
 import (

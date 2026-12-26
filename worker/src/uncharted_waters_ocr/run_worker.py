@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from types import FrameType
 from typing import Any
 
-from uncharted_waters_ocr.json_log import JOB_FIELDS, TRACE_EXPORT_LOGGER, configure, json_line
+from uncharted_waters_ocr.json_log import JOB_FIELDS, TELEMETRY_EXPORT_LOGGER, configure, json_line
 
 _COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 _LINE_START = '{"time": '
@@ -46,7 +46,7 @@ class _Output:
             text = text[start:]
         entry = _log_entry(text)
         if entry is not None:
-            if entry.get("logger") != TRACE_EXPORT_LOGGER:
+            if entry.get("logger") != TELEMETRY_EXPORT_LOGGER:
                 # The line with the outcome is the last one of a job.
                 self._job = {} if "outcome" in entry else {name: entry[name] for name in JOB_FIELDS if name in entry}
             _write(text)

@@ -53,6 +53,8 @@ func (h *harness) measurements() map[string][]measurement {
 				values = numbers(data.DataPoints)
 			case metricdata.Gauge[int64]:
 				values = numbers(data.DataPoints)
+			case metricdata.Gauge[float64]:
+				values = numbers(data.DataPoints)
 			case metricdata.Histogram[int64]:
 				values = histograms(data.DataPoints)
 			case metricdata.Histogram[float64]:
@@ -411,7 +413,7 @@ func TestMetricsHaveNoLabelsButTheKnownOnes(t *testing.T) {
 	h.do(request{method: "GET", path: "/observations/" + id, bearer: a.memberToken()})
 
 	known := []string{
-		"http.request.method", "http.route", "http.response.status_code", "problem.type", "outcome", "kind",
+		"http.request.method", "http.route", "http.response.status_code", "problem.type", "outcome", "kind", "state",
 		"db.client.connection.state", "go.memory.type",
 	}
 	for name, values := range h.measurements() {

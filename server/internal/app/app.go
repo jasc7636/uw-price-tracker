@@ -98,6 +98,10 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	obsStore := observations.NewStore(pool, gameRules)
+	if err := obsStore.WatchQueue(tel.Meter(), cfg.WorkerCount, logger); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("telemetry: %w", err)
+	}
 	apiHandler, err := httpapi.NewHandler(httpapi.Options{
 		Store:        store,
 		Observations: obsStore,
@@ -228,9 +232,10 @@ func NewAdminLink(ctx context.Context, cfg Config, allianceID string) (string, e
 // Handler serves the whole site.
 func (a *App) Handler() http.Handler { return a.handler }
 
-// Close releases the database connections and sends the traces and
-// metrics that are left, for a few seconds at most.
+// Close sends the traces and metrics that are left, for a few seconds at
+// most, and releases the database connections. Some of the metrics are read
+// from the database, so it needs them until then.
 func (a *App) Close() {
-	a.pool.Close()
 	a.telemetry.Close()
+	a.pool.Close()
 }

@@ -106,7 +106,7 @@ def test_a_failure_to_send_traces_during_a_job_does_not_end_it() -> None:
 import threading
 with job:
     log.info("job started")
-    failed = logging.getLogger(json_log.TRACE_EXPORT_LOGGER).warning
+    failed = logging.getLogger(json_log.TELEMETRY_EXPORT_LOGGER).warning
     sender = threading.Thread(target=failed, args=["sending traces failed"])  # which knows no job
     sender.start()
     sender.join()

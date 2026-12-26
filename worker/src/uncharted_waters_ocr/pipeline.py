@@ -122,6 +122,8 @@ class Pipeline:
         except Exception as exc:
             log.debug("failed to process %s", path, exc_info=True)
             result.errors.append(f"{type(exc).__name__}: {exc}")
+            if not isinstance(exc, ImageLoadError):
+                result.bug = exc
         result.timings.total = _ms_since(start)
         return result
 
@@ -326,9 +328,9 @@ def _load_image(path: Path) -> Image:
 
 @contextmanager
 def _stage(result: ImageResult, name: Literal["load", "classify", "segment", "ocr"]) -> Iterator[None]:
-    """Add the time spent inside to a stage of ``result``, and to the stage's span while a job is traced.
+    """Add the time spent inside to a stage of ``result``, and to the stage's span and metrics during a job.
 
-    Every block of the stage ``ocr`` reads one patch. A block that fails counts only for the span.
+    Every block of the stage ``ocr`` reads one patch. A block that fails counts only for the span and the metrics.
     """
     start = time.perf_counter()
     with tracing.stage(name, reads=1 if name == "ocr" else 0):

@@ -17,7 +17,7 @@ them. A failed span only says that it failed; the log has the reason.
 
 Code that a job runs calls ``span``, ``image_span`` and ``stage`` without knowing about the job.
 Outside a job, as in the command-line tool, they do nothing. This module needs only
-OpenTelemetry's API; ``trace_export`` sends the spans.
+OpenTelemetry's API; ``telemetry_export`` sends the spans.
 """
 
 import os
@@ -32,6 +32,8 @@ from urllib.parse import urlsplit
 from opentelemetry.context import Context
 from opentelemetry.trace import NoOpTracer, Span, SpanKind, StatusCode, Tracer, format_span_id, format_trace_id
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+from uncharted_waters_ocr import metrics
 
 COLLECTOR_VARIABLE = "OTEL_EXPORTER_OTLP_ENDPOINT"
 
@@ -57,7 +59,7 @@ _stages: ContextVar[dict[str, _StageTime] | None] = ContextVar("stages", default
 
 
 def collector_from_environment() -> str | None:
-    """``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector's address; None when no traces are recorded.
+    """``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector's address; None when neither traces nor metrics are recorded.
 
     Raises ``ValueError`` when it isn't the address of an HTTP server.
     """
@@ -111,7 +113,10 @@ def span(name: str, **attributes: str | int) -> Iterator[Span]:
 
 @contextmanager
 def image_span(name: str, **attributes: str | int) -> Iterator[Span]:
-    """The span of reading one image, with a span below it for each ``stage`` that ran inside."""
+    """The span of reading one image, with a span below it for each ``stage`` that ran inside.
+
+    The stages' times also go into the worker's metrics.
+    """
     stages: dict[str, _StageTime] = {}
     token = _stages.set(stages)
     try:
@@ -125,6 +130,7 @@ def image_span(name: str, **attributes: str | int) -> Iterator[Span]:
                     if spent.failed:
                         mark_failed(below)
                     below.end(spent.started_at + spent.nanoseconds)
+                    metrics.record_stage(stage_name, spent.nanoseconds / 1e9)
     finally:
         _stages.reset(token)
 

@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Screen = Literal["purchase", "sell", "products_info", "unknown"]
 
@@ -88,6 +88,8 @@ class PopupCityRow(BaseModel):
 class ImageResult(BaseModel):
     """Everything read from one screenshot."""
 
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
     file: str
     engine: str
     """The engine that reads everything first."""
@@ -109,4 +111,6 @@ class ImageResult(BaseModel):
     """Products Info popup."""
     warnings: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    bug: Exception | None = Field(default=None, exclude=True, repr=False)
+    """The exception behind ``errors``, unless the file is to blame. Not part of the output."""
     timings: Timings = Field(default_factory=Timings)

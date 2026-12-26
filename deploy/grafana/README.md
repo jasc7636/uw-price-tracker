@@ -1,6 +1,6 @@
 # Observability with Grafana Cloud
 
-A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host, the containers and the server, and a trace of every API request, which it gets from the server. The trace of an upload also has the work of the OCR worker. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
+A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host, the containers, the server and the workers, and a trace of every API request, which it gets from the server. The trace of an upload also has the work of the OCR worker. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
 
 | File                     | What it is |
 | ------------------------ | ---------- |
@@ -27,7 +27,7 @@ You need a Grafana Cloud stack, the free plan is enough, and an access token.
    GRAFANA_CLOUD_TOKEN=…
    ```
 
-4. Run `docker compose up -d`. It starts two more containers, `alloy` and `docker-proxy`, and creates the server and the workers anew, which now send their traces to `alloy`. The server sends its metrics there too.
+4. Run `docker compose up -d`. It starts two more containers, `alloy` and `docker-proxy`, and creates the server and the workers anew, which now send their traces and metrics to `alloy`.
 
 If a credential is missing, `alloy` stops and says which one in `docker compose logs alloy`. Docker then tries again, at least once a minute. The rest of the stack runs normally.
 
@@ -92,21 +92,22 @@ Grafana's documentation doesn't say whether a new stack's data sources have both
 
 | File        | Dashboard           | What it shows |
 | ----------- | ------------------- | ------------- |
-| `host.json` | Host and containers | CPU, memory, disk and network of the host. CPU, memory, network, start time and restarts per container. |
+| `host.json` | Host and containers | CPU, memory, disk and network of the host, and the size of the uploaded files. CPU, memory, network, start time and restarts per container. |
 | `server.json` | Server | Requests, failures and durations per API operation. Uploaded files by outcome and size, and refused requests. The server's database connections and Go runtime. |
+| `worker.json` | Worker and queue | How long the queue is and whether it moves, and how many workers run. Jobs by outcome, attempt and duration. The OCR's time per stage, confidence and fallback reads. |
 
-**Importing one:** in Grafana, open *Dashboards → New → Import* and upload the file. At the top of the dashboard, *Data source* has to be the stack's `…-prom`, and *Environment* switches between `local` and `production`. The Server dashboard also has *Traces* and *Logs*, for its links: the stack's `…-traces` and `…-logs`. New data takes about five minutes to show up everywhere.
+**Importing one:** in Grafana, open *Dashboards → New → Import* and upload the file. At the top of the dashboard, *Data source* has to be the stack's `…-prom`, and *Environment* switches between `local` and `production`. The Server dashboard also has *Traces* and *Logs*, for its links: the stack's `…-traces` and `…-logs`. The Worker and queue dashboard has *Traces*. New data takes about five minutes to show up everywhere.
 
-**From a panel to traces and logs:** in the Server dashboard, click a line of a panel in the row *Requests*. The menu opens the traces or the logs of that operation, or of that status, for the time range of the dashboard.
+**From a panel to traces and logs:** in the Server dashboard, click a line of a panel in the row *Requests*. The menu opens the traces or the logs of that operation, or of that status, for the time range of the dashboard. In the Worker and queue dashboard, the panels in the row *Jobs* open the traces of jobs of that kind, or of that attempt, and the number of internal errors opens theirs.
 
-**Small numbers are approximate.** Prometheus calculates increases from one value a minute and extends them to the edges of the time range, so 3 requests can show as 4. An operation's first request with a status it never had before isn't counted, but its first failure is.
+**Small numbers are approximate.** Prometheus calculates increases from one value a minute and extends them to the edges of the time range, so 3 requests can show as 4. An operation's first request with a status it never had before isn't counted, but its first failure is. The same goes for jobs: a worker's first job after a start is counted, but doesn't show in its processing time.
 
 **Changing one:**
 
 1. Change it in Grafana and save it.
 2. Open *Export* and download the JSON file. Leave *Share dashboard with another instance* off, because it would replace the data source.
 3. Overwrite the file in `dashboards/` with it, and check the difference with `git diff`. The `uid` has to stay the same.
-4. If it uses a new metric of the host or the containers, add that to the allow-list in `config.alloy` (`prometheus.relabel "metrics"`). Otherwise it isn't sent, and the smoke test fails. The server's own metrics need no entry.
+4. If it uses a new metric of the host or the containers, add that to the allow-list in `config.alloy` (`prometheus.relabel "metrics"`). Otherwise it isn't sent, and the smoke test fails. The metrics of the server and the workers need no entry.
 
 After a change to the file, for example by someone else, import it again. Grafana recognises the `uid`, warns that the dashboard exists and offers to overwrite it. The old version stays in its history.
 
@@ -126,7 +127,9 @@ They have the same labels `deployment_environment_name` and `service_name` as th
 - **Network traffic of the host** is in a single file, `/proc/1/net/dev`. It is the only thing the collector gets from the host.
 - **What the containers use** comes from Docker's statistics. The Docker proxy shows them as a page in Prometheus's format.
 
-**The server's metrics** come from the server itself, which sends them to the collector. They are described in the [server README](../../server/README.md), "Metrics".
+**The server's metrics** come from the server itself, which sends them to the collector. They are described in the [server README](../../server/README.md), "Metrics". The size of the uploaded files and the length of the queue are among them, because only the server can read them from the database.
+
+**The workers' metrics** come from the workers, and are described in the [worker README](../../worker/README.md), "Metrics". They also have the label `service_instance_id`, which tells several workers apart: the ID of the worker's container. It changes when the container is created anew, so for about five minutes the old and the new one both count as running.
 
 **No metric is left out for lack of privileges.** The usual way to container metrics, cAdvisor (which Alloy contains), isn't used: with Docker's current image store it needs containerd's socket, and whoever has that controls the host. With the older one it needs root's access to `/var/lib/docker`.
 
@@ -138,7 +141,8 @@ They have the same labels `deployment_environment_name` and `service_name` as th
 - **Caddy:** only time, level, message, method, host, path without the query, status, size, duration and error text. Lines that can't be parsed and requests to `/healthz` are dropped.
 - **Postgres:** everything except `DETAIL` lines, which can quote whole rows. If the collector can't join a message because it has very many lines, the rest of it is dropped too, because it could belong to a `DETAIL`. A statement that failed is sent as it was written: the app's own have placeholders instead of values, but one typed by hand, for example in `psql`, is sent with its values.
 - **Metrics of the host and the containers:** only those in the allow-list in `config.alloy`. Their labels are the names of the environment, services, containers, disks, file systems and network interfaces, and the number and mode of a CPU core.
-- **Metrics of the server:** everything it measures. The labels are the method, route pattern and status of requests, the type of a problem, the outcome and kind of uploaded files, and the state of database connections and memory. Nothing about a single alliance, upload or client.
+- **Metrics of the server:** everything it measures. The labels are the method, route pattern and status of requests, the type of a problem, the outcome and kind of uploaded files, and the state of jobs, database connections and memory. Nothing about a single alliance, upload or client.
+- **Metrics of the workers:** everything they measure. The labels are the ID of the worker's container, the kind of file, the outcome and attempt of jobs, the stage and engine of the OCR, and why something was read again. No texts or prices that were read.
 - **Traces of requests:** the method, route pattern, status and duration of every API request, and the text of its database queries with placeholders instead of values. No URLs, headers, addresses or error texts.
 - **Traces of jobs:** the IDs of the observation and the job, the attempt, the kind of file, the engine, the outcome, and how long each part took. No file names, no texts or prices that were read, and no error texts.
 - **Nothing else:** the output of `docker compose run` isn't sent, nor that of other containers on the host. Alloy's own usage statistics are off.
@@ -167,7 +171,7 @@ The app doesn't notice. The collector keeps up to 16 MiB of logs in memory, whic
 - they couldn't be sent for an hour, or
 - the memory was full and Docker rotated a log file (every 10 MB) before the collector could go on reading.
 
-Traces wait there too, for the same time. New ones are lost when that memory is full, or when the collector itself is down: the server doesn't send them again, and a worker only tries for 10 seconds. The server's metrics then have a gap, but their counts go on from the right number, unless the server stops in the meantime.
+Traces wait there too, for the same time. New ones are lost when that memory is full, or when the collector itself is down: the server doesn't send them again, and a worker only tries for 10 seconds. The metrics of the server and the workers then have a gap, but their counts go on from the right number, unless the server or the worker stops in the meantime.
 
 `docker compose logs` still has the lines. After a restart, the collector continues where it had stopped reading: lines that were waiting in memory are lost, and the last few before that can arrive twice.
 
@@ -186,4 +190,4 @@ docker compose up -d   # starts the collector again if .env switches it on
 
 It writes a few test lines into the logs of Caddy and Postgres. Lines that went to the stand-in aren't sent to Grafana Cloud later.
 
-It also checks that there are fewer than 5,000 metric series, half of what the free plan allows. The stack has about 350, and each further CPU core adds 8. Each API operation adds 16 for every status it answers with.
+It also checks that there are fewer than 5,000 metric series, half of what the free plan allows. The stack with one worker has about 450, and each further CPU core adds 8. Each API operation adds 16 for every status it answers with, and each further worker up to about 140.
