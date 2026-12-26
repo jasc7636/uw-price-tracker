@@ -16,6 +16,7 @@ import (
 
 	"uncharted-waters/server/internal/prices"
 	"uncharted-waters/server/internal/rules"
+	"uncharted-waters/server/internal/telemetry"
 )
 
 // JobsChannel is the notification channel that wakes waiting workers when
@@ -145,7 +146,8 @@ type Queued struct {
 // already has (by its hash, also earlier in files) isn't inserted: its
 // result is the existing observation, marked as a duplicate, and the caller
 // deletes its media file. The results are in the order of files, and the
-// jobs are queued in that order.
+// jobs are queued in that order. They store the trace context of ctx, so that
+// the workers continue the upload's trace.
 //
 // The new observations are covered by the edit token with the SHA-256
 // editTokenHash, which is stored only when there is at least one; Editable
@@ -159,6 +161,7 @@ type Queued struct {
 // observation.
 func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New, caps Caps, editTokenHash []byte) ([]Queued, error) {
 	queued := make([]Queued, len(files))
+	traceContext := telemetry.TraceContext(ctx)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT FROM alliances WHERE id = $1 FOR UPDATE", allianceID); err != nil {
 			return fmt.Errorf("locking the alliance: %w", err)
@@ -196,7 +199,8 @@ func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Ti
 				continue
 			}
 			if _, err := tx.Exec(ctx,
-				"INSERT INTO jobs (observation_id, alliance_id) VALUES ($1, $2)", f.ID, allianceID,
+				"INSERT INTO jobs (observation_id, alliance_id, trace_context) VALUES ($1, $2, nullif($3, ''))",
+				f.ID, allianceID, traceContext,
 			); err != nil {
 				return fmt.Errorf("inserting job: %w", err)
 			}

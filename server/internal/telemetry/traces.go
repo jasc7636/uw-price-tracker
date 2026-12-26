@@ -1,6 +1,6 @@
 // Package telemetry records the server's traces with OpenTelemetry. It holds
-// what isn't tied to HTTP: where traces go, the spans of database queries, and
-// the trace ID in log lines.
+// what isn't tied to HTTP: where traces go, the spans of database queries, the
+// trace ID in log lines, and the trace context that jobs store.
 package telemetry
 
 import (
@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
@@ -66,6 +67,14 @@ func (t *Traces) Tracer() trace.Tracer {
 		return noop.NewTracerProvider().Tracer(name)
 	}
 	return t.provider.Tracer(name)
+}
+
+// TraceContext returns the context of ctx's span in the W3C's traceparent
+// format, for a job that continues its trace. It is empty while tracing is off.
+func TraceContext(ctx context.Context) string {
+	carrier := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(ctx, carrier)
+	return carrier["traceparent"]
 }
 
 // Close sends the spans that are left, for a few seconds at most.

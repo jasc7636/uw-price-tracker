@@ -1,7 +1,7 @@
 // The collector: reads the logs of the stack's containers through the Docker
 // proxy, removes what must not leave the host, and sends the rest to Grafana
 // Cloud, together with metrics of the host and the containers. See README.md in
-// this folder. The server sends its traces to it directly.
+// this folder. The server and the workers send their traces to it directly.
 
 // ---- Which containers ----
 
@@ -215,7 +215,7 @@ otelcol.processor.transform "metrics" {
 	}
 }
 
-// ---- Traces, which the server sends ----
+// ---- Traces, which the server and the workers send ----
 
 otelcol.receiver.otlp "apps" {
 	http {
@@ -227,7 +227,7 @@ otelcol.receiver.otlp "apps" {
 	}
 }
 
-// The same names as for the logs. The server doesn't know its environment.
+// The same names as for the logs. The apps don't know their environment.
 otelcol.processor.transform "traces" {
 	error_mode = "propagate"
 
@@ -392,9 +392,8 @@ otelcol.exporter.otlphttp "grafana_cloud" {
 
 	// While Grafana Cloud can't be reached, up to 16 MiB wait in memory. When
 	// that is full, the collector stops reading and goes on later. Docker skips
-	// lines for it if a log file is rotated in the meantime. The server drops its
-	// traces then. What couldn't be
-	// sent for an hour is dropped.
+	// lines for it if a log file is rotated in the meantime. The server and the
+	// workers drop their traces then. What couldn't be sent for an hour is dropped.
 	sending_queue {
 		sizer             = "bytes"
 		queue_size        = 16777216

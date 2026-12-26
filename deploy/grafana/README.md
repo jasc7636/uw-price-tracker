@@ -1,6 +1,6 @@
 # Observability with Grafana Cloud
 
-A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host and the containers, and a trace of every API request, which it gets from the server. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
+A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host and the containers, and a trace of every API request, which it gets from the server. The trace of an upload also has the work of the OCR worker. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
 
 | File                     | What it is |
 | ------------------------ | ---------- |
@@ -27,15 +27,15 @@ You need a Grafana Cloud stack, the free plan is enough, and an access token.
    GRAFANA_CLOUD_TOKEN=…
    ```
 
-4. Run `docker compose up -d`. It starts two more containers, `alloy` and `docker-proxy`, and creates the server anew, which now sends its traces to `alloy`.
+4. Run `docker compose up -d`. It starts two more containers, `alloy` and `docker-proxy`, and creates the server and the workers anew, which now send their traces to `alloy`.
 
 If a credential is missing, `alloy` stops and says which one in `docker compose logs alloy`. Docker then tries again, at least once a minute. The rest of the stack runs normally.
 
 The first time, the collector also sends what Docker still has of the last 6 days. Grafana Cloud refuses lines older than a week.
 
-Set `COMPOSE_PROFILES` in `.env` or as an environment variable. With `docker compose --profile observability` instead, the server doesn't get the collector's address and records no traces.
+Set `COMPOSE_PROFILES` in `.env` or as an environment variable. With `docker compose --profile observability` instead, the server and the workers don't get the collector's address and record no traces.
 
-**Switching it off:** remove `COMPOSE_PROFILES` from `.env`. That alone doesn't stop containers that are already running, so remove them. The second command creates the server anew, without the collector's address:
+**Switching it off:** remove `COMPOSE_PROFILES` from `.env`. That alone doesn't stop containers that are already running, so remove them. The second command creates the server and the workers anew, without the collector's address:
 
 ```sh
 docker compose --profile observability rm --stop --force alloy docker-proxy
@@ -68,18 +68,22 @@ The first two choose the lines and go in the braces. The level and everything wi
 
 In *Explore*, choose the stack's `…-traces` data source. Every API request is a trace, named after its method and route pattern, with a span for each database query. What a span contains is in the [server README](../../server/README.md), "Traces".
 
+**The trace of an upload** goes on in the worker: the wait in the queue, each attempt at the job with the stages of the OCR, and the saved result. An upload of several files is one trace with several jobs. These spans are described in the [worker README](../../worker/README.md), "Traces".
+
 ```traceql
 {resource.service.name="server" && resource.deployment.environment.name="local"}
 {name="GET /api/v1/routes" && duration > 1s}
 {span.http.response.status_code >= 500}
+{span.observation_id="01MAQDRSJHT523PD3MCY6N3QS0"}
+{span.outcome="internal_error"}
 ```
 
-**From a log line to its trace:** each line that the server writes within a request has the trace's ID, both in the line and as the field `trace_id`. Grafana shows a link to the trace next to that field if the `…-logs` data source has a *derived field* for it.
+**From a log line to its trace:** each line that the server writes within a request, or a worker within a job, has the trace's ID, both in the line and as the field `trace_id`. Grafana shows a link to the trace next to that field if the `…-logs` data source has a *derived field* for it.
 
 **From a trace to its log lines:** the button *Logs for this span* appears if the `…-traces` data source has *Trace to logs* set up, with the tag `service.name` as `service_name` and *Filter by trace ID* on. By hand, it is this query:
 
 ```logql
-{service_name="server"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
+{service_name=~"server|worker"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
 ```
 
 Grafana's documentation doesn't say whether a new stack's data sources have both links already. If they don't, and can't be edited, create a copy of the data source with them.
@@ -127,7 +131,8 @@ They have the same labels `deployment_environment_name` and `service_name` as th
 - **Caddy:** only time, level, message, method, host, path without the query, status, size, duration and error text. Lines that can't be parsed and requests to `/healthz` are dropped.
 - **Postgres:** everything except `DETAIL` lines, which can quote whole rows. If the collector can't join a message because it has very many lines, the rest of it is dropped too, because it could belong to a `DETAIL`. A statement that failed is sent as it was written: the app's own have placeholders instead of values, but one typed by hand, for example in `psql`, is sent with its values.
 - **Metrics:** only those in the allow-list in `config.alloy`. Their labels are the names of the environment, services, containers, disks, file systems and network interfaces, and the number and mode of a CPU core.
-- **Traces:** the method, route pattern, status and duration of every API request, and the text of its database queries with placeholders instead of values. No URLs, headers, addresses or error texts.
+- **Traces of requests:** the method, route pattern, status and duration of every API request, and the text of its database queries with placeholders instead of values. No URLs, headers, addresses or error texts.
+- **Traces of jobs:** the IDs of the observation and the job, the attempt, the kind of file, the engine, the outcome, and how long each part took. No file names, no texts or prices that were read, and no error texts.
 - **Nothing else:** the output of `docker compose run` isn't sent, nor that of other containers on the host. Alloy's own usage statistics are off.
 
 All of it goes to the one address in `GRAFANA_CLOUD_OTLP_ENDPOINT`.
@@ -143,7 +148,7 @@ Whoever can use Docker's socket controls the host. So only `docker-proxy` has it
 
 **What it doesn't prevent:** a container's details include its environment variables. Someone who takes over the collector could read the passwords in them, but couldn't change or start anything in Docker.
 
-The server reaches the collector over the network `otlp`, which has no route to the internet. The collector accepts only traces there.
+The server and the workers reach the collector over the network `otlp`, which has no route to the internet. The collector accepts only traces there.
 
 The collector itself runs without root, privileged mode or extra capabilities. Neither `.env` nor the uploads are mounted into it.
 
@@ -154,7 +159,7 @@ The app doesn't notice. The collector keeps up to 16 MiB of logs in memory, whic
 - they couldn't be sent for an hour, or
 - the memory was full and Docker rotated a log file (every 10 MB) before the collector could go on reading.
 
-Traces wait there too, for the same time. New ones are lost when that memory is full, or when the collector itself is down: the server doesn't send them again.
+Traces wait there too, for the same time. New ones are lost when that memory is full, or when the collector itself is down: the server doesn't send them again, and a worker only tries for 10 seconds.
 
 `docker compose logs` still has the lines. After a restart, the collector continues where it had stopped reading: lines that were waiting in memory are lost, and the last few before that can arrive twice.
 

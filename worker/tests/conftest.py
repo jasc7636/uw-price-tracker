@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import socket
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -83,6 +86,14 @@ def log_entries(output: str) -> list[dict[str, Any]]:
         assert datetime.fromisoformat(entry["time"]).tzinfo, entry
         assert entry["level"] in ("INFO", "WARN", "ERROR") and entry["msg"], entry
     return entries
+
+
+@contextmanager
+def closed_port() -> Iterator[str]:
+    """The address of a port on this machine that refuses connections."""
+    with socket.socket() as reserved:  # bound but not listening
+        reserved.bind(("127.0.0.1", 0))
+        yield f"http://127.0.0.1:{reserved.getsockname()[1]}"
 
 
 def bundled_rules_data() -> dict[str, Any]:

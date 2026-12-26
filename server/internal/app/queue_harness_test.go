@@ -263,7 +263,9 @@ func (w *worker) claim() (job claimedJob, ok bool) {
 	return w.claimFor(5 * time.Minute)
 }
 
-// claimFor calls claim_job with the given lease.
+// claimFor calls claim_job with the given lease. It reads the columns that
+// workers read before jobs had a trace context, so every test that uses it
+// also shows that such a worker still works. See also mustClaimTraced.
 func (w *worker) claimFor(lease time.Duration) (job claimedJob, ok bool) {
 	w.t.Helper()
 	err := w.conn.QueryRow(context.Background(),

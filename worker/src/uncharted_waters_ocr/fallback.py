@@ -22,6 +22,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.ocr import OcrEngine, TextLine
 from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock, priced_good_from_lines, shows_placeholder
@@ -84,7 +85,8 @@ class FallbackReader:
         trigger = self._trigger(first)
         if self._fallback is None or partial or trigger is None:
             return Chosen(first.value, self._first.name)
-        second = read(self._fallback)
+        with tracing.stage("fallback", reads=1):
+            second = read(self._fallback)
         log.debug("fallback (%s): %r -> %r", trigger, first.text, second.text)
         if _better(second, first):
             kept, other, engines = second, first, (self._fallback.name, self._first.name)

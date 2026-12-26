@@ -105,7 +105,7 @@ A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 
 - `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
 - It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
 - It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
-- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`.
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces".
 
 ### Log format
 
@@ -120,6 +120,7 @@ The worker logs one JSON object per line on stderr, with the field names and lev
 | `time`, `level`, `msg` | on every line; the time is in UTC, the level is `INFO`, `WARN` or `ERROR` |
 | `logger` | the Python module or library that wrote the line, or `native` (see below) |
 | `job_id`, `attempt`, `observation_id` | on the lines written while a job is processed, also by libraries. A thread that a library starts itself is the exception |
+| `trace_id`, `span_id` | on the same lines, while traces are recorded: the trace of the upload, and the span of this attempt |
 | `outcome` | on the line `job finished`, a job's last one: `done`, `unreadable` (the file can't be decoded), `internal_error` (a bug, a missing file, or a document that the database refuses) or `taken_over` (another worker has the job, so this result was dropped). A job whose database connection is lost has no outcome: another worker takes it over later |
 | `error` | what went wrong, as text. For a document that the database refuses, only the main message and its `sqlstate`, because the details can quote whole rows |
 | `file` | the path of a media file that is missing |
@@ -131,14 +132,41 @@ The worker logs one JSON object per line on stderr, with the field names and lev
 
 `tests/test_run_worker.py` checks the process's output, exit code and signals. Its signal tests are skipped on Windows.
 
+### Traces
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set to the address of an OpenTelemetry collector that takes OTLP over HTTP, for example `http://alloy:4318`, the worker records each job and sends it there. Compose sets it when observability is on. Without it, nothing is recorded and no exporter is set up. An address that isn't an HTTP URL stops the worker at start-up with exit code 2.
+
+A job continues the trace of the upload request that queued it, so one view shows the request, the wait and the OCR. A job without a trace context, for example one queued while the server recorded no traces, starts a trace of its own.
+
+| Span | Meaning |
+| --- | --- |
+| `wait in queue` | from the upload to the first claim. Later attempts don't repeat it |
+| `job attempt` | one attempt at the job, below the upload's request |
+| `choose frames` | videos only: decoding the video and choosing the frames to read, with their number as `frames` |
+| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time |
+| `load`, `classify`, `segment`, `ocr` | below an image or frame: the stages that the result's `timings` have too. A frame has no `load` |
+| `fallback` | below an image or frame: the reads by the second engine, if there were any. Their time is part of `classify` or `ocr` too |
+| `save result` | storing the result document with `complete_job` |
+
+- **A stage runs many times within an image** but is one span. It begins when the stage first ran and lasts as long as all its runs together. `ocr` and `fallback` have the number of patches read as `reads`. There are no spans of single patches.
+- **`job attempt` has the attributes** `observation_id`, `job_id`, `attempt`, `kind`, `engine` and `outcome`, with the same outcomes as the log. `wait in queue` has them too, except `outcome`.
+- **Errors:** `unreadable` and `internal_error` mark the attempt as an error, `taken_over` doesn't. The spans in which it failed are errors too. So is a `read frame` whose frame couldn't be read, which doesn't fail the job. An attempt that lost its database connection is an error without an `outcome`.
+- **Never recorded:** file names and paths, texts and prices that were read, and the text of an error. The log has the error's text.
+- **Jobs don't wait for the collector.** Spans are sent in the background, about every 5 seconds, from a buffer for 2,048 of them, and dropped when it is full. A failed attempt to send is repeated for up to 10 seconds. Failures are logged as `sending traces failed`, at most once a minute. Stopping the worker waits up to 3 seconds for the last spans.
+- **A worker that is killed** loses the spans it hasn't sent, among them the one of the attempt. Its log lines still have the trace's ID, and the next attempt's span has `attempt` 2.
+
+The spans are in `uncharted_waters_ocr/tracing.py`, and sending them in `trace_export.py`. The command-line tool records nothing.
+
 ### Tests
 
-`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. Other tests check failed jobs, the lease and the log lines. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
+`tests/test_worker_loop.py` runs one iteration against a real Postgres: it creates a throwaway database, builds the server's schema with `go run ./cmd/server migrate` in `../server`, queues a tracked screenshot and checks that the observation ends `done` with readings. Other tests check failed jobs, the lease, the log lines and the spans. It needs `TEST_DATABASE_URL` (as for the server's tests), Go and the `tessdata_fast` engine, and is skipped with a reason otherwise:
 
 ```sh
 export TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable'
 python -m pytest tests/test_worker_loop.py
 ```
+
+`tests/test_trace_export.py` checks sending the spans, against a stand-in for the collector. It needs none of these.
 
 ## Model files
 

@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 from rapidfuzz import fuzz
 
+from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.models import Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine
 from uncharted_waters_ocr.validation import normalise
@@ -174,7 +175,8 @@ def _find_market_buttons(
     labels = _market_labels([_button_label(text) for text in texts])
     reads = f"OCR read {_quote_reads(texts)}"
     if labels is None and fallback is not None:
-        texts = [_read_button(image, box, fallback) for box in pair]
+        with tracing.stage("fallback", reads=len(pair)):
+            texts = [_read_button(image, box, fallback) for box in pair]
         labels = _market_labels([_button_label(text) for text in texts])
         reads += f"; {fallback.name} read {_quote_reads(texts)}"
     if labels is None:

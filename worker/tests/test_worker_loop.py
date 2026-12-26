@@ -21,13 +21,18 @@ from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
-from conftest import IMGS, REPO_ROOT, log_entries, requires_engine
+from conftest import IMGS, REPO_ROOT, closed_port, log_entries, requires_engine
 from videos import read_image, write_video
 from uncharted_waters_ocr.json_log import json_handler
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
 from uncharted_waters_ocr.result_document import ResultDocument
-from uncharted_waters_ocr.worker import JobLoop
+from uncharted_waters_ocr.trace_export import TraceExport
+from uncharted_waters_ocr.worker import JobLoop, Processor
 
 SCREENSHOT = IMGS / "Screenshot_20251103-174706.png"
 
@@ -81,12 +86,14 @@ def database() -> Iterator[Database]:
             conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
 
 
-def _queue_screenshot(admin_url: str, media_dir: Path, image: Path) -> str:
+def _queue_screenshot(admin_url: str, media_dir: Path, image: Path, trace_context: str | None = None) -> str:
     """Store ``image`` like an upload would and queue its job; returns the observation id."""
-    return _queue_media(admin_url, media_dir, image, "image", "image/png")
+    return _queue_media(admin_url, media_dir, image, "image", "image/png", trace_context)
 
 
-def _queue_media(admin_url: str, media_dir: Path, file: Path, kind: str, content_type: str) -> str:
+def _queue_media(
+    admin_url: str, media_dir: Path, file: Path, kind: str, content_type: str, trace_context: str | None = None
+) -> str:
     """Store ``file`` like an upload would and queue its job; returns the observation id."""
     alliance_id = "01JE5NX4D7QH6B2C9F0G1J3K5M"
     observation_id = "01JE5Q8M3XK2T4V7W9Y0Z1A2B3"
@@ -114,7 +121,10 @@ def _queue_media(admin_url: str, media_dir: Path, file: Path, kind: str, content
                 file.stat().st_size,
             ),
         )
-        conn.execute("INSERT INTO jobs (observation_id, alliance_id) VALUES (%s, %s)", (observation_id, alliance_id))
+        conn.execute(
+            "INSERT INTO jobs (observation_id, alliance_id, trace_context) VALUES (%s, %s, %s)",
+            (observation_id, alliance_id, trace_context),
+        )
     return observation_id
 
 
@@ -318,6 +328,7 @@ def test_a_finished_jobs_log_lines_carry_its_ids(
     assert started["msg"] == "job started"
     assert "frames to read" in read["msg"]
     assert (finished["msg"], finished["level"], finished["outcome"]) == ("job finished", "INFO", "done")
+    assert "trace_id" not in finished, "there is no trace without a tracer"
 
 
 def test_an_unreadable_files_log_lines_carry_the_jobs_ids(
@@ -429,3 +440,262 @@ def test_a_connection_lost_during_a_job_is_logged_with_its_ids(
     lost = log_lines.of_job(observation_id)[-1]
     assert (lost["msg"], lost["level"]) == ("the database connection was lost during the job", "WARN")
     assert lost["error"] and "outcome" not in lost
+
+
+UPLOAD_TRACE, UPLOAD_SPAN = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+UPLOAD = f"00-{UPLOAD_TRACE}-{UPLOAD_SPAN}-01"
+"""The trace context of an upload request, as the server stores it with the job."""
+
+
+class Traces:
+    """The spans of a test's jobs, captured in memory."""
+
+    def __init__(self) -> None:
+        self._exporter = InMemorySpanExporter()
+        provider = TracerProvider(shutdown_on_exit=False)
+        provider.add_span_processor(SimpleSpanProcessor(self._exporter))
+        self.tracer = provider.get_tracer("test")
+
+    @property
+    def spans(self) -> list[ReadableSpan]:
+        """Every span so far, in the order they started."""
+        return sorted(self._exporter.get_finished_spans(), key=lambda span: span.start_time or 0)
+
+    def named(self, name: str) -> list[ReadableSpan]:
+        return [span for span in self.spans if span.name == name]
+
+    def below(self, parent: ReadableSpan) -> list[str]:
+        """The names of the spans directly below ``parent``, sorted."""
+        return sorted(s.name for s in self.spans if s.parent and s.parent.span_id == _ids(parent)[1])
+
+
+@pytest.fixture
+def traces() -> Traces:
+    return Traces()
+
+
+def _ids(span: ReadableSpan) -> tuple[int, int]:
+    context = span.get_span_context()
+    assert context is not None
+    return context.trace_id, context.span_id
+
+
+def _attributes(span: ReadableSpan) -> dict[str, Any]:
+    return dict(span.attributes or {})
+
+
+def _run_traced(database: Database, processor: Processor, media_dir: Path, traces: Traces, **options: Any) -> None:
+    """One iteration of the loop, with its spans in ``traces``."""
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        loop = JobLoop(
+            conn, processor, media_dir, "test-worker", engine="tessdata_fast", tracer=traces.tracer, **options
+        )
+        assert loop.run_once() is True
+
+
+def test_every_attempt_continues_the_uploads_trace(database: Database, tmp_path: Path, traces: Traces) -> None:
+    media_dir = tmp_path / "media"
+    observation_id = _queue_screenshot(database.admin_url, media_dir, SCREENSHOT, UPLOAD)
+    with psycopg.connect(database.admin_url) as conn:
+        conn.execute("UPDATE jobs SET created_at = now() - interval '30 seconds'")
+
+    with pytest.raises(psycopg.OperationalError):
+        _run_traced(database, _Disconnected(database.admin_url), media_dir, traces)
+    with psycopg.connect(database.admin_url) as conn:
+        conn.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
+    _run_traced(database, _Empty(), media_dir, traces)
+
+    first, second = traces.named("job attempt")
+    for attempt, number in ((first, 1), (second, 2)):
+        assert attempt.parent is not None
+        assert f"{_ids(attempt)[0]:032x}" == UPLOAD_TRACE and f"{attempt.parent.span_id:016x}" == UPLOAD_SPAN
+        assert _attributes(attempt).items() >= {
+            "observation_id": observation_id, "job_id": 1, "attempt": number, "kind": "image", "engine": "tessdata_fast"
+        }.items()  # fmt: skip
+    # The first attempt lost its connection, so how it ended isn't known.
+    assert "outcome" not in _attributes(first) and first.status.status_code is StatusCode.ERROR
+    assert _attributes(second)["outcome"] == "done" and second.status.status_code is StatusCode.UNSET
+
+    # Later attempts don't repeat the wait.
+    (wait,) = traces.named("wait in queue")
+    assert wait.parent is not None and f"{wait.parent.span_id:016x}" == UPLOAD_SPAN
+    assert f"{_ids(wait)[0]:032x}" == UPLOAD_TRACE
+    assert wait.start_time and wait.end_time and 30 <= (wait.end_time - wait.start_time) / 1e9 < 60
+    assert wait.end_time == first.start_time
+    assert _attributes(wait)["observation_id"] == observation_id
+
+
+@pytest.mark.parametrize("trace_context", [None, "not a trace context"])
+def test_a_job_without_a_trace_context_starts_its_own_trace(
+    database: Database, tmp_path: Path, traces: Traces, trace_context: str | None
+) -> None:
+    _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, trace_context)
+
+    _run_traced(database, _Empty(), tmp_path / "media", traces)
+
+    (attempt,) = traces.named("job attempt")
+    assert attempt.parent is None
+    assert traces.below(attempt) == ["save result", "wait in queue"]
+    assert {_ids(span)[0] for span in traces.spans} == {_ids(attempt)[0]}
+
+
+def test_an_images_spans_are_its_stages(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, traces: Traces
+) -> None:
+    _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, UPLOAD)
+
+    _run_traced(database, processor, tmp_path / "media", traces)
+
+    (attempt,) = traces.named("job attempt")
+    assert traces.below(attempt) == ["read image", "save result"]
+    (image,) = traces.named("read image")
+    assert traces.below(image) == ["classify", "load", "ocr", "segment"]
+    assert len(traces.spans) == 8, "there are spans besides those and the wait in the queue"
+    # Every patch of the image is in the one span, with its time.
+    (ocr,) = traces.named("ocr")
+    assert _attributes(ocr)["reads"] > 5
+    for stage in traces.spans:
+        if stage.parent and stage.parent.span_id == _ids(image)[1]:
+            assert image.start_time and image.end_time and stage.start_time and stage.end_time
+            assert image.start_time <= stage.start_time < stage.end_time <= image.end_time, stage.name
+
+
+def test_a_videos_spans_are_the_choice_of_frames_and_each_frame_read(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, traces: Traces
+) -> None:
+    video = tmp_path / "recording.mp4"
+    write_video(video, [read_image(IMGS / "Screenshot_20250403-212831.png"), read_image(IMGS / "Screenshot_20250403-212847.png")])
+    _queue_media(database.admin_url, tmp_path / "media", video, "video", "video/mp4", UPLOAD)
+
+    _run_traced(database, processor, tmp_path / "media", traces)
+
+    (attempt,) = traces.named("job attempt")
+    assert _attributes(attempt)["kind"] == "video"
+    assert traces.below(attempt) == ["choose frames", "read frame", "read frame", "save result"]
+    (chosen,) = traces.named("choose frames")
+    assert _attributes(chosen)["frames"] == 2
+    frames = traces.named("read frame")
+    first, second = (_attributes(frame)["frame_ms"] for frame in frames)
+    assert 0 <= first < second
+    for frame in frames:
+        assert traces.below(frame) == ["classify", "ocr", "segment"]
+
+
+def test_the_fallbacks_reads_are_one_span(database: Database, tmp_path: Path, traces: Traces) -> None:
+    from uncharted_waters_ocr.ocr import build_engine
+    from uncharted_waters_ocr.pipeline import Pipeline
+
+    engine = build_engine("tessdata_fast")
+    # Nothing is that certain, so every patch that isn't cut off is read again.
+    pipeline = Pipeline(engine, fallback=engine, min_confidence=1.0)
+    _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, UPLOAD)
+
+    _run_traced(database, ObservationProcessor(pipeline), tmp_path / "media", traces)
+
+    (image,) = traces.named("read image")
+    assert traces.below(image) == ["classify", "fallback", "load", "ocr", "segment"]
+    (ocr,), (fallback,) = traces.named("ocr"), traces.named("fallback")
+    assert 1 < _attributes(fallback)["reads"] <= _attributes(ocr)["reads"]
+
+
+class _Empty:
+    """A processor that reads nothing."""
+
+    def process(self, path: Path) -> ResultDocument:
+        return ResultDocument.model_validate(
+            {"processing_ms": 1, "screens": [], "cities": [], "warnings": [], "readings": []}
+        )
+
+
+@pytest.mark.parametrize(
+    ("file", "outcome", "failed_spans"),
+    [
+        ("broken.png", "unreadable", ["job attempt", "load", "read image"]),
+        ("broken.mov", "unreadable", ["choose frames", "job attempt"]),
+        ("bug", "internal_error", ["job attempt"]),
+        ("refused", "internal_error", ["job attempt", "save result"]),
+        ("missing", "internal_error", ["job attempt"]),
+        ("overtaken", "taken_over", []),
+    ],
+)
+def test_a_jobs_span_tells_how_it_ended(
+    database: Database,
+    processor: ObservationProcessor,
+    tmp_path: Path,
+    traces: Traces,
+    file: str,
+    outcome: str,
+    failed_spans: list[str],
+) -> None:
+    media_dir = tmp_path / "media"
+    if file.startswith("broken"):
+        broken = tmp_path / file
+        broken.write_bytes(b"neither an image nor a video")
+        kind = "video" if broken.suffix == ".mov" else "image"
+        _queue_media(database.admin_url, media_dir, broken, kind, "image/png", UPLOAD)
+    else:
+        _queue_screenshot(database.admin_url, media_dir, SCREENSHOT, UPLOAD)
+    if file == "missing":
+        shutil.rmtree(media_dir)
+    stand_ins: dict[str, Processor] = {
+        "bug": _Broken(), "refused": _OversizedPrice(), "overtaken": _Overtaken(database.admin_url)
+    }  # fmt: skip
+
+    _run_traced(database, stand_ins.get(file, processor), media_dir, traces, lease=timedelta(seconds=1))
+
+    (attempt,) = traces.named("job attempt")
+    assert _attributes(attempt)["outcome"] == outcome
+    failed = [span for span in traces.spans if span.status.status_code is StatusCode.ERROR]
+    assert sorted(span.name for span in failed) == failed_spans
+    # The texts of errors have paths, and can quote what was read.
+    assert all(span.status.description is None and not span.events for span in traces.spans)
+
+
+def test_spans_have_no_file_names_texts_or_prices(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, traces: Traces
+) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, UPLOAD)
+
+    _run_traced(database, processor, tmp_path / "media", traces)
+
+    # Everything but the IDs and times, whose digits can equal a price.
+    dump = " ".join(
+        f"{span.name} {value}" for span in traces.spans for value in ["", *_attributes(span).values(), *span.events]
+    )
+    assert observation_id in dump
+    with psycopg.connect(database.admin_url) as conn:
+        rows = conn.execute("SELECT city, city_raw, item, item_raw, price::text, price_raw, stock_raw FROM readings")
+        texts = {text for row in rows for text in row if text}
+    assert len(texts) > 10
+    for text in {SCREENSHOT.name, SCREENSHOT.stem, f"{observation_id}.png", str(tmp_path), *texts}:
+        assert text not in dump
+
+
+def test_a_jobs_log_lines_carry_its_trace_and_span_id(
+    database: Database, tmp_path: Path, log_lines: LogLines, traces: Traces
+) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, UPLOAD)
+
+    # One of the lines comes from the thread that extends the lease.
+    _run_traced(database, _Overtaken(database.admin_url), tmp_path / "media", traces, lease=timedelta(seconds=1))
+
+    (attempt,) = traces.named("job attempt")
+    lines = log_lines.of_job(observation_id)
+    assert len(lines) == 3
+    for line in lines:
+        assert (line["trace_id"], line["span_id"]) == (UPLOAD_TRACE, f"{_ids(attempt)[1]:016x}")
+
+
+def test_jobs_are_processed_while_the_collector_cannot_be_reached(database: Database, tmp_path: Path) -> None:
+    observation_id = _queue_screenshot(database.admin_url, tmp_path / "media", SCREENSHOT, UPLOAD)
+    with closed_port() as address:
+        export = TraceExport(address)
+
+        with psycopg.connect(database.worker_url, autocommit=True) as conn:
+            start = time.monotonic()
+            loop = JobLoop(conn, _Empty(), tmp_path / "media", "test-worker", tracer=export.tracer)
+            assert loop.run_once() is True
+        assert time.monotonic() - start < 2
+        export.close()
+
+    assert _observation(database.admin_url, observation_id) == ("done", None)

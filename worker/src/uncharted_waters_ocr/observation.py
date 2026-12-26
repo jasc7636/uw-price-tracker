@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Protocol
 
+from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.merging import Frame, at, merge
 from uncharted_waters_ocr.models import ImageResult
 from uncharted_waters_ocr.ocr import Image
@@ -51,15 +52,18 @@ class ObservationProcessor:
         if is_video(path):
             frames, warnings = self._read_video(path)
             return merge(frames, _ms_since(start), warnings)
-        image = self._pipeline.process(path)
-        if image.errors:
-            raise ProcessingError(f"{path}: {'; '.join(image.errors)}")
+        with tracing.image_span("read image"):
+            image = self._pipeline.process(path)
+            if image.errors:
+                raise ProcessingError(f"{path}: {'; '.join(image.errors)}")
         return result_document(image, _ms_since(start), self._pipeline.rules)
 
     def _read_video(self, path: Path) -> tuple[list[Frame], list[str]]:
         """The document of every chosen frame of the video at ``path``, and the video's warnings."""
         try:
-            selection = select_frames(path, self._video)
+            with tracing.span("choose frames") as choice:
+                selection = select_frames(path, self._video)
+                choice.set_attribute("frames", len(selection.frames))
             log.info(
                 "%s: %d samples, %d still moments, %d frames to read",
                 path.name,
@@ -70,7 +74,10 @@ class ObservationProcessor:
             warnings = list(selection.warnings)
             frames: list[Frame] = []
             for chosen, decoded in read_frames(path, selection.frames):
-                image = self._pipeline.process(decoded, name=f"{path.name}@{chosen.ms}ms")
+                with tracing.image_span("read frame", frame_ms=chosen.ms) as reading:
+                    image = self._pipeline.process(decoded, name=f"{path.name}@{chosen.ms}ms")
+                    if image.errors:
+                        tracing.mark_failed(reading)
                 if image.errors:  # one frame failing doesn't lose the others
                     log.warning("%s at %d ms: %s", path.name, chosen.ms, "; ".join(image.errors))
                     warnings.append(at(chosen.ms, "the frame couldn't be read"))

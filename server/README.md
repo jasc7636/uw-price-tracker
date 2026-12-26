@@ -73,6 +73,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every API request is recorded as an Open
 - **A request's span** is named after its method and route pattern, for example `GET /api/v1/prices`. It has the method, the route and the status, and is an error when the status is a 5xx.
 - **Each database query is a span below it,** named after its first word, with the statement's text. It lasts until the last row is read. A failed one is an error with Postgres's error code. `BEGIN` and `COMMIT` are queries too.
 - **Not traced:** the health check, the web app's files, the media cleanup and the migrations.
+- **An upload's trace goes on in the worker.** The server stores the request's trace context with each job, in the column `jobs.trace_context`, in the W3C's `traceparent` format. It is null when no trace is recorded. `claim_job` returns it, and the worker adds its spans to the trace (see the [worker README](../worker/README.md), "Traces").
 - **Never recorded:** the URL, the query string, headers, the client's address, the arguments of a query, and the text of an error, which can quote values. The log has the error's text.
 - **Trace headers sent by a client are ignored:** every request starts a new trace.
 - **The app doesn't wait for the collector.** Spans are sent in the background, at most 5 seconds later, from a buffer for 2,048 of them, and dropped when it is full. What the collector doesn't accept is dropped too and not sent again. That is logged as `sending traces failed`, at most once a minute. Stopping the server waits up to 3 seconds for the last ones.
@@ -117,11 +118,11 @@ Every 15 minutes (and at startup) the server removes files over an hour old from
 
 ## Queue
 
-The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`, `0004_fair_queue.sql`, `0008_workers_last_seen.sql`):
+The jobs table and the functions the workers call are created by the migrations (`internal/db/migrations/0002_observations_queue.sql`, `0004_fair_queue.sql`, `0008_workers_last_seen.sql`, `0009_job_trace_context.sql`):
 
 | Function | What it does |
 | --- | --- |
-| `claim_job(worker_id text, lease interval)` | Takes the next waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path` (relative to the media folder), or no row. Either way it records that the worker was seen (see "Health"). |
+| `claim_job(worker_id text, lease interval)` | Takes the next waiting job, or one whose lease has expired: sets the lease, counts the attempt and marks the observation `processing`. Returns `job_id, attempt, observation_id, kind, content_type, media_path, trace_context, queued_at`, or no row. `media_path` is relative to the media folder. The last two are the same on every attempt: the trace of the upload (see "Traces") and when the job was queued. Either way it records that the worker was seen (see "Health"). |
 | `extend_job(job_id bigint, attempt int, lease interval)` | Renews the lease of a claimed job, to expire `lease` from now, and records that its worker was seen. `false` when the job is gone or was claimed again since. |
 | `complete_job(job_id bigint, attempt int, result jsonb)` | Validates `result` against the result-document schema (`SQLSTATE 22023` with the problems if it doesn't match), inserts its readings, marks the observation `done` and deletes the job, in one transaction. `false` when the job is gone or was claimed again since. |
 | `fail_job(job_id bigint, attempt int, error text)` | Marks the observation `failed` with the error and deletes the job. `false` when the job is gone or was claimed again since. |

@@ -22,7 +22,8 @@ for that.
 With ``--observability``, it checks what the collector sends, in a stack that runs with
 observability on and ``compose.smoke.yaml``, whose stand-in for Grafana Cloud records what it
 receives: the logs of all four services arrive without personal data, and so does the trace of
-a request, with its database queries. The Docker proxy refuses everything but reading, the
+a request, with its database queries. The upload of the screenshot is a single trace, from the
+request to the worker's saved result. The Docker proxy refuses everything but reading, the
 collector can't read the environment file or the uploads, and an upload is processed while the
 stand-in is stopped. Every query of the dashboards in
 ``deploy/grafana/dashboards`` returns data, and there are fewer than 5,000 series. Metrics are
@@ -151,15 +152,18 @@ def main() -> int:
     files = [(SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()))]
     if args.video:
         files.append((args.video.name, args.video.read_bytes()))
+    observations = []
     for name, data in files:
         observation = upload_and_check(client, name, data, args.timeout)
         if not observation:
             return 1
+        observations.append(observation)
     if not check_health(client):
         return 1
     if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client)):
         return 1
-    if args.observability and not (observation and check_observability(client, observation, args.timeout)):
+    # The screenshot's observation: check_upload_trace expects the spans of an image.
+    if args.observability and not check_observability(client, observations[0], args.timeout):
         return 1
     print("OK")
     return 0
@@ -408,7 +412,11 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     ):
         return False
     secret = uuid.uuid4().hex
-    if not (check_logs_arrive(client, observation, secret) and check_trace_arrives(observation)):
+    if not (
+        check_logs_arrive(client, observation, secret)
+        and check_trace_arrives(observation)
+        and check_upload_trace(observation)
+    ):
         return False
     # Another alliance, because one alliance can't upload the same file twice.
     second = Client(client.origin, client.insecure)
@@ -417,6 +425,7 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     if not check_metrics(containers["alloy"]):
         return False
     forbidden = {"the token": client.token, "the second token": second.token, "the browser name": USER_AGENT,
+                 "the uploaded file's name": SCREENSHOT.name,
                  "a detail of Postgres or a field of Caddy that must stay on the host": secret}  # fmt: skip
     return check_received(containers, forbidden)
 
@@ -582,6 +591,34 @@ def check_trace_arrives(observation: str, seconds: float = 60) -> bool:
         if time.monotonic() > deadline:
             print(f"FAIL no trace of a request for {observation} with its queries within {seconds:.0f} s. "
                   f"Traces in its log lines: {sorted(requests)}, their spans: {spans}")  # fmt: skip
+            return False
+        time.sleep(2)
+
+
+def check_upload_trace(observation: str, seconds: float = 60) -> bool:
+    """The upload is one trace: the request, the wait in the queue, and the worker's attempt down to the saved result."""
+    expected = {"wait in queue", "job attempt", "read image", "load", "classify", "segment", "ocr", "save result"}
+    deadline = time.monotonic() + seconds
+    while True:
+        text = received()
+        spans = received_spans(text)
+        attempts = [s for s in spans if s.name == "job attempt" and s.attributes.get("observation_id") == observation]
+        # The trace of the last line that the worker wrote about it.
+        logged = {line.trace for line in log_lines(text) if is_finished_job(line, observation)}
+        trace = [s for s in spans if attempts and s.trace == attempts[0].trace]
+        roots = [(s.service, s.name, s.id) for s in trace if not s.parent]
+        if (
+            len(attempts) == 1
+            and attempts[0].attributes.get("outcome") == "done"
+            and roots == [("server", "POST /api/v1/uploads", attempts[0].parent)]
+            and expected <= {s.name for s in trace if s.service == "worker"}
+            and logged == {attempts[0].trace}
+        ):
+            print(f"the upload is a single trace, with {len(trace)} spans of the server and the worker")
+            return True
+        if time.monotonic() > deadline:
+            print(f"FAIL the upload of {observation} isn't a single trace of the server and the worker within "
+                  f"{seconds:.0f} s. Attempts: {attempts}, traces in the log: {logged}, spans: {trace}")  # fmt: skip
             return False
         time.sleep(2)
 
@@ -811,7 +848,7 @@ def check_received(containers: dict[str, Any], forbidden: dict[str, str]) -> boo
             return False
     spans = received_spans(text)
     for span in spans:
-        if (span.service, span.environment) != ("server", environment):
+        if span.service not in {"server", "worker"} or span.environment != environment:
             print(f"FAIL a received span has the wrong service or environment: {span}")
             return False
     for name, value in forbidden.items():

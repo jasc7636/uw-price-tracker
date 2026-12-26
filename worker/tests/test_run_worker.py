@@ -12,7 +12,13 @@ from conftest import log_entries, requires_engine_package
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signals to send to a process")
 
-JOB = {"job_id": 7, "attempt": 2, "observation_id": "01JE5Q8M3XK2T4V7W9Y0Z1A2B3"}
+JOB = {
+    "job_id": 7,
+    "attempt": 2,
+    "observation_id": "01JE5Q8M3XK2T4V7W9Y0Z1A2B3",
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "00f067aa0ba902b7",
+}
 
 LOGGING = f"""
 import logging, os, signal, sys, time
@@ -45,6 +51,7 @@ def _run(worker: str) -> tuple[int, list[dict[str, Any]]]:
         ({}, "MEDIA_DIR is required"),
         ({"MEDIA_DIR": ".", "VIDEO_SAMPLE_FPS": "0"}, "VIDEO_SAMPLE_FPS"),
         ({"MEDIA_DIR": ".", "OCR_ENGINE": "eyes"}, "unknown engine 'eyes'"),
+        ({"MEDIA_DIR": ".", "OTEL_EXPORTER_OTLP_ENDPOINT": "alloy:4318"}, "OTEL_EXPORTER_OTLP_ENDPOINT"),
     ],
 )
 def test_a_setup_error_is_one_line_and_stops_the_worker(settings: dict[str, str], reason: str) -> None:
@@ -91,6 +98,25 @@ os.write(2, b"{\\"not\\": \\"a log line\\"}\\nno line break \\xff")
     assert len(printed) == 5 and all(entry["level"] == "WARN" for entry in printed)
     # What is printed during a job carries its IDs, and nothing else does.
     assert [{name: entry[name] for name in JOB if name in entry} for entry in entries] == [{}, *[JOB] * 4, {}, {}]
+
+
+def test_a_failure_to_send_traces_during_a_job_does_not_end_it() -> None:
+    _, entries = _run(
+        """
+import threading
+with job:
+    log.info("job started")
+    failed = logging.getLogger(json_log.TRACE_EXPORT_LOGGER).warning
+    sender = threading.Thread(target=failed, args=["sending traces failed"])  # which knows no job
+    sender.start()
+    sender.join()
+    os.write(2, b"[mov] moov atom not found\\n")
+"""
+    )
+
+    _, failure, printed = entries
+    assert failure["msg"] == "sending traces failed" and "job_id" not in failure
+    assert {name: printed[name] for name in JOB} == JOB
 
 
 def test_an_unexpected_error_is_one_line() -> None:

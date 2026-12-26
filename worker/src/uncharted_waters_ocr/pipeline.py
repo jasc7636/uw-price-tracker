@@ -2,8 +2,10 @@
 
 import logging
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import cv2
 import numpy as np
@@ -19,6 +21,7 @@ from uncharted_waters_ocr.debug import (
     title_plate_overlay,
 )
 from uncharted_waters_ocr import fallback as patches
+from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.fallback import Chosen, FallbackReader, min_confidence_from_environment
 from uncharted_waters_ocr.models import MARKET_SCREENS, BBox, ImageResult, MarketCard, PopupCityRow, PricedGood
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
@@ -93,14 +96,15 @@ class Pipeline:
         path = Path(result.file)
         start = time.perf_counter()
         try:
-            image = _load_image(source) if isinstance(source, Path) else source
-            if from_file:
-                result.timings.load = _ms_since(start)
+            if isinstance(source, Path):
+                with _stage(result, "load"):
+                    image = _load_image(source)
+            else:
+                image = source
             image, dx, dy = trim_bars(image)
 
-            stage = time.perf_counter()
-            classification = classify(image, self._engine, self._fallback)
-            result.timings.classify = _ms_since(stage)
+            with _stage(result, "classify"):
+                classification = classify(image, self._engine, self._fallback)
             result.screen = classification.screen
             result.warnings.extend(classification.warnings)
             log.debug("%s: %s, regions %s", path, classification.screen, classification.regions)
@@ -123,18 +127,16 @@ class Pipeline:
 
     def _read_city(self, image: Image, result: ImageResult) -> list[Overlay]:
         """Fill in the market screen's city; returns the debug overlays for it."""
-        stage = time.perf_counter()
-        plate = find_title_plate(image)
-        result.timings.segment += _ms_since(stage)
+        with _stage(result, "segment"):
+            plate = find_title_plate(image)
         if plate is None:
             result.warnings.append("city title plate not found; city unknown")
             return []
 
-        stage = time.perf_counter()
-        chosen = self._reader.read(
-            lambda engine: patches.city_name(read_title_plate(image, plate, engine), self._rules)
-        )
-        result.timings.ocr += _ms_since(stage)
+        with _stage(result, "ocr"):
+            chosen = self._reader.read(
+                lambda engine: patches.city_name(read_title_plate(image, plate, engine), self._rules)
+            )
         line = chosen.value
         if line is None:
             result.warnings.append("city title plate unreadable; city unknown")
@@ -146,23 +148,21 @@ class Pipeline:
 
     def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
         """Fill in the market screen's item cards; returns the debug overlays for them."""
-        stage = time.perf_counter()
-        regions = find_cards(image, _footer_top(classification))
-        crops = [card_text_crop(image, region) for region in regions]
-        notices = find_notices(image, regions) if result.screen == "purchase" else []
-        result.timings.segment += _ms_since(stage)
+        with _stage(result, "segment"):
+            regions = find_cards(image, _footer_top(classification))
+            crops = [card_text_crop(image, region) for region in regions]
+            notices = find_notices(image, regions) if result.screen == "purchase" else []
         if not regions:
             result.warnings.append("no item cards found")
             return []
 
         overlays = []
         for region, crop in zip(regions, crops, strict=True):
-            stage = time.perf_counter()
-            chosen = self._reader.read(
-                lambda engine: patches.card_text(engine.read_block(crop), region.partial, self._rules),
-                partial=region.partial,
-            )
-            result.timings.ocr += _ms_since(stage)
+            with _stage(result, "ocr"):
+                chosen = self._reader.read(
+                    lambda engine: patches.card_text(engine.read_block(crop), region.partial, self._rules),
+                    partial=region.partial,
+                )
             card = chosen.value
             log.debug("card at %s by %s: %s", region.box, chosen.engine, card)
             overlays.extend(card_overlays(region, card))
@@ -192,20 +192,18 @@ class Pipeline:
             card.warnings.append("stock strip covered by a purchase notice; stock unknown")
             return []
 
-        stage = time.perf_counter()
-        sold_out = is_sold_out(image, strip)
-        result.timings.segment += _ms_since(stage)
+        with _stage(result, "segment"):
+            sold_out = is_sold_out(image, strip)
         card.sold_out = sold_out
         if sold_out:
             card.stock = 0
             return [stock_overlay(strip, card)]
 
-        stage = time.perf_counter()
-        chosen = self._reader.read(
-            lambda engine: patches.stock_strip(read_stock_strip(image, strip, engine), self._rules),
-            partial=region.partial,
-        )
-        result.timings.ocr += _ms_since(stage)
+        with _stage(result, "ocr"):
+            chosen = self._reader.read(
+                lambda engine: patches.stock_strip(read_stock_strip(image, strip, engine), self._rules),
+                partial=region.partial,
+            )
         line = chosen.value
         card.stock = parse_stock(line.text) if line is not None else None
         log.debug("stock at %s: %r -> %s", strip, line.text if line else None, card.stock)
@@ -220,9 +218,8 @@ class Pipeline:
     def _read_city_rows(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
         """Fill in the popup's city rows; returns the debug overlays for them."""
         title_bar = next(r.box for r in classification.regions if r.kind == "title_bar" and r.confirmed)
-        stage = time.perf_counter()
-        regions = find_city_cards(image, title_bar)
-        result.timings.segment += _ms_since(stage)
+        with _stage(result, "segment"):
+            regions = find_city_cards(image, title_bar)
         if not regions:
             result.warnings.append("no city cards found in the Products Info popup")
             return []
@@ -244,12 +241,11 @@ class Pipeline:
         if region.name_area is None:
             row.warnings.append("city name cut off; city unknown")
         else:
-            stage = time.perf_counter()
-            name = self._reader.read(
-                lambda engine: patches.city_name(read_city_name(image, region, engine), self._rules),
-                partial=region.partial,
-            )
-            result.timings.ocr += _ms_since(stage)
+            with _stage(result, "ocr"):
+                name = self._reader.read(
+                    lambda engine: patches.city_name(read_city_name(image, region, engine), self._rules),
+                    partial=region.partial,
+                )
             if name.value is None:
                 row.warnings.append("city name unreadable; city unknown")
             else:
@@ -258,16 +254,14 @@ class Pipeline:
 
         overlays = []
         for cell in region.cells:
-            stage = time.perf_counter()
-            crop = cell_text_crop(image, cell)
-            result.timings.segment += _ms_since(stage)
-            stage = time.perf_counter()
-            # Partial like the readings it gives: a good of a cut-off city row is never read again.
-            chosen = self._reader.read(
-                lambda engine: patches.goods_cell(engine.read_block(crop), cell.partial, self._rules),
-                partial=region.partial,
-            )
-            result.timings.ocr += _ms_since(stage)
+            with _stage(result, "segment"):
+                crop = cell_text_crop(image, cell)
+            with _stage(result, "ocr"):
+                # Partial like the readings it gives: a good of a cut-off city row is never read again.
+                chosen = self._reader.read(
+                    lambda engine: patches.goods_cell(engine.read_block(crop), cell.partial, self._rules),
+                    partial=region.partial,
+                )
             good = chosen.value
             log.debug("goods cell at %s by %s: %s", cell.box, chosen.engine, good)
             overlays.append(goods_cell_overlay(cell, good))
@@ -328,6 +322,18 @@ def _load_image(path: Path) -> Image:
     if image is None:
         raise ImageLoadError(f"cannot decode {path} as an image")
     return cast(Image, image)  # IMREAD_COLOR always decodes to 8-bit BGR
+
+
+@contextmanager
+def _stage(result: ImageResult, name: Literal["load", "classify", "segment", "ocr"]) -> Iterator[None]:
+    """Add the time spent inside to a stage of ``result``, and to the stage's span while a job is traced.
+
+    Every block of the stage ``ocr`` reads one patch. A block that fails counts only for the span.
+    """
+    start = time.perf_counter()
+    with tracing.stage(name, reads=1 if name == "ocr" else 0):
+        yield
+    setattr(result.timings, name, getattr(result.timings, name) + _ms_since(start))
 
 
 def _ms_since(start: float) -> float:

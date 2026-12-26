@@ -23,7 +23,9 @@ object per line, on stderr (see ``uncharted_waters_ocr.json_log``). Configuratio
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
 ``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
 (default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50),
-``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_MAX_OCR_FRAMES`` (default 150) and ``RULES_FILE``.
+``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_MAX_OCR_FRAMES`` (default 150), ``RULES_FILE`` and
+``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector that gets the jobs' traces (default none; see
+``uncharted_waters_ocr.tracing``).
 
 Both engines are loaded once at start-up: ``OCR_ENGINE`` reads every patch, and RapidOCR
 reads again the patches it can't be trusted on (see ``uncharted_waters_ocr.fallback``).
@@ -41,15 +43,16 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 import psycopg
+from opentelemetry.trace import NoOpTracer, Tracer
 from psycopg.types.json import Jsonb
 
-from uncharted_waters_ocr import json_log
-from uncharted_waters_ocr.json_log import JOB_FIELDS, log_fields
+from uncharted_waters_ocr import json_log, tracing
+from uncharted_waters_ocr.json_log import log_fields
 from uncharted_waters_ocr.observation import ProcessingError
 from uncharted_waters_ocr.result_document import ResultDocument
 
@@ -89,10 +92,17 @@ class Job:
     kind: str
     content_type: str
     media_path: str
+    trace_context: str | None
+    """The trace of the upload that queued it, as a W3C ``traceparent``. None when the server records none."""
+    queued_at: datetime
 
 
 class JobLoop:
-    """Claims jobs on ``conn`` (an autocommit connection as the worker role) and processes them."""
+    """Claims jobs on ``conn`` (an autocommit connection as the worker role) and processes them.
+
+    ``tracer`` records each job as part of its upload's trace, by default not at all. ``engine``
+    is the name of the OCR engine there.
+    """
 
     def __init__(
         self,
@@ -101,6 +111,8 @@ class JobLoop:
         media_dir: Path,
         worker_id: str,
         lease: timedelta = DEFAULT_LEASE,
+        engine: str = "",
+        tracer: Tracer | None = None,
     ) -> None:
         if not conn.autocommit:
             raise ValueError("the job loop needs an autocommit connection")
@@ -109,13 +121,24 @@ class JobLoop:
         self._media_dir = media_dir.resolve()
         self._worker_id = worker_id
         self._lease = lease
+        self._engine = engine
+        self._tracer = NoOpTracer() if tracer is None else tracer
 
     def run_once(self) -> bool:
         """Claim and finish one job. Returns False when no job was waiting."""
         job = self._claim()
         if job is None:
             return False
-        with log_fields(**{name: getattr(job, name) for name in JOB_FIELDS}):
+        ids: dict[str, str | int] = {
+            "job_id": job.job_id, "attempt": job.attempt, "observation_id": job.observation_id
+        }  # fmt: skip
+        waiting_since = job.queued_at if job.attempt == 1 else None
+        with (
+            tracing.job_attempt(
+                self._tracer, job.trace_context, waiting_since, ids | {"kind": job.kind, "engine": self._engine}
+            ) as attempt,
+            log_fields(**ids, **tracing.log_ids(attempt)),
+        ):
             log.info("job started")
             try:
                 outcome = self._work_on(job)
@@ -123,6 +146,9 @@ class JobLoop:
                 # Neither the result nor a failure can be stored; the job's lease runs out.
                 log.warning("the database connection was lost during the job", extra={"error": str(exc)})
                 raise
+            attempt.set_attribute("outcome", outcome)
+            if outcome in ("unreadable", "internal_error"):
+                tracing.mark_failed(attempt)
             level = logging.WARNING if outcome == "taken_over" else logging.INFO
             log.log(level, "job finished", extra={"outcome": outcome})
         return True
@@ -146,7 +172,8 @@ class JobLoop:
             log.exception("processing failed")
             return self._fail(job, "internal_error", "Processing failed because of an internal error.")
         try:
-            done = self._complete(job, document)
+            with tracing.span("save result"):
+                done = self._complete(job, document)
         except psycopg.OperationalError:
             raise  # the connection is gone
         except psycopg.DatabaseError as exc:
@@ -207,7 +234,8 @@ class JobLoop:
 
     def _claim(self) -> Job | None:
         row = self._conn.execute(
-            "SELECT job_id, attempt, observation_id, kind, content_type, media_path FROM claim_job(%s, %s)",
+            "SELECT job_id, attempt, observation_id, kind, content_type, media_path, trace_context, queued_at"
+            " FROM claim_job(%s, %s)",
             (self._worker_id, self._lease),
         ).fetchone()
         return None if row is None else Job(*row)
@@ -250,12 +278,18 @@ def main() -> int:
         video = video_settings_from_environment()
         engine = build_engine(os.environ.get("OCR_ENGINE", "tessdata_fast"))
         fallback = None if engine.name == FALLBACK_ENGINE else build_engine(FALLBACK_ENGINE)
+        collector = tracing.collector_from_environment()
     except (RulesError, ValueError, EngineUnavailable) as exc:
         log.error("the worker can't start", extra={"error": str(exc)})
         return 2
     pipeline = Pipeline(engine, None, rules, fallback=fallback, min_confidence=min_confidence)
     processor = ObservationProcessor(pipeline, video)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
+    export = None
+    if collector is not None:
+        from uncharted_waters_ocr.trace_export import TraceExport
+
+        export = TraceExport(collector)
 
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -276,10 +310,19 @@ def main() -> int:
         try:
             # An empty conninfo means the libpq variables.
             with psycopg.connect(os.environ.get("DATABASE_URL", ""), autocommit=True) as conn:
-                JobLoop(conn, processor, Path(media_dir), worker_id).run_forever(stop)
+                JobLoop(
+                    conn,
+                    processor,
+                    Path(media_dir),
+                    worker_id,
+                    engine=engine.name,
+                    tracer=None if export is None else export.tracer,
+                ).run_forever(stop)
         except psycopg.OperationalError as exc:
             log.warning("database connection lost; reconnecting in 5 s", extra={"error": str(exc)})
             stop.wait(5)
+    if export is not None:
+        export.close()
     log.info("worker stopped", extra={"worker_id": worker_id})
     return 0
 
