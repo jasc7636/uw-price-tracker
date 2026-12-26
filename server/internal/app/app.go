@@ -27,7 +27,7 @@ import (
 // App is a started server: migrated database, ready handler.
 type App struct {
 	pool         *pgxpool.Pool
-	traces       *telemetry.Traces
+	telemetry    *telemetry.Telemetry
 	handler      http.Handler
 	media        *media.Store
 	observations *observations.Store
@@ -61,21 +61,26 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	if now == nil {
 		now = time.Now
 	}
-	traces, err := telemetry.NewTraces(telemetry.Options{
-		CollectorURL: cfg.CollectorURL, Now: now, Logger: logger, SpanProcessor: cfg.SpanProcessor,
+	tel, err := telemetry.New(telemetry.Options{
+		CollectorURL: cfg.CollectorURL, Now: now, Logger: logger,
+		SpanProcessor: cfg.SpanProcessor, MetricReader: cfg.MetricReader,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("tracing: %w", err)
+		return nil, fmt.Errorf("telemetry: %w", err)
 	}
 	logger = telemetry.WithTraceIDs(logger)
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	poolConfig.ConnConfig.Tracer = traces.QueryTracer()
+	poolConfig.ConnConfig.Tracer = tel.QueryTracer()
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
+	}
+	if err := tel.WatchPool(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("telemetry: %w", err)
 	}
 	if err := db.Migrate(ctx, pool, cfg.RolePasswords); err != nil {
 		pool.Close()
@@ -113,7 +118,8 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		AllianceCreationsPerHour: cfg.AllianceCreateMaxPerHour,
 		Now:                      now,
 		Logger:                   logger,
-		Tracer:                   traces.Tracer(),
+		Tracer:                   tel.Tracer(),
+		Meter:                    tel.Meter(),
 	})
 	if err != nil {
 		pool.Close()
@@ -125,7 +131,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	}
 	handler = withHealthCheck(health.NewHandler(pool, now, logger), handler)
 	return &App{
-		pool: pool, traces: traces, handler: handler, media: mediaStore, observations: obsStore, now: now, logger: logger,
+		pool: pool, telemetry: tel, handler: handler, media: mediaStore, observations: obsStore, now: now, logger: logger,
 	}, nil
 }
 
@@ -222,9 +228,9 @@ func NewAdminLink(ctx context.Context, cfg Config, allianceID string) (string, e
 // Handler serves the whole site.
 func (a *App) Handler() http.Handler { return a.handler }
 
-// Close releases the database connections and sends the traces that are left,
-// for a few seconds at most.
+// Close releases the database connections and sends the traces and
+// metrics that are left, for a few seconds at most.
 func (a *App) Close() {
 	a.pool.Close()
-	a.traces.Close()
+	a.telemetry.Close()
 }

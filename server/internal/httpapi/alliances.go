@@ -33,6 +33,7 @@ type Server struct {
 	allianceCreations *creationLimiter
 	now               func() time.Time
 	logger            *slog.Logger
+	metrics           *metrics
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)

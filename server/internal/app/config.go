@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"uncharted-waters/server/internal/access"
@@ -78,8 +79,8 @@ type Config struct {
 	// it.
 	WebDir string
 	// CollectorURL is the address of the OpenTelemetry collector that gets the
-	// traces, over HTTP (OTEL_EXPORTER_OTLP_ENDPOINT). Empty means that no
-	// traces are recorded.
+	// traces and metrics, over HTTP (OTEL_EXPORTER_OTLP_ENDPOINT). Empty means
+	// that neither are recorded.
 	CollectorURL string
 
 	// Now is the clock; nil means time.Now. Not read from the environment.
@@ -87,6 +88,9 @@ type Config struct {
 	// SpanProcessor gets every span of the server's traces, for tests; nil
 	// means none. Not read from the environment.
 	SpanProcessor sdktrace.SpanProcessor
+	// MetricReader reads the server's metrics, for tests; nil means none. Not
+	// read from the environment.
+	MetricReader sdkmetric.Reader
 }
 
 // LoadConfig reads the configuration through getenv, usually os.Getenv.

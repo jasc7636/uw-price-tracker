@@ -5,9 +5,11 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,10 +21,11 @@ import (
 // collectorSetting is the environment variable with the collector's address.
 const collectorSetting = "OTEL_EXPORTER_OTLP_ENDPOINT"
 
-const sendingFailed = "sending traces failed"
+// Starts the lines about failed exports, of traces and of metrics.
+const sendingFailed = "sending "
 
-// The collector gets the spans at the latest when the server stops.
-func TestTracesAreSentToTheCollector(t *testing.T) {
+// The collector gets the spans and metrics at the latest when the server stops.
+func TestTracesAndMetricsAreSentToTheCollector(t *testing.T) {
 	received := make(chan string, 100)
 	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -35,17 +38,23 @@ func TestTracesAreSentToTheCollector(t *testing.T) {
 	h.app.Close()
 
 	close(received)
-	var all strings.Builder
+	got := map[string]string{}
 	for message := range received {
-		if !strings.HasPrefix(message, "POST /v1/traces\n") {
-			t.Errorf("the collector got %q", message)
-		}
-		all.WriteString(message)
+		target, body, _ := strings.Cut(message, "\n")
+		got[target] += body
 	}
-	for _, want := range []string{"service.name", "server", "POST /api/v1/alliances", "INSERT INTO alliances"} {
-		if !strings.Contains(all.String(), want) {
-			t.Errorf("the collector didn't get %q", want)
+	for target, wanted := range map[string][]string{
+		"POST /v1/traces":  {"service.name", "server", "POST /api/v1/alliances", "INSERT INTO alliances"},
+		"POST /v1/metrics": {"service.name", "server", "http.server.request.duration", "/api/v1/alliances"},
+	} {
+		for _, want := range wanted {
+			if !strings.Contains(got[target], want) {
+				t.Errorf("%s didn't get %q", target, want)
+			}
 		}
+	}
+	if len(got) != 2 {
+		t.Errorf("the collector got requests to %v", slices.Collect(maps.Keys(got)))
 	}
 	if logs := h.logs.String(); strings.Contains(logs, sendingFailed) {
 		t.Errorf("sending failed: %s", logs)
@@ -84,6 +93,34 @@ func TestFailedExportsAreLoggedOnceAMinute(t *testing.T) {
 	failToSend(2)
 	if n := failures(); n != 2 {
 		t.Errorf("%d lines about failed exports after a minute, want 2:\n%s", n, h.logs.String())
+	}
+}
+
+func TestTracesAndMetricsShareTheLimitOfOneLogLine(t *testing.T) {
+	t.Setenv("OTEL_BSP_SCHEDULE_DELAY", "20")     // milliseconds, instead of 5 seconds
+	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "20") // instead of a minute
+	attempts := make(chan string, 10_000)
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		attempts <- r.URL.Path
+	}))
+	defer collector.Close()
+	h := newHarness(t, collectorSetting, collector.URL)
+
+	timeout := time.After(10 * time.Second)
+	for seen := map[string]int{}; seen["/v1/traces"] < 3 || seen["/v1/metrics"] < 3; {
+		h.do(request{method: "GET", path: "/prices"})
+		select {
+		case path := <-attempts:
+			seen[path]++
+		case <-timeout:
+			t.Fatalf("the server tried to send only %v", seen)
+		}
+	}
+
+	// By the third attempt of each, two have been dealt with.
+	if n := strings.Count(h.logs.String(), sendingFailed); n != 1 {
+		t.Errorf("%d lines about failed exports within a minute, want 1:\n%s", n, h.logs.String())
 	}
 }
 

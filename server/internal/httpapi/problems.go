@@ -7,8 +7,11 @@ import (
 	"uncharted-waters/server/internal/api"
 )
 
+// problemContentType is the media type of every problem.
+const problemContentType = "application/problem+json"
+
 // Problem types (RFC 9457). The type is a relative URI, like the contract's
-// examples.
+// examples. A new one belongs in problemTypes too.
 const (
 	problemBadRequest          = "/problems/bad-request"
 	problemUnauthorized        = "/problems/unauthorized"
@@ -25,6 +28,13 @@ const (
 	problemTooManyRequests     = "/problems/too-many-requests"
 	problemInternal            = "/problems/internal"
 )
+
+// problemTypes are all of them, for the counter of problems.
+var problemTypes = []string{
+	problemBadRequest, problemUnauthorized, problemForbidden, problemNotFound, problemMethodNotAllowed,
+	problemValidation, problemConflict, problemUnsupportedMedia, problemTooLarge, problemQueueFull,
+	problemRangeNotSatisfiable, problemPreconditionFailed, problemTooManyRequests, problemInternal,
+}
 
 // fieldError points at one invalid field of a request.
 type fieldError = struct {
@@ -55,7 +65,7 @@ func writeProblem(w http.ResponseWriter, p api.Problem) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Content-Type", problemContentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(p.Status)
 	_, _ = w.Write(body)

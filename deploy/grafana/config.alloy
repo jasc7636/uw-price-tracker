@@ -1,7 +1,8 @@
 // The collector: reads the logs of the stack's containers through the Docker
 // proxy, removes what must not leave the host, and sends the rest to Grafana
 // Cloud, together with metrics of the host and the containers. See README.md in
-// this folder. The server and the workers send their traces to it directly.
+// this folder. The server and the workers send their traces to it directly, and
+// the server also its metrics.
 
 // ---- Which containers ----
 
@@ -167,7 +168,8 @@ prometheus.scrape "containers" {
 prometheus.relabel "metrics" {
 	forward_to = [otelcol.receiver.prometheus.stack.receiver]
 
-	// Only these metrics are sent. A new one has to be added here.
+	// Of the metrics that the collector reads itself, only these are sent. A new
+	// one has to be added here.
 	rule {
 		source_labels = ["__name__"]
 		regex         = string.join([
@@ -215,7 +217,7 @@ otelcol.processor.transform "metrics" {
 	}
 }
 
-// ---- Traces, which the server and the workers send ----
+// ---- Traces and metrics, which the server and the workers send ----
 
 otelcol.receiver.otlp "apps" {
 	http {
@@ -223,12 +225,13 @@ otelcol.receiver.otlp "apps" {
 	}
 
 	output {
-		traces = [otelcol.processor.transform.traces.input]
+		traces  = [otelcol.processor.transform.apps.input]
+		metrics = [otelcol.processor.transform.apps.input]
 	}
 }
 
 // The same names as for the logs. The apps don't know their environment.
-otelcol.processor.transform "traces" {
+otelcol.processor.transform "apps" {
 	error_mode = "propagate"
 
 	trace_statements {
@@ -239,8 +242,17 @@ otelcol.processor.transform "traces" {
 		]
 	}
 
+	metric_statements {
+		context    = "resource"
+		statements = [
+			`set(resource.attributes["deployment.environment.name"], "` + sys.env("OBSERVABILITY_ENVIRONMENT") + `")`,
+			`keep_keys(resource.attributes, ["service.name", "deployment.environment.name"])`,
+		]
+	}
+
 	output {
-		traces = [otelcol.exporter.otlphttp.grafana_cloud.input]
+		traces  = [otelcol.exporter.otlphttp.grafana_cloud.input]
+		metrics = [otelcol.exporter.otlphttp.grafana_cloud.input]
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 // QueryTracer returns a tracer for pgx that gives every query within a
 // request a span: from sending it to reading its last row. Queries outside of
 // a request, such as those of the health check and the media cleanup, get none.
-func (t *Traces) QueryTracer() pgx.QueryTracer { return queryTracer{t.Tracer()} }
+func (t *Telemetry) QueryTracer() pgx.QueryTracer { return queryTracer{t.Tracer()} }
 
 type queryTracer struct{ tracer trace.Tracer }
 

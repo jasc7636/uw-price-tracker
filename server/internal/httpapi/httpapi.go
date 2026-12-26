@@ -7,10 +7,12 @@ package httpapi
 import (
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
 	"uncharted-waters/server/internal/access"
@@ -40,6 +42,7 @@ type Options struct {
 	Now                      func() time.Time
 	Logger                   *slog.Logger
 	Tracer                   trace.Tracer
+	Meter                    metric.Meter
 }
 
 // NewHandler returns the API handler.
@@ -49,6 +52,14 @@ func NewHandler(opts Options) (http.Handler, error) {
 	}
 	if opts.AllianceCreationsPerHour < 1 {
 		return nil, errors.New("httpapi: alliance creations per hour must be at least 1")
+	}
+	rules, err := accessRules()
+	if err != nil {
+		return nil, err
+	}
+	m, err := newMetrics(opts.Meter, maps.Keys(rules))
+	if err != nil {
+		return nil, err
 	}
 	srv := &Server{
 		store:             opts.Store,
@@ -64,6 +75,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		allianceCreations: newCreationLimiter(opts.AllianceCreationsPerHour, opts.Now),
 		now:               opts.Now,
 		logger:            opts.Logger,
+		metrics:           m,
 	}
 
 	strict := api.NewStrictHandlerWithOptions(srv, []api.StrictMiddlewareFunc{withRequest}, api.StrictHTTPServerOptions{
@@ -81,10 +93,6 @@ func NewHandler(opts Options) (http.Handler, error) {
 		BaseRouter:       mux,
 		ErrorHandlerFunc: writeBadRequest,
 	})
-	rules, err := accessRules()
-	if err != nil {
-		return nil, err
-	}
 	var h http.Handler = authenticate(mux, opts.Store, rules, opts.Logger)
 	h = limitUploads(h, opts.Limits.MaxRequestBytes)
 	h = recoverPanics(h, opts.Logger)
@@ -99,5 +107,6 @@ func NewHandler(opts Options) (http.Handler, error) {
 		return route
 	}
 	h = accessLog(h, opts.Logger, routeOf)
-	return traceRequests(h, opts.Tracer, routeOf), nil
+	h = traceRequests(h, opts.Tracer, routeOf)
+	return measureRequests(h, m, routeOf), nil
 }

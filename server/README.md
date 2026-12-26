@@ -19,7 +19,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. Also the subcommands `migrate` and `new-admin-link`. |
 | `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the health check at `/healthz`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
-| `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors, the access log and the trace of each request. |
+| `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors, the access log, and the trace and metrics of each request. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
 | `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. |
 | `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
@@ -28,7 +28,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `internal/coverage` | Which cities and goods have no price yet, from the prices. |
 | `internal/routes`   | The most profitable trade routes, from the prices and the goods' weights. |
 | `internal/health`   | Answers `GET /healthz`: whether the database and the workers are up. |
-| `internal/telemetry` | Traces: sending them to the collector, the spans of database queries, and the trace ID in log lines. |
+| `internal/telemetry` | Traces and metrics: sending them to the collector, the spans of database queries, the trace ID in log lines, and the metrics of the connection pool and the Go runtime. |
 | `internal/webapp`   | Serves the built web app: its files, and its `index.html` for every other path outside `/api/` except `/healthz` and under `/assets/`. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions, and the database roles for the workers and for debugging, set up at startup in one transaction. |
@@ -76,7 +76,28 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every API request is recorded as an Open
 - **An upload's trace goes on in the worker.** The server stores the request's trace context with each job, in the column `jobs.trace_context`, in the W3C's `traceparent` format. It is null when no trace is recorded. `claim_job` returns it, and the worker adds its spans to the trace (see the [worker README](../worker/README.md), "Traces").
 - **Never recorded:** the URL, the query string, headers, the client's address, the arguments of a query, and the text of an error, which can quote values. The log has the error's text.
 - **Trace headers sent by a client are ignored:** every request starts a new trace.
-- **The app doesn't wait for the collector.** Spans are sent in the background, at most 5 seconds later, from a buffer for 2,048 of them, and dropped when it is full. What the collector doesn't accept is dropped too and not sent again. That is logged as `sending traces failed`, at most once a minute. Stopping the server waits up to 3 seconds for the last ones.
+- **The app doesn't wait for the collector.** Spans are sent in the background, at most 5 seconds later, from a buffer for 2,048 of them, and dropped when it is full. What the collector doesn't accept is dropped too and not sent again. That is logged as `sending traces failed`, at most once a minute together with failures to send metrics. Stopping the server waits up to 3 seconds for the last ones.
+
+## Metrics
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the collector, once a minute. Without it, nothing is measured. The dashboard is `../deploy/grafana/dashboards/server.json`. In Grafana, the names have underscores instead of dots, and an ending for the unit and the kind of metric:
+
+| Metric | Name in Grafana | Labels |
+| ------ | --------------- | ------ |
+| `http.server.request.duration` | `http_server_request_duration_seconds_count`, `…_sum`, `…_bucket` | `http_request_method`, `http_route`, `http_response_status_code` |
+| `api.failures`: requests answered with a 5xx | `api_failures_total` | `http_request_method`, `http_route` |
+| `api.problems`: requests answered with a problem | `api_problems_total` | `problem_type`, for example `queue-full`; `too-many-requests` is the limit for creating alliances |
+| `upload.files`: uploaded files by what became of them | `upload_files_total` | `outcome`: `accepted`, `duplicate`, or the reason of a rejected one, for example `file_too_large` |
+| `upload.file.size`: accepted files, without duplicates | `upload_file_size_bytes_count`, `…_sum`, `…_bucket` | `kind`: `image` or `video` |
+| `db.client.connection.count`, `….max`: the server's connection pool | `db_client_connection_count`, `db_client_connection_max` | `db_client_connection_state`: `idle` or `used` (only the count) |
+| `db.client.connection.waits`, `….wait_duration`: queries that found no free connection, and the total time they waited | `db_client_connection_waits_total`, `db_client_connection_wait_duration_seconds_total` | |
+| `go.…`: memory, goroutines and settings of the Go runtime | `go_memory_used_bytes`, `go_goroutine_count`, … | `go_memory_type` (only the memory in use) |
+
+- **No label tells who a request came from:** no alliance, observation, job, address or token. A path that matches no operation is counted without a route, and a method that isn't known as `_OTHER`.
+- **Requests** are the same ones that are traced: not the health check and not the web app's files. One bucket ends at 2 seconds, which is when a request for prices or routes counts as slow.
+- **The counters of failures, problems and files start at zero** for each value of their labels, so that the first one shows as an increase. One within the first minute after a start can still be missed, because that is when the first values are sent. Requests by status don't start at zero: an operation's first request with a new status doesn't show in a rate. To count failed requests, use `api_failures_total`.
+- **Files are counted when the answer lists them,** also when every one of them was rejected. An upload that was turned away, for example because the queue was full, or that broke off counts only as a problem.
+- **The app doesn't wait for the collector here either.** Failures are logged as `sending metrics failed`. Each value is the total since the server's start, so a failure only leaves a gap. What was counted since the last successful time is lost if the server stops before the next one.
 
 ## Access
 
@@ -260,7 +281,7 @@ Environment variables:
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |
 | `RULES_FILE`       | built-in copy | Path of the shared rules file; see "Rules file". |
 | `LISTEN_ADDR`      | `:8080` | HTTP listen address. TLS is Caddy's job. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Address of an OpenTelemetry collector that takes OTLP over HTTP, for example `http://alloy:4318`; see "Traces". Empty: no traces. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Address of an OpenTelemetry collector that takes OTLP over HTTP, for example `http://alloy:4318`; see "Traces" and "Metrics". Empty: neither is recorded. |
 | `WEB_DIR`          | empty; `/web` in the image | Folder of the built web app (`frontend/dist`), served at `/`; see "Web app". Empty serves the API only. |
 
 For Compose, the variables go into `../.env`; see [`../.env.example`](../.env.example).

@@ -150,9 +150,11 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 		return uploadBadRequest("The request has no files; send them as multipart/form-data parts named files."), nil
 	}
 	if !slices.ContainsFunc(results, func(r api.UploadedFile) bool { return r.Error == nil }) {
+		s.metrics.countFiles(ctx, results)
 		return allRejected(results), nil
 	}
 	if len(accepted) == 0 { // only duplicates
+		s.metrics.countFiles(ctx, results)
 		return api.CreateUpload202JSONResponse{Observations: results}, nil
 	}
 	editToken, editTokenHash := access.NewEditToken()
@@ -172,8 +174,11 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 			// stored only for the commit. A failure leaves an orphan for the
 			// cleanup.
 			_ = s.media.Delete(accepted[i].MediaPath)
+		} else {
+			s.metrics.measureFile(ctx, accepted[i])
 		}
 	}
+	s.metrics.countFiles(ctx, results)
 	return out, nil
 }
 

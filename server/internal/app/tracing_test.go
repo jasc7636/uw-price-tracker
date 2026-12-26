@@ -299,7 +299,13 @@ func TestTelemetryHasNoPersonalData(t *testing.T) {
 	if want := len(requests) + 2; len(traces) != want {
 		t.Errorf("%d traces, want %d", len(traces), want)
 	}
-	for name, text := range map[string]string{"log": h.logs.String(), "traces": dumpSpans(t, traces...)} {
+	metrics := h.dumpMetrics()
+	if !strings.Contains(metrics, "/api/v1/observations/{oid}/media") {
+		t.Errorf("the metrics lack the requests: %s", metrics)
+	}
+	for name, text := range map[string]string{
+		"log": h.logs.String(), "traces": dumpSpans(t, traces...), "metrics": metrics,
+	} {
 		for what, value := range map[string]string{
 			"the admin token": a.adminToken()[4:], "the member token": a.memberToken()[4:],
 			"the edit token": edit[4:], "an unknown token": madeUpToken[4:],
@@ -312,11 +318,12 @@ func TestTelemetryHasNoPersonalData(t *testing.T) {
 		}
 	}
 	// The log may have the path and the query without its token, but the
-	// traces have neither, and no query's arguments.
-	spans := dumpSpans(t, traces...)
-	for _, value := range []string{id, a.ID, city, "format=json"} {
-		if strings.Contains(spans, value) {
-			t.Errorf("the traces have %q", value)
+	// traces and metrics have neither, and no query's arguments.
+	for name, text := range map[string]string{"traces": dumpSpans(t, traces...), "metrics": metrics} {
+		for _, value := range []string{id, a.ID, city, "format=json"} {
+			if strings.Contains(text, value) {
+				t.Errorf("the %s have %q", name, value)
+			}
 		}
 	}
 }
