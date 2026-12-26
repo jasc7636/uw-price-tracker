@@ -7,31 +7,39 @@ import (
 	"testing"
 )
 
-// Every request is logged, and no token ends up in the log: not from the
-// query string, not from the Authorization header.
-func TestTheAccessLogNeverContainsTokens(t *testing.T) {
-	h := newHarness(t)
-	a := h.createAlliance("Northern Traders")
-	admin, member := a.adminToken(), a.memberToken()
-	madeUp := "uwa_madeUpTokenThatWasNeverIssued0000000000000"
+// A token that was never issued.
+const madeUpToken = "uwa_madeUpTokenThatWasNeverIssued0000000000000"
 
-	requests := []request{
+// requestsWithTokens gives the tokens of an alliance, and madeUpToken, in every
+// way a request can hold one.
+func requestsWithTokens(admin, member string) []request {
+	return []request{
 		{method: "GET", path: "/alliances?token=" + admin + "&format=json"},
 		{method: "GET", path: "/alliances?format=json&%74oken=" + admin},
 		{method: "GET", path: "/alliances", bearer: member},
-		{method: "GET", path: "/alliances?token=" + madeUp},
+		{method: "GET", path: "/alliances?token=" + madeUpToken},
 		{method: "GET", path: "/alliances?token=" + member, bearer: admin},
 		{method: "DELETE", path: "/alliances?token=" + member},
 		{method: "GET", path: "/prices?token=" + member},
 		{method: "GET", path: "/nothing-here?token=" + member},
 		{method: "POST", path: "/alliances?token=" + admin, body: map[string]string{"name": "x"}},
 	}
+}
+
+// Every request is logged, and no token ends up in the log: not from the
+// query string, not from the Authorization header.
+func TestTheAccessLogNeverContainsTokens(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	admin, member := a.adminToken(), a.memberToken()
+
+	requests := requestsWithTokens(admin, member)
 	for _, req := range requests {
 		h.do(req)
 	}
 
 	logs := h.logs.String()
-	for _, token := range []string{admin, member, madeUp} {
+	for _, token := range []string{admin, member, madeUpToken} {
 		if strings.Contains(logs, token[4:]) {
 			t.Errorf("the log contains a token:\n%s", logs)
 		}

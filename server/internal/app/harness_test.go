@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"uncharted-waters/server/internal/app"
 	"uncharted-waters/server/internal/dbtest"
@@ -35,6 +36,7 @@ type harness struct {
 	t        *testing.T
 	handler  http.Handler
 	logs     *syncBuffer
+	spans    *tracetest.SpanRecorder // every span the server started
 	dbURL    string
 	mediaDir string
 	clock    *testClock
@@ -58,6 +60,8 @@ func startServer(t *testing.T, dbURL string, env ...string) *harness {
 	cfg := testConfig(t, dbURL, env...)
 	clock := &testClock{now: startTime}
 	cfg.Now = clock.Now
+	spans := tracetest.NewSpanRecorder()
+	cfg.SpanProcessor = spans
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	a, err := app.New(context.Background(), cfg, logger)
@@ -65,7 +69,9 @@ func startServer(t *testing.T, dbURL string, env ...string) *harness {
 		t.Fatalf("starting the server: %v", err)
 	}
 	t.Cleanup(a.Close)
-	return &harness{t: t, handler: a.Handler(), logs: logs, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a, cfg: cfg}
+	return &harness{
+		t: t, handler: a.Handler(), logs: logs, spans: spans, dbURL: dbURL, mediaDir: cfg.MediaDir, clock: clock, app: a, cfg: cfg,
+	}
 }
 
 // testConfig is a test server's configuration, on the database at dbURL.

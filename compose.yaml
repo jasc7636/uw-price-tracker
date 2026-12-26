@@ -72,9 +72,12 @@ services:
       QUEUE_MAX_PER_ALLIANCE: ${QUEUE_MAX_PER_ALLIANCE:-30}
       QUEUE_MAX_TOTAL: ${QUEUE_MAX_TOTAL:-150}
       PRICE_RESET_TIMES_UTC: ${PRICE_RESET_TIMES_UTC:-08:00,11:00,14:00,17:00,20:00}
+      # The collector, for traces. Empty without the profile, so that the server
+      # then records none.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_PROFILES:+http://alloy:4318}
     volumes:
       - ./media:/media
-    networks: [edge, db]
+    networks: [edge, db, otlp]
     depends_on:
       postgres:
         condition: service_healthy
@@ -130,9 +133,9 @@ services:
   # Observability (deploy/grafana/README.md): the two services below run only
   # with COMPOSE_PROFILES=observability in .env.
 
-  # The collector (Grafana Alloy): sends the containers' logs and the
-  # metrics of the host and the containers to Grafana Cloud, without personal
-  # data. Without credentials it exits with a message.
+  # The collector (Grafana Alloy): sends the containers' logs, the metrics of
+  # the host and the containers, and the server's traces to Grafana Cloud,
+  # without personal data. Without credentials it exits with a message.
   alloy:
     image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
     profiles: [observability]
@@ -159,7 +162,7 @@ services:
       # memory of the host are in every container's own /proc, and how full its
       # disk is can be seen from the mounts above.
       - /proc/1/net/dev:/host/proc/net/dev:ro
-    networks: [docker_api, telemetry]
+    networks: [docker_api, otlp, telemetry]
     depends_on: [docker-proxy]
 
   # The only container with the Docker socket. It lets the collector read the
@@ -193,6 +196,9 @@ networks:
     internal: true
   # Collector ↔ Docker proxy; no route to the outside.
   docker_api:
+    internal: true
+  # Server → collector; no route to the outside.
+  otlp:
     internal: true
   # The collector's way to Grafana Cloud.
   telemetry:

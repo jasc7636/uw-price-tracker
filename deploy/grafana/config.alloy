@@ -1,7 +1,7 @@
 // The collector: reads the logs of the stack's containers through the Docker
 // proxy, removes what must not leave the host, and sends the rest to Grafana
 // Cloud, together with metrics of the host and the containers. See README.md in
-// this folder.
+// this folder. The server sends its traces to it directly.
 
 // ---- Which containers ----
 
@@ -215,6 +215,35 @@ otelcol.processor.transform "metrics" {
 	}
 }
 
+// ---- Traces, which the server sends ----
+
+otelcol.receiver.otlp "apps" {
+	http {
+		endpoint = "0.0.0.0:4318"
+	}
+
+	output {
+		traces = [otelcol.processor.transform.traces.input]
+	}
+}
+
+// The same names as for the logs. The server doesn't know its environment.
+otelcol.processor.transform "traces" {
+	error_mode = "propagate"
+
+	trace_statements {
+		context    = "resource"
+		statements = [
+			`set(resource.attributes["deployment.environment.name"], "` + sys.env("OBSERVABILITY_ENVIRONMENT") + `")`,
+			`keep_keys(resource.attributes, ["service.name", "deployment.environment.name"])`,
+		]
+	}
+
+	output {
+		traces = [otelcol.exporter.otlphttp.grafana_cloud.input]
+	}
+}
+
 // ---- Labels, levels and Caddy's allow-list ----
 
 otelcol.receiver.loki "stack" {
@@ -263,6 +292,9 @@ otelcol.processor.transform "logs" {
 			`set(log.severity_text, "error")`,
 			`set(log.cache["line"], ParseJSON(log.body)) where IsMatch(log.body, "^\\{")`,
 			`set(log.severity_text, ConvertCase(log.cache["line"]["level"], "lower")) where log.cache["line"]["level"] != nil`,
+			// So that Grafana can link the line and its trace.
+			`set(log.trace_id.string, log.cache["line"]["trace_id"]) where log.cache["line"]["trace_id"] != nil`,
+			`set(log.span_id.string, log.cache["line"]["span_id"]) where log.cache["line"]["span_id"] != nil`,
 		]
 	}
 
@@ -360,7 +392,8 @@ otelcol.exporter.otlphttp "grafana_cloud" {
 
 	// While Grafana Cloud can't be reached, up to 16 MiB wait in memory. When
 	// that is full, the collector stops reading and goes on later. Docker skips
-	// lines for it if a log file is rotated in the meantime. What couldn't be
+	// lines for it if a log file is rotated in the meantime. The server drops its
+	// traces then. What couldn't be
 	// sent for an hour is dropped.
 	sending_queue {
 		sizer             = "bytes"

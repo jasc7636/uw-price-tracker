@@ -21,9 +21,10 @@ for that.
 
 With ``--observability``, it checks what the collector sends, in a stack that runs with
 observability on and ``compose.smoke.yaml``, whose stand-in for Grafana Cloud records what it
-receives: the logs of all four services arrive without personal data, the Docker proxy refuses
-everything but reading, the collector can't read the environment file or the uploads, and an
-upload is processed while the stand-in is stopped. Every query of the dashboards in
+receives: the logs of all four services arrive without personal data, and so does the trace of
+a request, with its database queries. The Docker proxy refuses everything but reading, the
+collector can't read the environment file or the uploads, and an upload is processed while the
+stand-in is stopped. Every query of the dashboards in
 ``deploy/grafana/dashboards`` returns data, and there are fewer than 5,000 series. Metrics are
 collected once a minute, so that takes up to three minutes.
 
@@ -42,7 +43,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -377,6 +378,17 @@ class LogLine(NamedTuple):
     environment: str
     level: str
     text: str
+    trace: str
+
+
+class Span(NamedTuple):
+    service: str
+    environment: str
+    trace: str
+    id: str
+    parent: str
+    name: str
+    attributes: dict[str, str]
 
 
 def check_observability(client: Client, observation: str, timeout: float) -> bool:
@@ -396,7 +408,7 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     ):
         return False
     secret = uuid.uuid4().hex
-    if not check_logs_arrive(client, observation, secret):
+    if not (check_logs_arrive(client, observation, secret) and check_trace_arrives(observation)):
         return False
     # Another alliance, because one alliance can't upload the same file twice.
     second = Client(client.origin, client.insecure)
@@ -551,6 +563,29 @@ def check_logs_arrive(client: Client, observation: str, secret: str) -> bool:
     })  # fmt: skip
 
 
+def check_trace_arrives(observation: str, seconds: float = 60) -> bool:
+    """A request for the observation is a trace with its database queries, and its log line has the trace's ID."""
+    deadline = time.monotonic() + seconds
+    while True:
+        text = received()
+        requests = {line.trace for line in log_lines(text)
+                    if line.service == "server" and f'/observations/{observation}"' in line.text
+                    and line.trace and line.trace == json.loads(line.text).get("trace_id")}  # fmt: skip
+        spans = [span for span in received_spans(text) if span.trace in requests]
+        for request in spans:
+            queries = [s for s in spans if s.parent == request.id and s.attributes.get("db.query.text")]
+            if (request.service, request.parent, request.name) == (
+                "server", "", "GET /api/v1/observations/{oid}"
+            ) and queries:  # fmt: skip
+                print(f"the trace of a request arrived, with {len(queries)} database queries")
+                return True
+        if time.monotonic() > deadline:
+            print(f"FAIL no trace of a request for {observation} with its queries within {seconds:.0f} s. "
+                  f"Traces in its log lines: {sorted(requests)}, their spans: {spans}")  # fmt: skip
+            return False
+        time.sleep(2)
+
+
 def check_receiver_down(client: Client, timeout: float) -> bool:
     """An upload is processed while the receiver is stopped. Its log lines arrive later."""
     compose("stop", "otlp-receiver")
@@ -606,18 +641,34 @@ def received() -> str:
 
 
 def log_lines(text: str) -> list[LogLine]:
-    lines = []
+    return [
+        LogLine(service, environment, record.get("severityText", ""), record["body"].get("stringValue", ""),
+                record.get("traceId", ""))
+        for service, environment, record in received_records(text, "resourceLogs", "scopeLogs", "logRecords")
+    ]  # fmt: skip
+
+
+def received_spans(text: str) -> list[Span]:
+    return [
+        Span(service, environment, span["traceId"], span["spanId"], span.get("parentSpanId", ""), span["name"],
+             text_attributes(span))
+        for service, environment, span in received_records(text, "resourceSpans", "scopeSpans", "spans")
+    ]  # fmt: skip
+
+
+def received_records(text: str, resources: str, scopes: str, records: str) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    """Each record of one kind, with its service and environment. The kind is given by OTLP's names for its lists."""
     # The last line can be incomplete, because the receiver goes on writing.
     for document in text.split("\n")[:-1]:
-        for resource in json.loads(document).get("resourceLogs", []):
-            attributes = {a["key"]: a["value"].get("stringValue", "") for a in resource["resource"]["attributes"]}
-            for scope in resource["scopeLogs"]:
-                for record in scope["logRecords"]:
-                    lines.append(LogLine(
-                        attributes.get("service.name", ""), attributes.get("deployment.environment.name", ""),
-                        record.get("severityText", ""), record["body"].get("stringValue", ""),
-                    ))  # fmt: skip
-    return lines
+        for resource in json.loads(document).get(resources, []):
+            source = text_attributes(resource["resource"])
+            for scope in resource[scopes]:
+                for record in scope[records]:
+                    yield source.get("service.name", ""), source.get("deployment.environment.name", ""), record
+
+
+def text_attributes(source: dict[str, Any]) -> dict[str, str]:
+    return {a["key"]: a["value"].get("stringValue", "") for a in source.get("attributes", [])}
 
 
 def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
@@ -733,7 +784,7 @@ def prometheus_address() -> str:
 
 
 def check_received(containers: dict[str, Any], forbidden: dict[str, str]) -> bool:
-    """Every line has its labels, and nothing received has personal data."""
+    """Every line and span has its labels, and nothing received has personal data."""
     text = received()
     lines = log_lines(text)
     environment = observed_environment(containers["alloy"])
@@ -758,6 +809,11 @@ def check_received(containers: dict[str, Any], forbidden: dict[str, str]) -> boo
         if problem:
             print(f"FAIL a received line {problem}: {line}")
             return False
+    spans = received_spans(text)
+    for span in spans:
+        if (span.service, span.environment) != ("server", environment):
+            print(f"FAIL a received span has the wrong service or environment: {span}")
+            return False
     for name, value in forbidden.items():
         if value in text:
             print(f"FAIL the receiver got {name}")
@@ -770,7 +826,8 @@ def check_received(containers: dict[str, Any], forbidden: dict[str, str]) -> boo
         if contains_address(text, address):
             print(f"FAIL the receiver got the client's address {address}")
             return False
-    print(f"{len(lines)} received lines have labels and no personal data, also not {sorted(addresses)}")
+    print(f"{len(lines)} received lines and {len(spans)} spans have labels and no personal data, "
+          f"also not {sorted(addresses)}")  # fmt: skip
     return True
 
 

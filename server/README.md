@@ -19,7 +19,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. Also the subcommands `migrate` and `new-admin-link`. |
 | `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the health check at `/healthz`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
-| `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors and the access log. |
+| `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors, the access log and the trace of each request. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
 | `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. |
 | `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
@@ -28,6 +28,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `internal/coverage` | Which cities and goods have no price yet, from the prices. |
 | `internal/routes`   | The most profitable trade routes, from the prices and the goods' weights. |
 | `internal/health`   | Answers `GET /healthz`: whether the database and the workers are up. |
+| `internal/telemetry` | Traces: sending them to the collector, the spans of database queries, and the trace ID in log lines. |
 | `internal/webapp`   | Serves the built web app: its files, and its `index.html` for every other path outside `/api/` except `/healthz` and under `/assets/`. |
 | `internal/rules`    | Loads the shared rules file and checks readings against it (the checks `PATCH` runs). |
 | `internal/db`       | Migrations (embedded SQL files in `internal/db/migrations`), the queue functions, and the database roles for the workers and for debugging, set up at startup in one transaction. |
@@ -60,6 +61,21 @@ The image builds the web app from [`../frontend`](../frontend) in a Node stage (
 - `workers` can lag behind: it stays `ok` for up to 2 minutes after the last worker stopped, and after a longer stop it is `down` until a worker has loaded its engines and claims.
 - A worker whose observation is deleted while it reads the file can't extend its lease any more, so it isn't seen again until it claims the next job.
 - The 2 seconds include waiting for a free connection of the server's pool. A server that can't reach the database when it starts exits, and Caddy then answers `502`.
+
+## Log
+
+The server logs one JSON object per line. The access log has one line per API request: method, path, route pattern (`route`, for example `/api/v1/observations/{oid}`, empty when the path matches no operation), query without the token, status, size and duration. While traces are on, every line written within a request also has its `trace_id` and `span_id`. Only the rare warnings of Go's own HTTP server don't, because it doesn't say which request they belong to.
+
+## Traces
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every API request is recorded as an OpenTelemetry trace and sent to the collector at that address. Compose sets it when observability is on (see [`../deploy/grafana/README.md`](../deploy/grafana/README.md)). Without it, no trace is recorded and no exporter is set up.
+
+- **A request's span** is named after its method and route pattern, for example `GET /api/v1/prices`. It has the method, the route and the status, and is an error when the status is a 5xx.
+- **Each database query is a span below it,** named after its first word, with the statement's text. It lasts until the last row is read. A failed one is an error with Postgres's error code. `BEGIN` and `COMMIT` are queries too.
+- **Not traced:** the health check, the web app's files, the media cleanup and the migrations.
+- **Never recorded:** the URL, the query string, headers, the client's address, the arguments of a query, and the text of an error, which can quote values. The log has the error's text.
+- **Trace headers sent by a client are ignored:** every request starts a new trace.
+- **The app doesn't wait for the collector.** Spans are sent in the background, at most 5 seconds later, from a buffer for 2,048 of them, and dropped when it is full. What the collector doesn't accept is dropped too and not sent again. That is logged as `sending traces failed`, at most once a minute. Stopping the server waits up to 3 seconds for the last ones.
 
 ## Access
 
@@ -243,6 +259,7 @@ Environment variables:
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |
 | `RULES_FILE`       | built-in copy | Path of the shared rules file; see "Rules file". |
 | `LISTEN_ADDR`      | `:8080` | HTTP listen address. TLS is Caddy's job. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Address of an OpenTelemetry collector that takes OTLP over HTTP, for example `http://alloy:4318`; see "Traces". Empty: no traces. |
 | `WEB_DIR`          | empty; `/web` in the image | Folder of the built web app (`frontend/dist`), served at `/`; see "Web app". Empty serves the API only. |
 
 For Compose, the variables go into `../.env`; see [`../.env.example`](../.env.example).

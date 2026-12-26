@@ -31,6 +31,9 @@ service:
     logs:
       receivers: [otlp]
       exporters: [file]
+    traces:
+      receivers: [otlp]
+      exporters: [file]
     metrics:
       receivers: [otlp]
       exporters: [file, otlphttp/prometheus]

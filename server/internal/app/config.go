@@ -4,9 +4,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/db"
@@ -74,9 +77,16 @@ type Config struct {
 	// the same origin as the API. Empty means the API only. The image sets
 	// it.
 	WebDir string
+	// CollectorURL is the address of the OpenTelemetry collector that gets the
+	// traces, over HTTP (OTEL_EXPORTER_OTLP_ENDPOINT). Empty means that no
+	// traces are recorded.
+	CollectorURL string
 
 	// Now is the clock; nil means time.Now. Not read from the environment.
 	Now func() time.Time
+	// SpanProcessor gets every span of the server's traces, for tests; nil
+	// means none. Not read from the environment.
+	SpanProcessor sdktrace.SpanProcessor
 }
 
 // LoadConfig reads the configuration through getenv, usually os.Getenv.
@@ -153,6 +163,15 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	if cfg.UploadMaxVideoSeconds, err = intVar(getenv, "UPLOAD_MAX_VIDEO_SECONDS", 180, 1, 86400); err != nil {
 		errs = append(errs, err)
+	}
+
+	cfg.CollectorURL = strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	if cfg.CollectorURL != "" {
+		u, err := url.Parse(cfg.CollectorURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf(
+				"OTEL_EXPORTER_OTLP_ENDPOINT must be an address like http://alloy:4318, got %q", cfg.CollectorURL))
+		}
 	}
 
 	resets := strings.TrimSpace(getenv("PRICE_RESET_TIMES_UTC"))

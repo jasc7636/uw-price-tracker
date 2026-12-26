@@ -6,22 +6,20 @@ import (
 	"time"
 )
 
-// accessLog logs one line per request: method, path, query without the
-// token parameter, status, response size and duration. Headers are never
-// logged, so the bearer token isn't either.
-func accessLog(next http.Handler, logger *slog.Logger) http.Handler {
+// accessLog logs one line per request: method, path, route pattern (empty when
+// it matches no operation), query without the token parameter, status, response
+// size and duration. Headers are never logged, so the bearer token isn't either.
+func accessLog(next http.Handler, logger *slog.Logger, routeOf func(*http.Request) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
-		if rec.status == 0 {
-			rec.status = http.StatusOK
-		}
 		logger.LogAttrs(r.Context(), slog.LevelInfo, "request",
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
+			slog.String("route", routeOf(r)),
 			slog.String("query", redactQuery(r.URL.RawQuery)),
-			slog.Int("status", rec.status),
+			slog.Int("status", rec.statusSent()),
 			slog.Int64("bytes", rec.bytes),
 			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
 		)
@@ -67,6 +65,15 @@ func (s *statusRecorder) Write(p []byte) (int, error) {
 	n, err := s.ResponseWriter.Write(p)
 	s.bytes += int64(n)
 	return n, err
+}
+
+// statusSent is the response's status, once the handler has returned. One that
+// has written nothing answers 200.
+func (s *statusRecorder) statusSent() int {
+	if s.status == 0 {
+		return http.StatusOK
+	}
+	return s.status
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer

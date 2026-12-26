@@ -8,7 +8,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/api"
@@ -36,6 +39,7 @@ type Options struct {
 	AllianceCreationsPerHour int
 	Now                      func() time.Time
 	Logger                   *slog.Logger
+	Tracer                   trace.Tracer
 }
 
 // NewHandler returns the API handler.
@@ -84,5 +88,16 @@ func NewHandler(opts Options) (http.Handler, error) {
 	var h http.Handler = authenticate(mux, opts.Store, rules, opts.Logger)
 	h = limitUploads(h, opts.Limits.MaxRequestBytes)
 	h = recoverPanics(h, opts.Logger)
-	return accessLog(h, opts.Logger), nil
+	// routeOf returns the path pattern of the request's operation in the
+	// contract, or "" when it matches none.
+	routeOf := func(r *http.Request) string {
+		_, pattern := mux.Handler(r)
+		if _, known := rules[pattern]; !known {
+			return ""
+		}
+		_, route, _ := strings.Cut(pattern, " ")
+		return route
+	}
+	h = accessLog(h, opts.Logger, routeOf)
+	return traceRequests(h, opts.Tracer, routeOf), nil
 }
