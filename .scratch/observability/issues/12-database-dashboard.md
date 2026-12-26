@@ -48,7 +48,7 @@ Everything is built and tested except the last box. The steps for it are in `dep
 
 **Not tried:** the CI job itself, because nothing was pushed, and the real Grafana Cloud.
 
-**Unstable tests, not from this ticket:** `TestAJobWhoseThirdAttemptFailsEndsFailed` and `TestAJobWhoseLeaseExpiredIsTakenOver` each failed once and passed when run again. They wait 0.1 s longer than a lease, and the clock of Docker's VM on this computer drifts by more than that within two seconds.
+**Also changed:** the tests that wait for a lease to expire now follow the database's clock. Two of them, `TestAJobWhoseThirdAttemptFailsEndsFailed` and `TestAJobWhoseLeaseExpiredIsTakenOver`, had failed once each, because Docker Desktop's clock is set back by up to 2.5 s now and then.
 
 **For ticket 13:**
 

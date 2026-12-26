@@ -92,7 +92,7 @@ func TestTheQueueIsMeasured(t *testing.T) {
 	if died.ObservationID != ids[1] {
 		t.Fatalf("claimed %s, want %s", died.ObservationID, ids[1])
 	}
-	waitOutLease()
+	w.waitOutLease()
 	// It waits for another worker, as old as it is.
 	want("with one whose lease has run out", 2, 1, 2*time.Hour, size)
 

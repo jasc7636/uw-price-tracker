@@ -54,7 +54,7 @@ func TestEveryAttemptGetsTheUploadsTraceContextAndTheQueuedTime(t *testing.T) {
 	want := "00-" + upload.SpanContext().TraceID().String() + "-" + upload.SpanContext().SpanID().String() + "-01"
 
 	first := w.mustClaimTraced(shortLease)
-	waitOutLease()
+	w.waitOutLease()
 	second := w.mustClaimTraced(time.Minute)
 
 	if first.attempt != 1 || second.attempt != 2 {

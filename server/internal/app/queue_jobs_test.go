@@ -11,8 +11,19 @@ import (
 // shortLease is a lease the tests wait out.
 const shortLease = 200 * time.Millisecond
 
-// waitOutLease waits until a lease of shortLease taken now has expired.
-func waitOutLease() { time.Sleep(shortLease + 100*time.Millisecond) }
+// waitOutLease waits until a lease of shortLease that was taken just before has
+// expired by the database's clock. In Docker Desktop, that clock can be set back
+// by seconds at any moment, so a fixed wait isn't enough.
+func (w *worker) waitOutLease() {
+	w.t.Helper()
+	expired := w.databaseTime().Add(shortLease)
+	for giveUp := time.Now().Add(10 * time.Second); !w.databaseTime().After(expired); {
+		if time.Now().After(giveUp) {
+			w.t.Fatal("the lease didn't expire within 10 seconds")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
 
 // uploadInOrder uploads the files in one request and returns their observation
 // ids in order.
@@ -119,11 +130,15 @@ func TestAJobWhoseLeaseExpiredIsTakenOver(t *testing.T) {
 	id := h.uploadOne(a.memberToken(), pngFile("shot.png"))
 	died, other := h.worker(), h.worker()
 
-	first, _ := died.claimFor(shortLease)
+	first := died.mustClaim()
 	if _, ok := other.claim(); ok {
 		t.Fatal("a job with a running lease was claimed again")
 	}
-	waitOutLease()
+	// Only now a short one, which could have expired before that check.
+	if !died.extend(first, shortLease) {
+		t.Fatal("extend_job returned false for the claimed job")
+	}
+	died.waitOutLease()
 
 	second, ok := other.claim()
 	if !ok || second.JobID != first.JobID || second.Attempt != 2 {
@@ -163,7 +178,7 @@ func TestAWorkerExtendsItsLeaseWhileItWorks(t *testing.T) {
 	if !w.extend(job, time.Hour) {
 		t.Fatal("extend_job returned false for the claimed job")
 	}
-	waitOutLease()
+	w.waitOutLease()
 	if stolen, ok := other.claim(); ok {
 		t.Fatalf("claimed %+v, whose lease was extended", stolen)
 	}
@@ -189,7 +204,7 @@ func TestAJobWhoseThirdLeaseExpiresEndsFailed(t *testing.T) {
 		if !ok || job.Attempt != attempt {
 			t.Fatalf("claim %d: %+v (%v), want attempt %d", attempt, job, ok, attempt)
 		}
-		waitOutLease() // the worker crashed
+		w.waitOutLease() // the worker crashed
 	}
 
 	if job, ok := w.claim(); ok {
@@ -211,7 +226,7 @@ func TestAJobWhoseThirdAttemptFailsEndsFailed(t *testing.T) {
 	w := h.worker()
 	for range 2 {
 		w.claimFor(shortLease)
-		waitOutLease()
+		w.waitOutLease()
 	}
 
 	job := w.mustClaim()
