@@ -26,9 +26,10 @@ a request, with its database queries. The upload of the screenshot is a single t
 request to the worker's saved result. The Docker proxy refuses everything but reading, the
 collector can't read the environment file or the uploads, and an upload is processed while the
 stand-in is stopped. Every query of the dashboards in ``deploy/grafana/dashboards`` returns
-data, every worker sends metrics, the statistics of database queries have placeholders instead
-of values, and there are fewer than 5,000 series. Metrics are collected once a minute, so that
-takes up to three minutes. The stack needs ``MONITOR_DB_PASSWORD``.
+data, the alert rules can be evaluated and their metrics arrive, every worker sends metrics,
+the statistics of database queries have placeholders instead of values, and there are fewer than
+5,000 series. Metrics are collected once a minute, so that takes up to three minutes. The stack
+needs ``MONITOR_DB_PASSWORD``.
 
 Exits 0 on success, 1 on failure. Standard library only.
 """
@@ -67,8 +68,12 @@ CADDY_FIELDS = {"ts", "level", "msg", "method", "host", "path", "status", "size"
 
 DASHBOARDS = Path(__file__).resolve().parent / "grafana" / "dashboards"
 
-# Metrics that dashboards use but that can't occur in this test. Queries with them aren't run.
-METRICS_NOT_IN_CI: set[str] = set()
+# Metrics that dashboards or alert rules use but that can't occur in this test. Dashboard queries
+# with them aren't run. probe_success is from Grafana Cloud's check from outside.
+METRICS_NOT_IN_CI = {"probe_success"}
+
+# The label with an alert rule's fixed ID, which Grafana needs to recognise it at the next import.
+RULE_ID = "__grafana_alert_rule_uid__"
 
 # Half of what Grafana Cloud's free plan allows.
 MAX_SERIES = 5000
@@ -638,12 +643,17 @@ def run_queries_with_values(secret: str) -> None:
         compose("exec", "-T", "postgres", "psql", "-U", "uw", "-d", "uw", "-q", "-c", sql)
 
 
-def check_query_statistics() -> bool:
+def check_query_statistics(seconds: float = 90) -> bool:
     """The text of a query arrived with placeholders, and statements that can hold passwords aren't recorded."""
-    texts = {s["metric"]["query"] for s in prometheus("query", "pg_stat_statements_query_id")["result"]}
-    if "SELECT pg_sleep($1), $2" not in texts:
-        print(f"FAIL the query with a value didn't arrive with placeholders. These did: {sorted(texts)}")
-        return False
+    deadline = time.monotonic() + seconds
+    while True:
+        texts = {s["metric"]["query"] for s in prometheus("query", "pg_stat_statements_query_id")["result"]}
+        if "SELECT pg_sleep($1), $2" in texts:
+            break
+        if time.monotonic() > deadline:
+            print(f"FAIL the query with a value didn't arrive with placeholders. These did: {sorted(texts)}")
+            return False
+        time.sleep(3)
     recorded = compose(
         "exec", "-T", "postgres", "psql", "-U", "uw", "-d", "uw", "-tA", "-c",
         "SELECT query FROM monitoring.pg_stat_statements WHERE query ILIKE '%ROLE uw_%'",
@@ -741,14 +751,15 @@ def text_attributes(source: dict[str, Any]) -> dict[str, str]:
 
 
 def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
-    """The dashboards' metrics arrived, their queries return data, every container has its start time,
-    and every worker sends metrics.
+    """The metrics of dashboards and alert rules arrived, the dashboards' queries return data, the rules can be
+    evaluated, every container has its start time, and every worker sends metrics.
 
     They are asked of the Prometheus behind the receiver, which names metrics as Grafana Cloud does.
     """
     environment = observed_environment(alloy)
     queries, metrics = dashboard_queries(environment)
-    if not queries:
+    rules = alert_rules()
+    if not queries or not rules:
         return False
     # The receiver was restarted before this, which has to show.
     expected = {
@@ -767,6 +778,7 @@ def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
         problems = [f"{m} didn't arrive" for m in sorted(metrics - set(prometheus("label/__name__/values")))]
         problems += [f"no data for {where}: {query}" for where, query in queries
                      if not prometheus("query", query)["result"]]  # fmt: skip
+        problems += alert_problems(environment)
         started = {(s["metric"].get("service_name"), s["metric"].get("container")): int(float(s["value"][1]))
                    for s in prometheus("query", start_times)["result"]}  # fmt: skip
         if started != expected:
@@ -780,8 +792,8 @@ def check_metrics(alloy: dict[str, Any], seconds: float = 200) -> bool:
                 print(f"FAIL after {seconds:.0f} s, {problem}")
             return False
         time.sleep(3)
-    print(f"{len(queries)} dashboard queries return data, {len(expected)} containers have their start time, "
-          f"{len(workers)} workers send metrics")
+    print(f"{len(queries)} dashboard queries return data, {len(rules)} alert rules can be evaluated, "
+          f"{len(expected)} containers have their start time, {len(workers)} workers send metrics")
 
     # Also counts series that have ended, so it is never less than what Grafana Cloud counts.
     series = prometheus("status/tsdb")["headStats"]["numSeries"]
@@ -825,6 +837,44 @@ def dashboard_queries(environment: str) -> tuple[list[tuple[str, str]], set[str]
     if not queries:
         print(f"FAIL no dashboard queries in {DASHBOARDS}")
     return queries, metrics
+
+
+def alert_rules() -> list[dict[str, Any]]:
+    """The alert rules, as the stand-in's Prometheus has loaded them. Without any, something is wrong."""
+    rules = [rule for group in prometheus("rules")["groups"] for rule in group["rules"]]
+    ids = [rule["labels"].get(RULE_ID) for rule in rules]
+    if not rules or None in ids or len(set(ids)) < len(ids):
+        print(f"FAIL there are no alert rules, or their fixed IDs aren't there or not unique: {ids}")
+        return []
+    for rule in rules:
+        if not rule["labels"].get("severity") or not rule["annotations"].get("summary"):
+            print(f"FAIL the alert {rule['name']!r} has no severity or doesn't say what to check first")
+            return []
+    return rules
+
+
+def alert_problems(environment: str) -> list[str]:
+    """What is wrong with the alert rules: one can't be evaluated, or what it asks for didn't arrive.
+
+    A rule's own result says nothing, because it is empty as long as all is well. So each metric is asked for by
+    itself, with the rule's conditions. Rules for production are checked with this stack's figures.
+    """
+    rules = alert_rules()
+    problems = [] if rules else ["there are no usable alert rules"]
+    for rule in rules:
+        if rule["health"] != "ok":
+            problems.append(f"the alert {rule['name']!r} is {rule['health']}: {rule.get('lastError')}")
+        for selector in metric_selectors(prometheus("parse_query", rule["query"])):
+            if selector["name"] in METRICS_NOT_IN_CI:
+                continue
+            conditions = ",".join(
+                f"{m['name']}{m['type']}{json.dumps(m['value'])}"
+                for m in selector["matchers"] if m["name"] not in ("__name__", "deployment_environment_name")
+            )  # fmt: skip
+            query = f'{selector["name"]}{{deployment_environment_name="{environment}",{conditions}}}'
+            if not prometheus("query", query)["result"]:
+                problems.append(f"no data for the alert {rule['name']!r}: {query}")
+    return problems
 
 
 def fill_in(query: str, environment: str) -> str:

@@ -9,7 +9,7 @@
 - [ ] The VPS has its own environment file with its own passwords and the environment `production`. No secret is reused from the local one, except what belongs to the Grafana Cloud stack.
 - [ ] All five dashboards show production data when switched to it, including the real host's figures.
 - [ ] The missing-data alert has stopped firing.
-- [ ] The outside check calls `/healthz` every 5 minutes from two locations. Stopping the site makes its alert fire.
+- [ ] The outside check calls `/healthz` every 5 minutes from two locations. It has the custom label `deployment_environment_name` with the value `production` (see `deploy/grafana/README.md`, "Alerts"). Stopping the site makes its alert fire.
 - [ ] A query through `uw-db-prod` works with the tunnel open and fails with it closed. A write is refused.
 - [ ] Postgres and the Docker proxy can't be reached from the internet.
 - [ ] After more than 14 days: Caddy's full log has no entry older than 14 days.

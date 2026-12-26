@@ -9,6 +9,8 @@ A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres 
 | `docker-proxy.Caddyfile` | The Docker proxy, which lets the collector read from Docker and nothing else |
 | `container-metrics.txt`  | The template of the page on which the Docker proxy shows what each container uses |
 | `dashboards/`            | The dashboards, to be imported by hand |
+| `uw-alerts.yaml`         | All alert rules, to be imported by hand |
+| `uw-alerts.test.yaml`    | The tests of the alert rules |
 | `smoke-receiver.yaml`, `smoke-prometheus.yaml` | The stand-in for Grafana Cloud in the smoke test |
 
 ## Switching it on
@@ -95,12 +97,15 @@ Grafana's documentation doesn't say whether a new stack's data sources have both
 
 | File        | Dashboard           | What it shows |
 | ----------- | ------------------- | ------------- |
+| `overview.json` | Overview | Whether everything is fine: firing alerts, the state of each part, requests and failures, the queue, uploads today and free disk space. Its links open the other four. |
 | `host.json` | Host and containers | CPU, memory, disk and network of the host, and the size of the uploaded files. CPU, memory, network, start time and restarts per container. |
 | `server.json` | Server | Requests, failures and durations per API operation. Uploaded files by outcome and size, and refused requests. The server's database connections and Go runtime. |
 | `worker.json` | Worker and queue | How long the queue is and whether it moves, and how many workers run. Jobs by outcome, attempt and duration. The OCR's time per stage, confidence and fallback reads. |
 | `database.json` | Database | Whether Postgres can be reached, its connections, transactions, cache hits, locks and deadlocks. The queries that took the most time, and the slowest on average. Size and vacuum per table. |
 
 **Importing one:** in Grafana, open *Dashboards → New → Import* and upload the file. At the top of the dashboard, *Data source* has to be the stack's `…-prom`, and *Environment* switches between `local` and `production`. The Server dashboard also has *Traces* and *Logs*, for its links: the stack's `…-traces` and `…-logs`. The Worker and queue dashboard has *Traces*. New data takes about five minutes to show up everywhere.
+
+Import all five: the links of the Overview only work for dashboards that are there. They take the environment and the time range along.
 
 **From a panel to traces and logs:** in the Server dashboard, click a line of a panel in the row *Requests*. The menu opens the traces or the logs of that operation, or of that status, for the time range of the dashboard. In the Worker and queue dashboard, the panels in the row *Jobs* open the traces of jobs of that kind, or of that attempt, and the number of internal errors opens theirs.
 
@@ -118,9 +123,56 @@ After a change to the file, for example by someone else, import it again. Grafan
 **Rules for a query,** which the smoke test checks:
 
 - It chooses the environment for every metric: `{deployment_environment_name="$environment"}`.
-- All its metrics arrive in the smoke test, and it returns data there. Metrics that can't occur there are listed in `METRICS_NOT_IN_CI` in `deploy/smoke_test.py`.
+- All its metrics arrive in the smoke test, and it returns data there. Metrics that can't occur there are listed in `METRICS_NOT_IN_CI` in `deploy/smoke_test.py`, for alert rules too.
 
 Metrics are collected once a minute. A query with `$__rate_interval` therefore needs *Min step* `1m`, or it can stay empty.
+
+## Alerts
+
+`uw-alerts.yaml` has all alert rules. They are visible in Grafana, in the Overview dashboard and under *Alerting*. Nothing is sent, once notifications are switched off as described below. Each has a severity, `warning` or `critical`, and a text that says what to check first.
+
+| Environment | Fires when |
+| ----------- | ---------- |
+| each | a disk is over 80% full (warning), or over 90% (critical) |
+| each | less than 10% of the memory is available for 10 minutes |
+| each | a container starts more than 3 times in 15 minutes |
+| each | more than 5% of the requests, and at least 5, fail within 5 minutes |
+| each | more than 5% of the requests for prices, or for routes, take over 2 seconds, for 10 minutes |
+| each | the oldest waiting job has waited for over 15 minutes |
+| each | a job failed for an internal reason, or reached its third and last attempt, within the last hour |
+| each | over 80% of the allowed database connections are in use |
+| each | a transaction has been open for over 5 minutes |
+| production | Postgres can't be reached for 2 minutes |
+| production | the server or the collector has sent nothing for 5 minutes, or fewer workers send metrics than `WORKER_COUNT` says |
+| production | the check from outside fails twice in a row, from every place |
+
+**"Production data is missing" fires until production exists,** from the first import on, once for the collector and once for the server. That is expected. No other production alert fires without production, and none at all because the local stack is stopped.
+
+While the database can't be reached, the number of workers there should be is unknown, so missing ones don't show then. The alert about Postgres fires instead.
+
+**Switching notifications off,** once per Grafana stack and before the first import:
+
+1. Open *Alerting → Notification configuration → Notification policies* and edit the default policy.
+2. Choose the contact point `empty` and save. It is built in and sends nothing.
+
+If `empty` isn't offered, add a child policy with the matcher `alertname =~ .+` and a mute timing from 00:00 to 24:00. Don't give a rule a contact point of its own: it would bypass the policies.
+
+**Importing the rules:**
+
+1. Open *Alerting → Alert rules → More → Import alert rules*. Some versions call it *Import to Grafana-managed rules*. If it starts with a step for notifications, skip that.
+2. Choose *Prometheus YAML file*, `uw-alerts.yaml`, and the stack's `…-prom` data source.
+3. **Turn *Pause imported alerting rules* off.** It is on at every import, and paused rules never fire.
+4. Import. The rules are in a folder with the file's name, `uw-alerts.yaml`.
+
+**Updating them:** change the file, not the rule in Grafana, and import it again in the same way, also with pausing off. Grafana warns that rules in the folder may be overwritten or removed. That is what is wanted: thanks to the fixed IDs, changed rules are updated, new ones added and missing ones deleted, and nothing exists twice.
+
+- **Keep the file's name and its one group.** Under another name, the rules move to a new folder, and those that are no longer in the file stay in the old one. A group that is no longer in the file stays too. If either has to change, delete the folder first.
+- **Keep the ID of a rule** (`__grafana_alert_rule_uid__`), also when its name or text changes.
+- Test a change as described under "Testing it".
+
+**Rules are evaluated once a minute, one minute behind.** A failed job is therefore visible after about two minutes. An alert disappears by itself when its cause is gone. *History* in the rule's details shows earlier ones.
+
+**The check from outside** is set up in Grafana Cloud, once production exists: *Testing & synthetics → Synthetics*, an HTTP check of `https://<domain>/healthz`, every 5 minutes, from two places. It needs the custom label `deployment_environment_name` with the value `production`, or its alert never fires. Its results have the name `probe_success`. If they don't have the label there, which older accounts don't support, the rule has to ask for the check's `job` instead.
 
 ## Metrics
 
@@ -191,7 +243,7 @@ Traces wait there too, for the same time. New ones are lost when that memory is 
 
 ## Testing it
 
-`compose.smoke.yaml` replaces Grafana Cloud with a stand-in that records what it receives. A Prometheus behind it names the metrics as Grafana Cloud does and answers the queries of the dashboards. CI runs the smoke test this way, besides the one without observability:
+`compose.smoke.yaml` replaces Grafana Cloud with a stand-in that records what it receives. A Prometheus behind it names the metrics as Grafana Cloud does, answers the queries of the dashboards and evaluates the alert rules. CI runs the smoke test this way, besides the one without observability:
 
 ```sh
 export COMPOSE_FILE=compose.yaml:compose.smoke.yaml COMPOSE_PROFILES=observability   # Windows: "compose.yaml;compose.smoke.yaml"
@@ -202,6 +254,12 @@ unset COMPOSE_FILE COMPOSE_PROFILES
 docker compose up -d   # starts the collector again if .env switches it on
 ```
 
-It writes a few test lines into the logs of Caddy and Postgres, and runs a slow query of its own. Lines that went to the stand-in aren't sent to Grafana Cloud later.
+For the alert rules, it checks that they can be evaluated and that what they ask for arrives, but not when they fire. That is in `uw-alerts.test.yaml`, which CI runs too. It needs no running stack, but `COMPOSE_FILE` as above:
+
+```sh
+docker compose run --rm --no-deps -v "$PWD/deploy/grafana:/rules:ro" --entrypoint promtool prometheus test rules /rules/uw-alerts.test.yaml
+```
+
+The smoke test writes a few test lines into the logs of Caddy and Postgres, and runs a slow query of its own. Lines that went to the stand-in aren't sent to Grafana Cloud later.
 
 It also checks that there are fewer than 5,000 metric series, half of what the free plan allows. The stack with one worker has about 700, and up to 100 more once 50 different queries have run, and each further CPU core adds 8. Each API operation adds 16 for every status it answers with, and each further worker up to about 140.

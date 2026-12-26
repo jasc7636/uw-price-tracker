@@ -269,8 +269,9 @@ worker ─┤
 | each | Database | a transaction has been open for over 5 minutes |
 | production | Database | Postgres can't be reached for 2 minutes |
 | production | Any | the server or the collector has sent nothing for 5 minutes, or fewer workers report than are configured |
-| production | Site | the outside check fails twice in a row |
+| production | Site | the outside check fails twice in a row, from both locations |
 
+- **A failed job's alert stays for an hour,** because nothing is sent and a single failure would otherwise be gone before anyone looks.
 - **High CPU is not an alert,** because OCR is meant to use the whole CPU.
 - **Nothing is sent.** Alerts appear only in Grafana. How to switch notifications off for good is settled first, in a real account (see Further Notes).
 

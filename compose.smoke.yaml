@@ -29,6 +29,7 @@ services:
     networks: [telemetry]
 
   # Names metrics and labels as Grafana Cloud does, and answers the dashboards' queries.
+  # Evaluates the alert rules too.
   prometheus:
     image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
     profiles: [observability]
@@ -44,4 +45,5 @@ services:
     tmpfs: ["/prometheus:mode=1777"]
     volumes:
       - ./deploy/grafana/smoke-prometheus.yaml:/etc/prometheus/smoke-prometheus.yaml:ro
+      - ./deploy/grafana/uw-alerts.yaml:/etc/prometheus/uw-alerts.yaml:ro
     networks: [telemetry]

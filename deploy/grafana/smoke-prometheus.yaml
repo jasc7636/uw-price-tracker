@@ -1,6 +1,8 @@
 # The Prometheus behind the stand-in for Grafana Cloud in the smoke test
 # (compose.smoke.yaml). It receives metrics over OTLP and names them by the same
-# rules as Grafana Cloud.
+# rules as Grafana Cloud, and evaluates the alert rules.
+rule_files: [/etc/prometheus/uw-alerts.yaml]
+
 otlp:
   # The attributes of a source that become labels of its metrics. This is Grafana
   # Cloud's default list without the ones for Kubernetes and cloud providers:

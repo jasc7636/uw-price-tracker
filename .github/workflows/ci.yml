@@ -146,6 +146,11 @@ jobs:
             echo COMPOSE_FILE=compose.yaml:compose.smoke.yaml
             echo MONITOR_DB_PASSWORD=$(openssl rand -hex 32)
           } >> .env
+      - name: Tests of the alert rules
+        if: matrix.observability
+        run: >-
+          docker compose run --rm --no-deps -v "$PWD/deploy/grafana:/rules:ro" --entrypoint promtool
+          prometheus test rules /rules/uw-alerts.test.yaml
       - run: docker compose up -d --build --wait
       - name: Without observability, only the four services run
         if: ${{ !matrix.observability }}

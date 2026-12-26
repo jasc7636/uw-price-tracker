@@ -1,0 +1,251 @@
+# All alert rules, to be imported into Grafana by hand. README.md in this folder
+# says how, under "Alerts", and how to make sure that nothing is sent.
+#
+# - Keep this file's name and this single group: Grafana makes a folder of the
+#   name, and removes a rule that is no longer in the file only from its group.
+# - __grafana_alert_rule_uid__ is the rule's fixed ID. With it, another import
+#   changes the rule instead of adding a second one.
+# - A rule either keeps the label deployment_environment_name, and is then
+#   evaluated separately for each environment, or asks for "production" only.
+# - uw-alerts.test.yaml has the tests. Metrics arrive once a minute, and Grafana
+#   evaluates the rules one minute behind.
+groups:
+  - name: uncharted-waters
+    interval: 1m
+    rules:
+      # ---- Host and containers, each environment ----
+
+      # By device, because the disks "docker" and "project" are mostly the same one.
+      - alert: Disk over 80% full
+        expr: |
+          max by (deployment_environment_name, device) (
+            1 - node_filesystem_avail_bytes / node_filesystem_size_bytes
+          ) > 0.8
+        labels:
+          __grafana_alert_rule_uid__: uw-disk-warning
+          severity: warning
+        annotations:
+          summary: >-
+            Look at what grows in the dashboard "Host and containers": the uploaded files or the
+            database. On the host, "docker system df" shows old images, which can be removed.
+
+      - alert: Disk over 90% full
+        expr: |
+          max by (deployment_environment_name, device) (
+            1 - node_filesystem_avail_bytes / node_filesystem_size_bytes
+          ) > 0.9
+        labels:
+          __grafana_alert_rule_uid__: uw-disk-critical
+          severity: critical
+        annotations:
+          summary: >-
+            Uploads and the database fail when the disk is full. Make space now: "docker system df"
+            on the host shows old images. Then look at the uploaded files in "Host and containers".
+
+      - alert: Little memory left
+        expr: |
+          min by (deployment_environment_name) (
+            node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes
+          ) < 0.1
+        for: 10m
+        labels:
+          __grafana_alert_rule_uid__: uw-memory
+          severity: warning
+        annotations:
+          summary: >-
+            Less than 10% of the memory is available. Look at "Memory per container" in the dashboard
+            "Host and containers". If it is the workers, lower WORKER_COUNT or get a larger host.
+
+      # Start times are read once a minute, so several starts within a minute count as one.
+      # The first start of a new container doesn't count, so it fires one start later there.
+      - alert: Container keeps restarting
+        expr: |
+          max by (deployment_environment_name, container) (
+            changes(container_start_time_seconds[15m])
+          ) > 3
+        labels:
+          __grafana_alert_rule_uid__: uw-restarts
+          severity: critical
+        annotations:
+          summary: >-
+            {{ $labels.container }} started more than 3 times in 15 minutes. Read its last log lines
+            before a start, in Explore or with "docker compose logs".
+
+      # ---- Server, each environment ----
+
+      # Both are counted by subtracting the value of 5 minutes ago. increase() isn't exact: it shows
+      # 4 as up to 5, and leaves out the first requests with a status. Without an earlier value, or
+      # with a higher one, the server has just started, and the whole count is new. After a time
+      # without any figures, the last value within a day is taken. "More than 4" is "at least 5".
+      - alert: Many requests fail
+        expr: |
+          sum by (deployment_environment_name) (
+            api_failures_total - last_over_time(api_failures_total[1d] offset 5m) >= 0
+            or api_failures_total
+          )
+          > clamp_min(
+            0.05 * sum by (deployment_environment_name) (
+              http_server_request_duration_seconds_count
+              - last_over_time(http_server_request_duration_seconds_count[1d] offset 5m) >= 0
+              or http_server_request_duration_seconds_count
+            ),
+            4
+          )
+        labels:
+          __grafana_alert_rule_uid__: uw-failures
+          severity: critical
+        annotations:
+          summary: >-
+            More than 5% of the requests, and at least 5, failed within 5 minutes. Check first whether
+            Postgres can be reached. Then click a line of "Failed requests per operation" in the
+            dashboard "Server" for the traces and logs.
+
+      - alert: Prices or routes are slow
+        expr: |
+          histogram_quantile(0.95, sum by (deployment_environment_name, http_route, le) (
+            rate(http_server_request_duration_seconds_bucket{http_route=~"/api/v1/(prices|routes)"}[5m])
+          )) > 2
+        for: 10m
+        labels:
+          __grafana_alert_rule_uid__: uw-slow
+          severity: warning
+        annotations:
+          summary: >-
+            More than 5% of the requests for {{ $labels.http_route }} take over 2 seconds. Open the
+            traces of a slow one from "Duration per operation" in the dashboard "Server", and see
+            whether a query or the calculation takes the time. OCR can also use up the CPU.
+
+      # ---- Queue and workers, each environment ----
+
+      - alert: Queue doesn't move
+        expr: |
+          max by (deployment_environment_name) (queue_oldest_waiting_age_seconds) > 900
+        labels:
+          __grafana_alert_rule_uid__: uw-queue
+          severity: critical
+        annotations:
+          summary: >-
+            An uploaded file has waited for over 15 minutes. Look at "Jobs in the queue" in the
+            dashboard "Worker and queue". Without jobs in processing, the workers are down: read
+            their log. Otherwise there are too few of them for so many uploads.
+
+      # Fires for an hour, so that a single failure can be seen at all.
+      # A worker that dies can't report it. The claim of a job's last attempt is the only sign.
+      - alert: Job failed for an internal reason
+        expr: |
+          sum by (deployment_environment_name) (
+            increase(job_attempts_total{outcome="internal_error"}[1h])
+          ) > 0
+          or
+          sum by (deployment_environment_name) (
+            increase(job_claims_total{attempt="3"}[1h])
+          ) > 0
+        labels:
+          __grafana_alert_rule_uid__: uw-job-failed
+          severity: warning
+        annotations:
+          summary: >-
+            Within the last hour, a job failed although the file could be read, or needed its third and
+            last attempt. Click the number "Internal errors" in the dashboard "Worker and queue" for
+            the traces. If it is 0, a worker died during a job: look for its restart and its log.
+
+      # ---- Database, each environment ----
+
+      - alert: Database connections run out
+        expr: |
+          sum by (deployment_environment_name) (pg_stat_activity_count)
+          / max by (deployment_environment_name) (pg_settings_max_connections) > 0.8
+        labels:
+          __grafana_alert_rule_uid__: uw-connections
+          severity: warning
+        annotations:
+          summary: >-
+            Over 80% of the connections that Postgres allows are in use. "Connections by state" in the
+            dashboard "Database" shows whether they work, wait for a lock or do nothing.
+
+      # The metric is an age in seconds, despite its name.
+      - alert: Transaction open for too long
+        expr: |
+          max by (deployment_environment_name) (
+            pg_long_running_transactions_oldest_timestamp_seconds
+          ) > 300
+        labels:
+          __grafana_alert_rule_uid__: uw-transaction
+          severity: warning
+        annotations:
+          summary: >-
+            A transaction has been open for over 5 minutes. Check first whether someone left one open
+            in psql or another tool. pg_stat_activity shows which connection it is.
+
+      # ---- Production only ----
+
+      # While Postgres accepts connections but doesn't answer, pg_up is missing and pg_scrape_up is 0.
+      - alert: Postgres can't be reached
+        expr: |
+          min by (deployment_environment_name) (pg_up{deployment_environment_name="production"}) == 0
+          or
+          min by (deployment_environment_name) (pg_scrape_up{deployment_environment_name="production"}) == 0
+        for: 2m
+        labels:
+          __grafana_alert_rule_uid__: uw-postgres-down
+          severity: critical
+        annotations:
+          summary: >-
+            The collector can't read from Postgres. Check "docker compose ps postgres" and its log on
+            the host, and whether the disk is full. If the site works, MONITOR_DB_PASSWORD is wrong.
+
+      # Fires from the first import until production exists.
+      # A worker counts until it has sent nothing for 5 minutes, which is how long Prometheus shows
+      # a last value. While the database can't be reached, the configured number is missing.
+      - alert: Production data is missing
+        expr: |
+          label_replace(
+            absent_over_time(node_memory_MemTotal_bytes{deployment_environment_name="production"}[5m]),
+            "part", "collector", "", "")
+          or
+          label_replace(
+            absent_over_time(go_goroutine_count{deployment_environment_name="production"}[5m]),
+            "part", "server", "", "")
+          or
+          label_replace(
+            (
+              count by (deployment_environment_name) (
+                count by (deployment_environment_name, service_instance_id) (
+                  job_claims_total{deployment_environment_name="production"}
+                )
+              )
+              or
+              0 * max by (deployment_environment_name) (
+                workers_configured{deployment_environment_name="production"}
+              )
+            )
+            < max by (deployment_environment_name) (
+              workers_configured{deployment_environment_name="production"}
+            ),
+            "part", "workers", "", "")
+        labels:
+          __grafana_alert_rule_uid__: uw-missing
+          severity: critical
+        annotations:
+          summary: >-
+            The {{ $labels.part }} sent nothing for 5 minutes; for the workers, at least one of them.
+            If the collector is missing, start there, because everything is sent through it:
+            "docker compose ps" and "docker compose logs alloy" on the host. Until production exists,
+            this alert is expected.
+
+      # The check runs every 5 minutes. After 6 minutes, it has failed twice. Its results stay valid
+      # for 10 minutes here, so that there is no gap between them.
+      - alert: Site can't be reached from outside
+        expr: |
+          max by (deployment_environment_name) (
+            last_over_time(probe_success{deployment_environment_name="production"}[10m])
+          ) == 0
+        for: 6m
+        labels:
+          __grafana_alert_rule_uid__: uw-site-down
+          severity: critical
+        annotations:
+          summary: >-
+            The check from outside failed twice in a row from every place. Open the site yourself. If
+            other production data still arrives, look at Caddy, the domain and the certificate.
+            Otherwise the host or its network is down.

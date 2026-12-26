@@ -1,0 +1,440 @@
+# Tests of the alert rules: which figures make which alert fire, and which don't.
+# README.md in this folder says how to run them, under "Testing it".
+#
+# In a list of values, 5+1x3 stands for 5 6 7 8, 1x3 for 1 1 1 1, and _x3 for
+# three missing ones. The first value is at minute 0.
+rule_files: [uw-alerts.yaml]
+evaluation_interval: 1m
+
+tests:
+  - name: A disk that is 85% full warns, one over 90% is critical, also when it is seen twice
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{deployment_environment_name="local",device="a",disk="docker"}
+        values: 100x10
+      - series: node_filesystem_avail_bytes{deployment_environment_name="local",device="a",disk="docker"}
+        values: 15x10
+      - series: node_filesystem_size_bytes{deployment_environment_name="production",device="b",disk="docker"}
+        values: 100x10
+      - series: node_filesystem_avail_bytes{deployment_environment_name="production",device="b",disk="docker"}
+        values: 5x10
+      - series: node_filesystem_size_bytes{deployment_environment_name="production",device="b",disk="project"}
+        values: 100x10
+      - series: node_filesystem_avail_bytes{deployment_environment_name="production",device="b",disk="project"}
+        values: 5x10
+      - series: node_filesystem_size_bytes{deployment_environment_name="production",device="c",disk="project"}
+        values: 100x10
+      - series: node_filesystem_avail_bytes{deployment_environment_name="production",device="c",disk="project"}
+        values: 20x10
+    promql_expr_test:
+      - expr: count by (alertname, deployment_environment_name, device) (ALERTS{alertstate="firing",alertname=~"Disk.*"})
+        eval_time: 5m
+        exp_samples:
+          - labels: '{alertname="Disk over 80% full", deployment_environment_name="local", device="a"}'
+            value: 1
+          - labels: '{alertname="Disk over 80% full", deployment_environment_name="production", device="b"}'
+            value: 1
+          - labels: '{alertname="Disk over 90% full", deployment_environment_name="production", device="b"}'
+            value: 1
+
+  - name: Low memory fires after 10 minutes, not for a short peak, and per environment
+    interval: 1m
+    input_series:
+      - series: node_memory_MemTotal_bytes{deployment_environment_name="local"}
+        values: 100x20
+      - series: node_memory_MemAvailable_bytes{deployment_environment_name="local"}
+        values: 9x20
+      - series: node_memory_MemTotal_bytes{deployment_environment_name="production"}
+        values: 100x20
+      - series: node_memory_MemAvailable_bytes{deployment_environment_name="production"}
+        values: 9x8 50 9x9
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Little memory left"})
+        eval_time: 9m
+        exp_samples: []
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Little memory left"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+
+  - name: A container that starts 4 times in 15 minutes fires, one that starts 3 times doesn't
+    interval: 1m
+    input_series:
+      - series: container_start_time_seconds{deployment_environment_name="local",service_name="server",container="server-1"}
+        values: 1 1 2 3 4 5 5x10
+      - series: container_start_time_seconds{deployment_environment_name="local",service_name="worker",container="worker-1"}
+        values: 1 1 2 3 4 4 4x10
+    promql_expr_test:
+      - expr: count by (deployment_environment_name, container) (ALERTS{alertstate="firing",alertname="Container keeps restarting"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{deployment_environment_name="local", container="server-1"}'
+            value: 1
+
+  - name: 5 of 50 requests failing fires, over two operations, in that environment only
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 7x5 8 9 10x10
+      - series: api_failures_total{deployment_environment_name="local",http_route="/b"}
+        values: 0x5 1 2 2x10
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a"}
+        values: 0+10x20
+      - series: api_failures_total{deployment_environment_name="production",http_route="/a"}
+        values: 0x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="production",http_route="/a"}
+        values: 0+10x20
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Many requests fail"})
+        eval_time: 6m
+        exp_samples: []
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Many requests fail"})
+        eval_time: 9m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Many requests fail"})
+        eval_time: 15m
+        exp_samples: []
+
+  - name: 4 failed requests don't fire, although they are all there were
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 3x5 4 5 6 7x10
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a"}
+        values: 3x5 4 5 6 7x10
+    promql_expr_test:
+      - expr: max_over_time((count(ALERTS{alertname="Many requests fail"}) or vector(0))[15m:1m])
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - name: 20 failed requests don't fire when they are only 4%
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 0+4x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a"}
+        values: 0+100x20
+    promql_expr_test:
+      - expr: max_over_time((count(ALERTS{alertname="Many requests fail"}) or vector(0))[15m:1m])
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - name: 5 failures in a burst of 1,005 requests don't fire
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 0x9 5x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="200"}
+        values: 100x9 1100x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="500"}
+        values: _x9 5x20
+    promql_expr_test:
+      - expr: max_over_time((count(ALERTS{alertname="Many requests fail"}) or vector(0))[20m:1m])
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - name: They don't fire either when these are the first requests after a start
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 0 0 5x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="200"}
+        values: _ _ 1000x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="500"}
+        values: _ _ 5x20
+    promql_expr_test:
+      - expr: max_over_time((count(ALERTS{alertname="Many requests fail"}) or vector(0))[20m:1m])
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - name: Failures right after a start fire, also those before the first figures
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: _ 20x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="500"}
+        values: _ 20x20
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Many requests fail"})
+        eval_time: 1m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+
+  - name: Failures after a restart fire at once, although the counters begin at zero again
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 50x9 0+10x4 40x5
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="200"}
+        values: 900x9 0x10
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="500"}
+        values: 50x9 0+10x4 40x5
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Many requests fail"})
+        eval_time: 11m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+
+  - name: Old failures don't fire when figures arrive again after a night without any
+    interval: 1m
+    input_series:
+      - series: api_failures_total{deployment_environment_name="local",http_route="/a"}
+        values: 50x9 _x600 50x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="200"}
+        values: 100x9 _x600 100x20
+      - series: http_server_request_duration_seconds_count{deployment_environment_name="local",http_route="/a",http_response_status_code="500"}
+        values: 50x9 _x600 50x20
+    promql_expr_test:
+      - expr: max_over_time((count(ALERTS{alertname="Many requests fail"}) or vector(0))[30m:1m])
+        eval_time: 630m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - name: Slow routes fire after 10 minutes, although most price requests are fast. Slow uploads don't
+    interval: 1m
+    input_series:
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/routes",le="2"}
+        values: 0+9x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/routes",le="5"}
+        values: 0+10x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/routes",le="+Inf"}
+        values: 0+10x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/prices",le="2"}
+        values: 0+1000x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/prices",le="+Inf"}
+        values: 0+1000x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/uploads",le="2"}
+        values: 0x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/uploads",le="5"}
+        values: 0+10x20
+      - series: http_server_request_duration_seconds_bucket{deployment_environment_name="local",http_route="/api/v1/uploads",le="+Inf"}
+        values: 0+10x20
+    promql_expr_test:
+      - expr: count by (deployment_environment_name, http_route) (ALERTS{alertstate="firing",alertname="Prices or routes are slow"})
+        eval_time: 10m
+        exp_samples: []
+      - expr: count by (deployment_environment_name, http_route) (ALERTS{alertstate="firing",alertname="Prices or routes are slow"})
+        eval_time: 12m
+        exp_samples:
+          - labels: '{deployment_environment_name="local", http_route="/api/v1/routes"}'
+            value: 1
+
+  - name: A job fires once it has waited for over 15 minutes
+    interval: 1m
+    input_series:
+      - series: queue_oldest_waiting_age_seconds{deployment_environment_name="local"}
+        values: 0+60x20
+      - series: queue_oldest_waiting_age_seconds{deployment_environment_name="production"}
+        values: 0x20
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Queue doesn't move"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Queue doesn't move"})
+        eval_time: 16m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+
+  - name: An internal error or a third attempt fires for an hour, an unreadable file or a second attempt doesn't
+    interval: 1m
+    input_series:
+      - series: job_attempts_total{deployment_environment_name="local",kind="image",outcome="internal_error"}
+        values: 0x5 1x80
+      - series: job_claims_total{deployment_environment_name="production",attempt="3"}
+        values: 0x5 1x80
+      - series: job_attempts_total{deployment_environment_name="other",kind="image",outcome="unreadable"}
+        values: 0x5 9x80
+      - series: job_claims_total{deployment_environment_name="other",attempt="2"}
+        values: 0x5 9x80
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Job failed for an internal reason"})
+        eval_time: 4m
+        exp_samples: []
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Job failed for an internal reason"})
+        eval_time: 60m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+          - labels: '{deployment_environment_name="production"}'
+            value: 1
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Job failed for an internal reason"})
+        eval_time: 70m
+        exp_samples: []
+
+  - name: Over 80% of the connections fire, counted over all their states
+    interval: 1m
+    input_series:
+      - series: pg_settings_max_connections{deployment_environment_name="local"}
+        values: 100x10
+      - series: pg_stat_activity_count{deployment_environment_name="local",state="active"}
+        values: 41x10
+      - series: pg_stat_activity_count{deployment_environment_name="local",state="idle"}
+        values: 40x10
+      - series: pg_settings_max_connections{deployment_environment_name="production"}
+        values: 100x10
+      - series: pg_stat_activity_count{deployment_environment_name="production",state="idle"}
+        values: 80x10
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Database connections run out"})
+        eval_time: 5m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+
+  - name: A transaction that is open for over 5 minutes fires
+    interval: 1m
+    input_series:
+      - series: pg_long_running_transactions_oldest_timestamp_seconds{deployment_environment_name="local"}
+        values: 301x10
+      - series: pg_long_running_transactions_oldest_timestamp_seconds{deployment_environment_name="production"}
+        values: 300x10
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Transaction open for too long"})
+        eval_time: 5m
+        exp_samples:
+          - labels: '{deployment_environment_name="local"}'
+            value: 1
+
+  - name: Postgres that refuses the login fires after 2 minutes, in production only
+    interval: 1m
+    input_series:
+      - series: pg_up{deployment_environment_name="production"}
+        values: 1x4 0x10
+      - series: pg_scrape_up{deployment_environment_name="production"}
+        values: 1x20
+      - series: pg_up{deployment_environment_name="local"}
+        values: 0x20
+      - series: pg_scrape_up{deployment_environment_name="local"}
+        values: 0x20
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Postgres can't be reached"})
+        eval_time: 6m
+        exp_samples: []
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Postgres can't be reached"})
+        eval_time: 7m
+        exp_samples:
+          - labels: '{deployment_environment_name="production"}'
+            value: 1
+
+  - name: Postgres that doesn't answer fires after 2 minutes too. Its last pg_up is still 1 then
+    interval: 1m
+    input_series:
+      - series: pg_up{deployment_environment_name="production"}
+        values: 1x4 _x10
+      - series: pg_scrape_up{deployment_environment_name="production"}
+        values: 1x4 0x10
+    promql_expr_test:
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Postgres can't be reached"})
+        eval_time: 7m
+        exp_samples:
+          - labels: '{deployment_environment_name="production"}'
+            value: 1
+
+  - name: Without any production data, only the missing data fires, whatever the local stack does
+    interval: 1m
+    input_series:
+      - series: node_memory_MemTotal_bytes{deployment_environment_name="local"}
+        values: 100x3 _x20
+      - series: go_goroutine_count{deployment_environment_name="local"}
+        values: 9x3 _x20
+      - series: workers_configured{deployment_environment_name="local"}
+        values: 1x3 _x20
+    promql_expr_test:
+      - expr: count by (alertname, deployment_environment_name, part) (ALERTS)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{alertname="Production data is missing", deployment_environment_name="production", part="collector"}'
+            value: 1
+          - labels: '{alertname="Production data is missing", deployment_environment_name="production", part="server"}'
+            value: 1
+
+  - name: A server that falls silent fires after 5 minutes, the collector goes on
+    interval: 1m
+    input_series:
+      - series: node_memory_MemTotal_bytes{deployment_environment_name="production"}
+        values: 100x20
+      - series: go_goroutine_count{deployment_environment_name="production"}
+        values: 9x3 _x20
+    promql_expr_test:
+      - expr: count by (deployment_environment_name, part) (ALERTS{alertstate="firing",alertname="Production data is missing"})
+        eval_time: 7m
+        exp_samples: []
+      - expr: count by (deployment_environment_name, part) (ALERTS{alertstate="firing",alertname="Production data is missing"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{deployment_environment_name="production", part="server"}'
+            value: 1
+
+  - name: One of two workers falls silent. That fires, and so does having none
+    interval: 1m
+    input_series:
+      - series: node_memory_MemTotal_bytes{deployment_environment_name="production"}
+        values: 100x30
+      - series: go_goroutine_count{deployment_environment_name="production"}
+        values: 9x30
+      - series: workers_configured{deployment_environment_name="production"}
+        values: 2x30
+      - series: job_claims_total{deployment_environment_name="production",service_instance_id="a",attempt="1"}
+        values: 0x15 _x20
+      - series: job_claims_total{deployment_environment_name="production",service_instance_id="b",attempt="1"}
+        values: 0x3 _x30
+    promql_expr_test:
+      - expr: count by (deployment_environment_name, part) (ALERTS{alertname="Production data is missing"})
+        eval_time: 7m
+        exp_samples: []
+      - expr: count by (deployment_environment_name, part) (ALERTS{alertstate="firing",alertname="Production data is missing"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{deployment_environment_name="production", part="workers"}'
+            value: 1
+      - expr: count by (deployment_environment_name, part) (ALERTS{alertstate="firing",alertname="Production data is missing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{deployment_environment_name="production", part="workers"}'
+            value: 1
+
+  - name: The outside check fires when it fails twice in a row from both places, every 5 minutes
+    interval: 5m
+    input_series:
+      - series: probe_success{deployment_environment_name="production",job="site",instance="https://x/healthz",probe="Frankfurt"}
+        values: 1 0 1 0 0 0
+      - series: probe_success{deployment_environment_name="production",job="site",instance="https://x/healthz",probe="Paris"}
+        values: 1 0 1 0 0 0
+    promql_expr_test:
+      - expr: max_over_time((count(ALERTS{alertstate="firing",alertname="Site can't be reached from outside"}) or vector(0))[20m:1m])
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count by (deployment_environment_name) (ALERTS{alertstate="firing",alertname="Site can't be reached from outside"})
+        eval_time: 22m
+        exp_samples:
+          - labels: '{deployment_environment_name="production"}'
+            value: 1
+
+  - name: The outside check doesn't fire while one of the two places reaches the site
+    interval: 5m
+    input_series:
+      - series: probe_success{deployment_environment_name="production",job="site",instance="https://x/healthz",probe="Frankfurt"}
+        values: 0x6
+      - series: probe_success{deployment_environment_name="production",job="site",instance="https://x/healthz",probe="Paris"}
+        values: 1x6
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="Site can't be reached from outside"})
+        eval_time: 25m
+        exp_samples: []
