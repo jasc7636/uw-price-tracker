@@ -12,5 +12,12 @@ if [ -n "$missing" ]; then
 	exit 1
 fi
 
+# config.alloy collects the metrics of the database only with this.
+if [ -n "${PGPASSWORD:-}" ]; then
+	export DATABASE_METRICS=yes
+else
+	echo "MONITOR_DB_PASSWORD is empty in .env, so no metrics of the database are collected." >&2
+fi
+
 # Without --disable-reporting, Alloy sends usage statistics to Grafana Labs.
 exec /bin/alloy run --disable-reporting --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy

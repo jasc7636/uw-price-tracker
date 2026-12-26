@@ -35,8 +35,9 @@ type Config struct {
 	MemberTokenKey []byte
 	// RolePasswords are the passwords of the database roles the server sets up
 	// at startup: the one the OCR workers connect as (WORKER_DB_PASSWORD,
-	// required), and the read-only one for debugging (DEBUG_DB_PASSWORD; empty
-	// means no such login).
+	// required), the read-only one for debugging (DEBUG_DB_PASSWORD), and the
+	// one the collector reads Postgres's statistics with (MONITOR_DB_PASSWORD).
+	// Without a password, nobody can log in as one of the last two.
 	RolePasswords db.RolePasswords
 	// MediaDir is the folder uploaded files are kept in (MEDIA_DIR,
 	// required). The workers read it at the same paths.
@@ -129,9 +130,15 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	} else if err := db.ValidateRolePassword(cfg.RolePasswords.Worker); err != nil {
 		errs = append(errs, fmt.Errorf("WORKER_DB_PASSWORD %w", err))
 	}
-	if cfg.RolePasswords.Debug != "" {
-		if err := db.ValidateRolePassword(cfg.RolePasswords.Debug); err != nil {
-			errs = append(errs, fmt.Errorf("DEBUG_DB_PASSWORD %w", err))
+	for _, optional := range []struct{ name, password string }{
+		{"DEBUG_DB_PASSWORD", cfg.RolePasswords.Debug},
+		{"MONITOR_DB_PASSWORD", cfg.RolePasswords.Monitor},
+	} {
+		if optional.password == "" {
+			continue
+		}
+		if err := db.ValidateRolePassword(optional.password); err != nil {
+			errs = append(errs, fmt.Errorf("%s %w", optional.name, err))
 		}
 	}
 
@@ -193,7 +200,11 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 // RolePasswordsFromEnv reads the database roles' passwords through getenv, without
 // checking them. `server migrate` needs nothing else of the configuration.
 func RolePasswordsFromEnv(getenv func(string) string) db.RolePasswords {
-	return db.RolePasswords{Worker: getenv("WORKER_DB_PASSWORD"), Debug: getenv("DEBUG_DB_PASSWORD")}
+	return db.RolePasswords{
+		Worker:  getenv("WORKER_DB_PASSWORD"),
+		Debug:   getenv("DEBUG_DB_PASSWORD"),
+		Monitor: getenv("MONITOR_DB_PASSWORD"),
+	}
 }
 
 // intVar reads an integer variable between lo and hi, with a default.

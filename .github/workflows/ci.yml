@@ -144,6 +144,7 @@ jobs:
           {
             echo COMPOSE_PROFILES=observability
             echo COMPOSE_FILE=compose.yaml:compose.smoke.yaml
+            echo MONITOR_DB_PASSWORD=$(openssl rand -hex 32)
           } >> .env
       - run: docker compose up -d --build --wait
       - name: Without observability, only the four services run

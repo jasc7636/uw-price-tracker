@@ -1,6 +1,6 @@
 # Observability with Grafana Cloud
 
-A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host, the containers, the server and the workers, and a trace of every API request, which it gets from the server. The trace of an upload also has the work of the OCR worker. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
+A collector (Grafana Alloy) reads the logs of the server, the workers, Postgres and Caddy and sends them to Grafana Cloud, without personal data. It also sends metrics of the host, the containers, Postgres, the server and the workers, and a trace of every API request, which it gets from the server. The trace of an upload also has the work of the OCR worker. It is off by default: without the settings below, nothing here runs, and the stack needs no Grafana account.
 
 | File                     | What it is |
 | ------------------------ | ---------- |
@@ -25,9 +25,12 @@ You need a Grafana Cloud stack, the free plan is enough, and an access token.
    GRAFANA_CLOUD_OTLP_ENDPOINT=https://otlp-gateway-….grafana.net/otlp
    GRAFANA_CLOUD_INSTANCE_ID=…
    GRAFANA_CLOUD_TOKEN=…
+   MONITOR_DB_PASSWORD=…                # openssl rand -hex 32
    ```
 
-4. Run `docker compose up -d`. It starts two more containers, `alloy` and `docker-proxy`, and creates the server and the workers anew, which now send their traces and metrics to `alloy`.
+4. Run `docker compose up -d`. It starts two more containers, `alloy` and `docker-proxy`, and creates the server and the workers anew, which now send their traces and metrics to `alloy`. After an update from a version without query statistics, it also restarts Postgres once.
+
+`MONITOR_DB_PASSWORD` is for the metrics of the database. Without it, only those are missing, and `docker compose logs alloy` says so.
 
 If a credential is missing, `alloy` stops and says which one in `docker compose logs alloy`. Docker then tries again, at least once a minute. The rest of the stack runs normally.
 
@@ -95,6 +98,7 @@ Grafana's documentation doesn't say whether a new stack's data sources have both
 | `host.json` | Host and containers | CPU, memory, disk and network of the host, and the size of the uploaded files. CPU, memory, network, start time and restarts per container. |
 | `server.json` | Server | Requests, failures and durations per API operation. Uploaded files by outcome and size, and refused requests. The server's database connections and Go runtime. |
 | `worker.json` | Worker and queue | How long the queue is and whether it moves, and how many workers run. Jobs by outcome, attempt and duration. The OCR's time per stage, confidence and fallback reads. |
+| `database.json` | Database | Whether Postgres can be reached, its connections, transactions, cache hits, locks and deadlocks. The queries that took the most time, and the slowest on average. Size and vacuum per table. |
 
 **Importing one:** in Grafana, open *Dashboards → New → Import* and upload the file. At the top of the dashboard, *Data source* has to be the stack's `…-prom`, and *Environment* switches between `local` and `production`. The Server dashboard also has *Traces* and *Logs*, for its links: the stack's `…-traces` and `…-logs`. The Worker and queue dashboard has *Traces*. New data takes about five minutes to show up everywhere.
 
@@ -107,7 +111,7 @@ Grafana's documentation doesn't say whether a new stack's data sources have both
 1. Change it in Grafana and save it.
 2. Open *Export* and download the JSON file. Leave *Share dashboard with another instance* off, because it would replace the data source.
 3. Overwrite the file in `dashboards/` with it, and check the difference with `git diff`. The `uid` has to stay the same.
-4. If it uses a new metric of the host or the containers, add that to the allow-list in `config.alloy` (`prometheus.relabel "metrics"`). Otherwise it isn't sent, and the smoke test fails. The metrics of the server and the workers need no entry.
+4. If it uses a new metric of the host, the containers or Postgres, add that to the allow-list in `config.alloy` (`prometheus.relabel "metrics"`). Otherwise it isn't sent, and the smoke test fails. The metrics of the server and the workers need no entry.
 
 After a change to the file, for example by someone else, import it again. Grafana recognises the `uid`, warns that the dashboard exists and offers to overwrite it. The old version stays in its history.
 
@@ -120,12 +124,19 @@ Metrics are collected once a minute. A query with `$__rate_interval` therefore n
 
 ## Metrics
 
-They have the same labels `deployment_environment_name` and `service_name` as the logs. The service is `host`, or the name of the container's service in `compose.yaml`. Containers also have the label `container`, which tells several workers apart.
+They have the same labels `deployment_environment_name` and `service_name` as the logs. The service is `host`, `postgres` for the database's metrics, or the name of the container's service in `compose.yaml`. Containers also have the label `container`, which tells several workers apart.
 
 - **CPU, memory and disk activity of the host** are in the collector's own `/proc`, which isn't separate per container.
 - **How full a disk is** the collector sees from its own mounts. `docker` is the disk with Docker's volumes, so also the database. `project` is the disk with this folder, so also `media/`. On most hosts both are the same disk. If `media/` is a disk of its own, it isn't measured.
 - **Network traffic of the host** is in a single file, `/proc/1/net/dev`. It is the only thing the collector gets from the host.
 - **What the containers use** comes from Docker's statistics. The Docker proxy shows them as a page in Prometheus's format.
+
+**The database's metrics** are Postgres's own statistics. The collector reads them once a minute as the role `uw_monitor`, which can't see the app's data (see the [server README](../../server/README.md), "Monitoring role").
+
+- **Reachable:** `pg_up` is 1 when the collector could log in, and 0 when it couldn't. When Postgres accepts connections but doesn't answer, `pg_up` is missing and `pg_scrape_up` is 0. Without `MONITOR_DB_PASSWORD`, both are missing.
+- **Queries:** the 50 that took the most time since the statistics began, with calls and time, but without the collector's own and the very fastest. They survive a restart of Postgres. `pg_stat_statements_query_id` has their text, at most 1,000 characters, and shares the label `queryid` with the figures.
+- **Not in the statistics:** statements like `CREATE`, `ALTER ROLE` and `VACUUM`, because their text would keep its values, such as passwords.
+- **Connections, locks and open transactions** are only what there was at the moment of reading. A shorter wait between two readings doesn't show. While a transaction has locked a table completely, the figures of all tables are missing.
 
 **The server's metrics** come from the server itself, which sends them to the collector. They are described in the [server README](../../server/README.md), "Metrics". The size of the uploaded files and the length of the queue are among them, because only the server can read them from the database.
 
@@ -141,6 +152,7 @@ They have the same labels `deployment_environment_name` and `service_name` as th
 - **Caddy:** only time, level, message, method, host, path without the query, status, size, duration and error text. Lines that can't be parsed and requests to `/healthz` are dropped.
 - **Postgres:** everything except `DETAIL` lines, which can quote whole rows. If the collector can't join a message because it has very many lines, the rest of it is dropped too, because it could belong to a `DETAIL`. A statement that failed is sent as it was written: the app's own have placeholders instead of values, but one typed by hand, for example in `psql`, is sent with its values.
 - **Metrics of the host and the containers:** only those in the allow-list in `config.alloy`. Their labels are the names of the environment, services, containers, disks, file systems and network interfaces, and the number and mode of a CPU core.
+- **Metrics of the database:** only those in the same allow-list. Their labels are the names of the database, its tables and roles, the state and program name of connections and what they wait for, and the text of queries with placeholders instead of values, also of queries typed by hand. The text of running queries isn't sent.
 - **Metrics of the server:** everything it measures. The labels are the method, route pattern and status of requests, the type of a problem, the outcome and kind of uploaded files, and the state of jobs, database connections and memory. Nothing about a single alliance, upload or client.
 - **Metrics of the workers:** everything they measure. The labels are the ID of the worker's container, the kind of file, the outcome and attempt of jobs, the stage and engine of the OCR, and why something was read again. No texts or prices that were read.
 - **Traces of requests:** the method, route pattern, status and duration of every API request, and the text of its database queries with placeholders instead of values. No URLs, headers, addresses or error texts.
@@ -162,6 +174,8 @@ Whoever can use Docker's socket controls the host. So only `docker-proxy` has it
 
 The server and the workers reach the collector over the network `otlp`, which has no route to the internet. The collector accepts only traces and metrics there.
 
+The collector is also in Postgres's network, `db`, to read the statistics.
+
 The collector itself runs without root, privileged mode or extra capabilities. Neither `.env` nor the uploads are mounted into it.
 
 ## When Grafana Cloud can't be reached
@@ -182,12 +196,12 @@ Traces wait there too, for the same time. New ones are lost when that memory is 
 ```sh
 export COMPOSE_FILE=compose.yaml:compose.smoke.yaml COMPOSE_PROFILES=observability   # Windows: "compose.yaml;compose.smoke.yaml"
 docker compose up -d --build --wait
-python deploy/smoke_test.py https://localhost --insecure --logs --observability
+python deploy/smoke_test.py https://localhost --insecure --logs --observability   # needs MONITOR_DB_PASSWORD in .env
 docker compose rm --stop --force otlp-receiver prometheus alloy docker-proxy
 unset COMPOSE_FILE COMPOSE_PROFILES
 docker compose up -d   # starts the collector again if .env switches it on
 ```
 
-It writes a few test lines into the logs of Caddy and Postgres. Lines that went to the stand-in aren't sent to Grafana Cloud later.
+It writes a few test lines into the logs of Caddy and Postgres, and runs a slow query of its own. Lines that went to the stand-in aren't sent to Grafana Cloud later.
 
-It also checks that there are fewer than 5,000 metric series, half of what the free plan allows. The stack with one worker has about 450, and each further CPU core adds 8. Each API operation adds 16 for every status it answers with, and each further worker up to about 140.
+It also checks that there are fewer than 5,000 metric series, half of what the free plan allows. The stack with one worker has about 700, and up to 100 more once 50 different queries have run, and each further CPU core adds 8. Each API operation adds 16 for every status it answers with, and each further worker up to about 140.

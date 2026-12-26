@@ -26,8 +26,9 @@ a request, with its database queries. The upload of the screenshot is a single t
 request to the worker's saved result. The Docker proxy refuses everything but reading, the
 collector can't read the environment file or the uploads, and an upload is processed while the
 stand-in is stopped. Every query of the dashboards in ``deploy/grafana/dashboards`` returns
-data, every worker sends metrics, and there are fewer than 5,000 series. Metrics are collected
-once a minute, so that takes up to three minutes.
+data, every worker sends metrics, the statistics of database queries have placeholders instead
+of values, and there are fewer than 5,000 series. Metrics are collected once a minute, so that
+takes up to three minutes. The stack needs ``MONITOR_DB_PASSWORD``.
 
 Exits 0 on success, 1 on failure. Standard library only.
 """
@@ -404,6 +405,9 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     if missing:
         print(f"FAIL {sorted(missing)} don't run: is observability on, with compose.smoke.yaml?")
         return False
+    if "PGPASSWORD=" in containers["alloy"]["Config"]["Env"]:
+        print("FAIL the collector can't read the database's statistics: MONITOR_DB_PASSWORD is empty")
+        return False
     if not (
         check_isolation(containers)
         and check_collector_files(containers)
@@ -412,6 +416,7 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     ):
         return False
     secret = uuid.uuid4().hex
+    run_queries_with_values(secret)
     if not (
         check_logs_arrive(client, observation, secret)
         and check_trace_arrives(observation)
@@ -422,11 +427,12 @@ def check_observability(client: Client, observation: str, timeout: float) -> boo
     second = Client(client.origin, client.insecure)
     if not check_receiver_down(second, timeout):
         return False
-    if not check_metrics(containers["alloy"]):
+    if not (check_metrics(containers["alloy"]) and check_query_statistics()):
         return False
     forbidden = {"the token": client.token, "the second token": second.token, "the browser name": USER_AGENT,
                  "the uploaded file's name": SCREENSHOT.name,
-                 "a detail of Postgres or a field of Caddy that must stay on the host": secret}  # fmt: skip
+                 "a detail of Postgres, a value in a query or a field of Caddy that must stay on the host": secret,
+                 "a password's hash": "SCRAM-SHA-256"}  # fmt: skip
     return check_received(containers, forbidden)
 
 
@@ -621,6 +627,32 @@ def check_upload_trace(observation: str, seconds: float = 60) -> bool:
                   f"{seconds:.0f} s. Attempts: {attempts}, traces in the log: {logged}, spans: {trace}")  # fmt: skip
             return False
         time.sleep(2)
+
+
+def run_queries_with_values(secret: str) -> None:
+    """Put ``secret`` into a query slow enough for the statistics, and into a statement that sets a password."""
+    for sql in (
+        f"SELECT pg_sleep(0.5), '{secret}'",
+        f"BEGIN; CREATE ROLE uw_smoke_test PASSWORD '{secret}'; ROLLBACK",
+    ):
+        compose("exec", "-T", "postgres", "psql", "-U", "uw", "-d", "uw", "-q", "-c", sql)
+
+
+def check_query_statistics() -> bool:
+    """The text of a query arrived with placeholders, and statements that can hold passwords aren't recorded."""
+    texts = {s["metric"]["query"] for s in prometheus("query", "pg_stat_statements_query_id")["result"]}
+    if "SELECT pg_sleep($1), $2" not in texts:
+        print(f"FAIL the query with a value didn't arrive with placeholders. These did: {sorted(texts)}")
+        return False
+    recorded = compose(
+        "exec", "-T", "postgres", "psql", "-U", "uw", "-d", "uw", "-tA", "-c",
+        "SELECT query FROM monitoring.pg_stat_statements WHERE query ILIKE '%ROLE uw_%'",
+    ).strip()  # fmt: skip
+    if recorded:
+        print(f"FAIL Postgres recorded statements about roles: {recorded}")
+        return False
+    print(f"the texts of {len(texts)} queries arrived, with placeholders")
+    return True
 
 
 def check_receiver_down(client: Client, timeout: float) -> bool:

@@ -3,7 +3,7 @@
 //
 // `server migrate` only migrates the database (including the database roles)
 // and exits; it needs just DATABASE_URL (or the libpq variables) and
-// WORKER_DB_PASSWORD, and takes DEBUG_DB_PASSWORD.
+// WORKER_DB_PASSWORD, and takes DEBUG_DB_PASSWORD and MONITOR_DB_PASSWORD.
 //
 // `server new-admin-link <alliance-id>` gives the alliance a new admin link,
 // prints it and exits; the old admin link stops working. It reads the

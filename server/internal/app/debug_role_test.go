@@ -2,16 +2,8 @@ package app_test
 
 import (
 	"context"
-	"os"
 	"slices"
-	"strings"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
-
-	"uncharted-waters/server/internal/app"
-	"uncharted-waters/server/internal/db"
-	"uncharted-waters/server/internal/dbtest"
 )
 
 // Password of the debug role in tests.
@@ -31,53 +23,12 @@ var hiddenFromDebug = []string{
 // newDebugHarness is newHarness with the debug role.
 func newDebugHarness(t *testing.T) *harness {
 	t.Helper()
-	withoutDebugRole(t)
+	withoutRole(t, "uw_debug")
 	return newHarness(t, "DEBUG_DB_PASSWORD", testDebugPassword)
-}
-
-// withoutDebugRole removes the debug role now, in case an interrupted run left
-// it, and after the test. Roles belong to the whole Postgres server, not to
-// the test's database. Call it before the database is created, so that the
-// database and the role's privileges in it are gone first.
-func withoutDebugRole(t *testing.T) {
-	t.Helper()
-	drop := func() {
-		if _, err := connect(t, os.Getenv(dbtest.EnvVar)).Exec(context.Background(), "DROP ROLE IF EXISTS uw_debug"); err != nil {
-			t.Errorf("dropping uw_debug (if a database of an interrupted run still uses it, start a new test Postgres): %v", err)
-		}
-	}
-	drop()
-	t.Cleanup(drop)
-}
-
-// connect connects to the database at dbURL until the test ends.
-func connect(t *testing.T, dbURL string) *pgx.Conn {
-	t.Helper()
-	conn, err := pgx.Connect(context.Background(), dbURL)
-	if err != nil {
-		t.Fatalf("connecting to the test database: %v", err)
-	}
-	t.Cleanup(func() { conn.Close(context.Background()) })
-	return conn
 }
 
 // debugURL is the test database's URL with the debug role's credentials.
 func (h *harness) debugURL() string { return h.roleURL("uw_debug", testDebugPassword) }
-
-// queryStrings returns the single text column that sql selects.
-func queryStrings(t *testing.T, conn *pgx.Conn, sql string) []string {
-	t.Helper()
-	values, err := pgx.CollectRows(mustQuery(t, conn, sql), pgx.RowTo[string])
-	if err != nil {
-		t.Fatalf("%s: %v", sql, err)
-	}
-	return values
-}
-
-func debugRoleExists(t *testing.T, dbURL string) bool {
-	t.Helper()
-	return len(queryStrings(t, connect(t, dbURL), "SELECT rolname::text FROM pg_roles WHERE rolname = 'uw_debug'")) > 0
-}
 
 func TestTheDebugRoleReadsTheData(t *testing.T) {
 	h := newDebugHarness(t)
@@ -197,57 +148,5 @@ func TestTheDebugRolesStatementsStopAfter30Seconds(t *testing.T) {
 		if got := queryStrings(t, conn, "SHOW "+setting); !slices.Equal(got, []string{want}) {
 			t.Errorf("%s = %v, want %s", setting, got, want)
 		}
-	}
-}
-
-func TestWithoutItsPasswordTheDebugRoleDoesNotExist(t *testing.T) {
-	withoutDebugRole(t)
-	h := newHarness(t)
-	if debugRoleExists(t, h.dbURL) {
-		t.Error("the server created uw_debug without DEBUG_DB_PASSWORD")
-	}
-}
-
-func TestRemovingThePasswordTakesAwayTheDebugRolesLogin(t *testing.T) {
-	h := newDebugHarness(t)
-	connect(t, h.debugURL())
-
-	startServer(t, h.dbURL)
-	if conn, err := pgx.Connect(context.Background(), h.debugURL()); err == nil {
-		conn.Close(context.Background())
-		t.Error("uw_debug can still log in after a start without DEBUG_DB_PASSWORD")
-	} else if sqlState(err) != "28000" && sqlState(err) != "28P01" {
-		t.Errorf("logging in: %v, want refused", err)
-	}
-
-	startServer(t, h.dbURL, "DEBUG_DB_PASSWORD", testDebugPassword)
-	connect(t, h.debugURL())
-}
-
-func TestMigrateSetsUpTheDebugRole(t *testing.T) {
-	withoutDebugRole(t)
-	h := &harness{t: t, dbURL: dbtest.New(t)}
-	ctx := context.Background()
-
-	if err := app.Migrate(ctx, h.dbURL, db.RolePasswords{Worker: testWorkerPassword}); err != nil {
-		t.Fatal(err)
-	}
-	if debugRoleExists(t, h.dbURL) {
-		t.Error("migrate created uw_debug without its password")
-	}
-	if err := app.Migrate(ctx, h.dbURL, db.RolePasswords{Worker: testWorkerPassword, Debug: testDebugPassword}); err != nil {
-		t.Fatal(err)
-	}
-	queryStrings(t, connect(t, h.debugURL()), "SELECT name FROM alliances")
-}
-
-func TestAWeakDebugPasswordStopsTheServer(t *testing.T) {
-	vars := map[string]string{"DEBUG_DB_PASSWORD": "short"}
-	_, err := app.LoadConfig(func(key string) string { return vars[key] })
-	if err == nil || !strings.Contains(err.Error(), "DEBUG_DB_PASSWORD must be at least 16 characters long") {
-		t.Errorf("LoadConfig: %v, want it to refuse DEBUG_DB_PASSWORD", err)
-	}
-	if strings.Contains(err.Error(), "short") {
-		t.Error("the error shows the password")
 	}
 }

@@ -22,6 +22,9 @@ type RolePasswords struct {
 	// Debug is the password of DebugRole. Empty means that nobody can log in
 	// as this role.
 	Debug string
+	// Monitor is the password of MonitorRole. Empty means that nobody can log
+	// in as this role.
+	Monitor string
 }
 
 // ValidateRolePassword reports why password can't be a role's password, or

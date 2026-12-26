@@ -1,8 +1,8 @@
 // The collector: reads the logs of the stack's containers through the Docker
 // proxy, removes what must not leave the host, and sends the rest to Grafana
-// Cloud, together with metrics of the host and the containers. See README.md in
-// this folder. The server and the workers send their traces and metrics to it
-// directly.
+// Cloud, together with metrics of the host, the containers and Postgres. See
+// README.md in this folder. The server and the workers send their traces and
+// metrics to it directly.
 
 // ---- Which containers ----
 
@@ -91,7 +91,7 @@ loki.process "stack" {
 	}
 }
 
-// ---- Metrics of the host and the containers ----
+// ---- Metrics of the host, the containers and Postgres ----
 
 // CPU, memory and disk activity are in the collector's own /proc, which shows the
 // host's figures. How full a disk is can be asked of any file on it, so the
@@ -165,6 +165,83 @@ prometheus.scrape "containers" {
 	forward_to      = [prometheus.relabel.metrics.receiver]
 }
 
+// Postgres's statistics, read as uw_monitor, which can't see the app's data. The
+// password is in PGPASSWORD.
+prometheus.exporter.postgres "app" {
+	data_source_names  = ["postgresql://uw_monitor@postgres:5432/uw?sslmode=disable&connect_timeout=5"]
+	enabled_collectors = [
+		"database",
+		"locks",
+		"long_running_transactions",
+		"stat_database",
+		"stat_statements",
+		"stat_user_tables",
+	]
+
+	// The queries that took the most time in total. Grafana Cloud refuses labels
+	// of more than 2,048 characters. The collector's own queries are left out.
+	stat_statements {
+		limit         = 50
+		include_query = true
+		query_length  = 1000
+		exclude_users = ["uw_monitor"]
+	}
+}
+
+// Without the role's password there is nothing to collect (start-alloy.sh).
+discovery.relabel "postgres" {
+	targets = prometheus.exporter.postgres.app.targets
+
+	rule {
+		target_label = "switched_on"
+		replacement  = sys.env("DATABASE_METRICS")
+	}
+
+	rule {
+		source_labels = ["switched_on"]
+		regex         = "yes"
+		action        = "keep"
+	}
+}
+
+prometheus.scrape "postgres" {
+	targets         = discovery.relabel.postgres.output
+	scrape_interval = "1m"
+	// It takes some seconds to notice that Postgres is down.
+	scrape_timeout  = "30s"
+	forward_to      = [prometheus.relabel.postgres.receiver]
+}
+
+prometheus.relabel "postgres" {
+	forward_to = [prometheus.relabel.metrics.receiver]
+
+	rule {
+		target_label = "service"
+		replacement  = "postgres"
+	}
+
+	// "up" says whether the metrics could be collected at all. It is 0 when
+	// Postgres accepts connections but doesn't answer; pg_up is missing then.
+	rule {
+		source_labels = ["__name__"]
+		regex         = "up"
+		target_label  = "__name__"
+		replacement   = "pg_scrape_up"
+	}
+
+	// Templates for new databases, which nobody connects to.
+	rule {
+		source_labels = ["datname"]
+		regex         = "template0|template1"
+		action        = "drop"
+	}
+
+	rule {
+		regex  = "switched_on|server|datid"
+		action = "labeldrop"
+	}
+}
+
 prometheus.relabel "metrics" {
 	forward_to = [otelcol.receiver.prometheus.stack.receiver]
 
@@ -182,6 +259,17 @@ prometheus.relabel "metrics" {
 			"container_cpu_usage_seconds_total",
 			"container_memory_working_set_bytes",
 			"container_network_(receive|transmit)_bytes_total",
+			"pg_up",
+			"pg_scrape_up",
+			"pg_settings_max_connections",
+			"pg_stat_activity_count",
+			"pg_long_running_transactions_oldest_timestamp_seconds",
+			"pg_locks_count",
+			"pg_stat_database_(xact_commit|xact_rollback|blks_hit|blks_read|deadlocks)",
+			"pg_database_size_bytes",
+			"pg_stat_user_tables_(table_size|index_size)_bytes",
+			"pg_stat_user_tables_(n_live_tup|n_dead_tup|last_vacuum|last_autovacuum|vacuum_count|autovacuum_count)",
+			"pg_stat_statements_(calls_total|seconds_total|query_id)",
 		], "|")
 		action = "keep"
 	}

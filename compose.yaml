@@ -62,6 +62,8 @@ services:
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?set WORKER_DB_PASSWORD in .env}
       # And the read-only role for debugging, if it has a password.
       DEBUG_DB_PASSWORD: ${DEBUG_DB_PASSWORD:-}
+      # And the role the collector reads Postgres's statistics with, likewise.
+      MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:-}
       WORKER_COUNT: ${WORKER_COUNT:-1}
       MEDIA_DIR: /media
       UPLOAD_MAX_FILE_BYTES: ${UPLOAD_MAX_FILE_BYTES:-200000000}
@@ -117,6 +119,15 @@ services:
 
   postgres:
     image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    # Counts and times queries, for the Database dashboard. Their text is kept with
+    # placeholders instead of values. Utility statements would keep theirs, such as
+    # a role's password, so they are left out.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track_utility=off
     restart: unless-stopped
     logging: *logging
     environment:
@@ -136,9 +147,9 @@ services:
   # with COMPOSE_PROFILES=observability in .env.
 
   # The collector (Grafana Alloy): sends the containers' logs, the metrics of
-  # the host and the containers, and the metrics and traces of the server and the
-  # workers to Grafana Cloud, without personal data. Without credentials it exits
-  # with a message.
+  # the host, the containers and Postgres, and the metrics and traces of the
+  # server and the workers to Grafana Cloud, without personal data. Without
+  # credentials it exits with a message.
   alloy:
     image: grafana/alloy:v1.21.3@sha256:8ab871206bd2d8f89277f53abffee5f452a293980788d52f85fa183a87a505a4
     profiles: [observability]
@@ -157,6 +168,9 @@ services:
       GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT:-}
       GRAFANA_CLOUD_INSTANCE_ID: ${GRAFANA_CLOUD_INSTANCE_ID:-}
       GRAFANA_CLOUD_TOKEN: ${GRAFANA_CLOUD_TOKEN:-}
+      # For Postgres's statistics, as uw_monitor. A libpq variable, so the password
+      # needs no escaping. Empty: no metrics of the database.
+      PGPASSWORD: ${MONITOR_DB_PASSWORD:-}
     volumes:
       - ./deploy/grafana/config.alloy:/etc/alloy/config.alloy:ro
       - ./deploy/grafana/start-alloy.sh:/etc/alloy/start-alloy.sh:ro
@@ -165,7 +179,7 @@ services:
       # memory of the host are in every container's own /proc, and how full its
       # disk is can be seen from the mounts above.
       - /proc/1/net/dev:/host/proc/net/dev:ro
-    networks: [docker_api, otlp, telemetry]
+    networks: [db, docker_api, otlp, telemetry]
     depends_on: [docker-proxy]
 
   # The only container with the Docker socket. It lets the collector read the
@@ -194,7 +208,7 @@ services:
 networks:
   # Caddy ↔ server.
   edge:
-  # Server ↔ Postgres; no route to the outside.
+  # Server, workers and collector → Postgres; no route to the outside.
   db:
     internal: true
   # Collector ↔ Docker proxy; no route to the outside.
