@@ -100,23 +100,8 @@ prometheus.exporter.unix "host" {
 	set_collectors = ["cpu", "diskstats", "filesystem", "meminfo"]
 }
 
-// Network interfaces are different in each container, so compose.yaml mounts the
-// host's list of them, which is a single file.
-prometheus.exporter.unix "network" {
-	procfs_path    = "/host/proc"
-	set_collectors = ["netdev"]
-
-	// Docker's own interfaces: their traffic is in the containers' metrics.
-	netdev {
-		device_exclude = "^(lo|docker.*|br-.*|veth.*)$"
-	}
-}
-
 prometheus.scrape "host" {
-	targets = array.concat(
-		prometheus.exporter.unix.host.targets,
-		prometheus.exporter.unix.network.targets,
-	)
+	targets         = prometheus.exporter.unix.host.targets
 	scrape_interval = "1m"
 	forward_to      = [prometheus.relabel.host.receiver]
 }
@@ -208,8 +193,8 @@ prometheus.scrape "postgres" {
 	targets         = discovery.relabel.postgres.output
 	scrape_interval = "1m"
 	// It takes some seconds to notice that Postgres is down.
-	scrape_timeout  = "30s"
-	forward_to      = [prometheus.relabel.postgres.receiver]
+	scrape_timeout = "30s"
+	forward_to     = [prometheus.relabel.postgres.receiver]
 }
 
 prometheus.relabel "postgres" {
@@ -254,7 +239,6 @@ prometheus.relabel "metrics" {
 			"node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes",
 			"node_filesystem_(size|avail)_bytes",
 			"node_disk_(read|written)_bytes_total",
-			"node_network_(receive|transmit)_bytes_total",
 			"container_start_time_seconds",
 			"container_cpu_usage_seconds_total",
 			"container_memory_working_set_bytes",

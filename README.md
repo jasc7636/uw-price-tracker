@@ -25,7 +25,7 @@ browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀�
 only with observability:
 logs of all four, ──▶ Docker ──▶ docker-proxy ──▶ alloy ──HTTPS──▶ Grafana Cloud
 use per container               (read-only)       ▲ ▲ ▲
-                                                  │ │ └── CPU, memory, disk, network of the host
+                                                  │ │ └── CPU, memory, disk of the host
                                                   │ └──── traces and metrics of the server and the workers
                                                   └────── statistics of postgres
 ```

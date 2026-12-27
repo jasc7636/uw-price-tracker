@@ -440,7 +440,7 @@
       "gridPos": {
         "x": 0,
         "y": 15,
-        "w": 8,
+        "w": 12,
         "h": 9
       },
       "datasource": {
@@ -491,9 +491,9 @@
       "type": "timeseries",
       "title": "Disk activity",
       "gridPos": {
-        "x": 8,
+        "x": 12,
         "y": 15,
-        "w": 8,
+        "w": 12,
         "h": 9
       },
       "datasource": {
@@ -519,69 +519,6 @@
           },
           "expr": "sum by (device) (rate(node_disk_written_bytes_total{deployment_environment_name=\"$environment\"}[$__rate_interval]))",
           "legendFormat": "{{device}} written",
-          "interval": "1m"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "Bps",
-          "min": 0,
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "right",
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Network",
-      "gridPos": {
-        "x": 16,
-        "y": 15,
-        "w": 8,
-        "h": 9
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "sum by (device) (rate(node_network_receive_bytes_total{deployment_environment_name=\"$environment\"}[$__rate_interval]))",
-          "legendFormat": "{{device}} received",
-          "interval": "1m"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "sum by (device) (rate(node_network_transmit_bytes_total{deployment_environment_name=\"$environment\"}[$__rate_interval]))",
-          "legendFormat": "{{device}} sent",
           "interval": "1m"
         }
       ],

@@ -82,7 +82,7 @@ Tokens, IP addresses and browser details never leave the host. Telemetry never g
 34. As a developer, I want the time per OCR stage, the share of fallback reads and the OCR confidence on it, so that I notice when the recognition gets worse.
 35. As an operator, I want a Database dashboard with connections, transactions, cache hits, locks and sizes, so that I can judge the health of Postgres.
 36. As a developer, I want the most time-consuming and the slowest queries on it, so that I know which one to improve.
-37. As an operator, I want a Host and containers dashboard with CPU, memory, disk and network, use and restarts per container, and the size of the uploaded files, so that I know when the VPS is too small.
+37. As an operator, I want a Host and containers dashboard with CPU, memory and disk, use and restarts per container, and the size of the uploaded files, so that I know when the VPS is too small.
 38. As an operator, I want to jump from a dashboard panel to the matching traces and logs, so that I don't have to rebuild the filter by hand.
 39. As an operator, I want no figures per alliance in Grafana, so that it doesn't show who uploads how much.
 40. As a developer, I want the dashboards as files in the repository that I import by hand, so that they have a history and I can rebuild them in a new account without Terraform.
@@ -134,7 +134,7 @@ worker ─┤
         ▼
       Alloy ──HTTPS, OTLP──▶ Grafana Cloud
         ▲ ▲ ▲
-        │ │ └── host: one file with its network traffic, read-only
+        │ │ └── host: CPU, memory and disk, from its own /proc and mounts
         │ └──── Postgres statistics, as uw_monitor
         └────── docker-proxy ──▶ Docker socket
                 (container logs, container metrics)
@@ -211,7 +211,7 @@ worker ─┤
 - **Database,** collected by the collector as `uw_monitor`:
   - reachability, connections, transactions, cache hits, locks, deadlocks, longest open transaction, vacuum, and table and database sizes
   - the 50 most time-consuming queries, with calls and time. Their text has placeholders instead of values.
-- **Host:** CPU, memory, disk and network. **Containers:** CPU, memory, network and start time.
+- **Host:** CPU, memory and disk. **Containers:** CPU, memory, network and start time.
 - **An allow-list decides which host, container and database metrics are sent.** The goal is under 5,000 series, half of the free plan's 10,000.
 
 ### Database roles
@@ -228,7 +228,7 @@ worker ─┤
 
 - **Only the Docker proxy mounts the Docker socket.** It has no published port, and only the collector can reach it.
 - **It filters by method and path.** It allows the `GET` requests needed to list and inspect containers, list networks (Alloy does so whenever it lists containers), read logs and statistics, follow events, and read Docker's version and system information. It also serves one page of its own, `/metrics`: what each container uses, in Prometheus's format, which it writes from Docker's statistics. Everything else gets a 403: every write, running commands in a container, and exporting a container's files.
-- **The collector runs without privileged mode and without extra capabilities.** It gets one file of the host, read-only: the traffic of its network interfaces. The host's other figures are visible in every container. It never gets the host's whole disk, because that would include the environment file and the uploads.
+- **The collector runs without privileged mode and without extra capabilities.** The host's CPU, memory and disk activity are visible in every container. Its network traffic isn't, so it isn't measured. The collector never gets the host's whole disk, because that would include the environment file and the uploads.
 - **Container metrics come from Docker's statistics and not from cAdvisor,** which would need control of the host (see the comments in ticket 07). That way no metric had to be left out.
 
 ### Health endpoint

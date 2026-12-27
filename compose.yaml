@@ -175,10 +175,8 @@ services:
       - ./deploy/grafana/config.alloy:/etc/alloy/config.alloy:ro
       - ./deploy/grafana/start-alloy.sh:/etc/alloy/start-alloy.sh:ro
       - alloy_data:/var/lib/alloy/data
-      # All it needs of the host: the traffic of its network interfaces. CPU and
-      # memory of the host are in every container's own /proc, and how full its
-      # disk is can be seen from the mounts above.
-      - /proc/1/net/dev:/host/proc/net/dev:ro
+      # It needs nothing else of the host: CPU, memory and disk activity are in every
+      # container's own /proc, and how full the disk is can be seen from these mounts.
     networks: [db, docker_api, otlp, telemetry]
     depends_on: [docker-proxy]
 

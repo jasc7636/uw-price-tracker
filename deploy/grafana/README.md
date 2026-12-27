@@ -98,7 +98,7 @@ Grafana's documentation doesn't say whether a new stack's data sources have both
 | File        | Dashboard           | What it shows |
 | ----------- | ------------------- | ------------- |
 | `overview.json` | Overview | Whether everything is fine: firing alerts, the state of each part, requests and failures, the queue, uploads today and free disk space. Its links open the other four. |
-| `host.json` | Host and containers | CPU, memory, disk and network of the host, and the size of the uploaded files. CPU, memory, network, start time and restarts per container. |
+| `host.json` | Host and containers | CPU, memory and disk of the host, and the size of the uploaded files. CPU, memory, network, start time and restarts per container. |
 | `server.json` | Server | Requests, failures and durations per API operation. Uploaded files by outcome and size, and refused requests. The server's database connections and Go runtime. |
 | `worker.json` | Worker and queue | How long the queue is and whether it moves, and how many workers run. Jobs by outcome, attempt and duration. The OCR's time per stage, confidence and fallback reads. |
 | `database.json` | Database | Whether Postgres can be reached, its connections, transactions, cache hits, locks and deadlocks. The queries that took the most time, and the slowest on average. Size and vacuum per table. |
@@ -180,7 +180,7 @@ They have the same labels `deployment_environment_name` and `service_name` as th
 
 - **CPU, memory and disk activity of the host** are in the collector's own `/proc`, which isn't separate per container.
 - **How full a disk is** the collector sees from its own mounts. `docker` is the disk with Docker's volumes, so also the database. `project` is the disk with this folder, so also `media/`. On most hosts both are the same disk. If `media/` is a disk of its own, it isn't measured.
-- **Network traffic of the host** is in a single file, `/proc/1/net/dev`. It is the only thing the collector gets from the host.
+- **Network traffic of the host** isn't measured, only that of each container. A container sees only its own interfaces, and not every Linux host lets Docker mount the file with the host's, `/proc/1/net/dev`.
 - **What the containers use** comes from Docker's statistics. The Docker proxy shows them as a page in Prometheus's format.
 
 **The database's metrics** are Postgres's own statistics. The collector reads them once a minute as the role `uw_monitor`, which can't see the app's data (see the [server README](../../server/README.md), "Monitoring role").
@@ -196,7 +196,7 @@ They have the same labels `deployment_environment_name` and `service_name` as th
 
 **No metric is left out for lack of privileges.** The usual way to container metrics, cAdvisor (which Alloy contains), isn't used: with Docker's current image store it needs containerd's socket, and whoever has that controls the host. With the older one it needs root's access to `/var/lib/docker`.
 
-**On Docker Desktop,** "the host" is Docker's own Linux VM, not Windows or macOS: its CPU, memory, network and virtual disk. Only the disk `project` is the computer's own.
+**On Docker Desktop,** "the host" is Docker's own Linux VM, not Windows or macOS: its CPU, memory and virtual disk. Only the disk `project` is the computer's own.
 
 ## What leaves the host
 

@@ -29,6 +29,8 @@ Everything is built and tested. The last box was checked by the user in Grafana 
 
 **Host metrics** need a single file of the host, `/proc/1/net/dev`, for its network traffic. CPU, memory and disk activity are visible in every container, and how full a disk is can be seen from the collector's own mounts. The spec is updated.
 
+**Changed on 2026-12-27: the host's network traffic is no longer measured,** only that of each container. On CI's Linux runner, Docker can't mount `/proc/1/net/dev` ("no such file or directory"), so the collector didn't start. Mounting all of `/proc` would have shown the collector the host's processes.
+
 **The stand-in** now has a Prometheus behind it, which names metrics by the same rules as Grafana Cloud. The smoke test sends it every query of the dashboards. For that, it has to wait for two collections a minute apart, which takes one to two minutes.
 
 **Tried out** on Docker Desktop, in a stack of its own, not the running one:

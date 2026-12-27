@@ -85,7 +85,6 @@ GRAFANA_VARIABLES = {"__rate_interval": "4m", "__range": "1h"}
 COLLECTOR_MOUNTS = {
     "/etc/alloy/config.alloy": False,
     "/etc/alloy/start-alloy.sh": False,
-    "/host/proc/net/dev": False,
     "/var/lib/alloy/data": True,
 }
 
