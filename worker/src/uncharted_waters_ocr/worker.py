@@ -280,9 +280,10 @@ def main() -> int:
         rules = load_rules()
         min_confidence = min_confidence_from_environment()
         video = video_settings_from_environment()
+        collector = tracing.collector_from_environment()
+        # Last: loading the engines takes seconds, and their libraries may print warnings.
         engine = build_engine(os.environ.get("OCR_ENGINE", "tessdata_fast"))
         fallback = None if engine.name == FALLBACK_ENGINE else build_engine(FALLBACK_ENGINE)
-        collector = tracing.collector_from_environment()
     except (RulesError, ValueError, EngineUnavailable) as exc:
         log.error("the worker can't start", extra={"error": str(exc)})
         return 2
