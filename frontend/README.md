@@ -339,6 +339,15 @@ CI runs the typecheck, the style check, the tests and the build. It fails
 when `src/api/schema.d.ts` differs from a fresh `npm run gen:api`, so run it
 and commit the result after changing the contract.
 
+A pre-commit hook checks the same for the staged files, before CI does, and also
+the server's code generated from the contract. It only runs when the contract or
+generated code is staged. A change to the contract needs both `npm install` and
+Go. Switch it on once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ## Layout
 
 - `src/App.tsx`: the shell. The AppBar, and the routes inside one error

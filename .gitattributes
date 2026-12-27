@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # Prometheus's text format allows no CRLF.
 deploy/grafana/container-metrics.txt text eol=lf
+# Git hooks are shell scripts without the extension.
+.githooks/* text eol=lf

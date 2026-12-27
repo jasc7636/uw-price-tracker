@@ -1,0 +1,78 @@
+#!/bin/sh
+# Refuses a commit in which the code generated from the API contract doesn't
+# match it: the frontend's types and the server's Go code. CI checks the same.
+# Compares what is staged, not the working copy, and changes no files.
+# Switch it on once per clone: git config core.hooksPath .githooks
+set -eu
+
+spec=api/openapi.yaml
+types=frontend/src/api/schema.d.ts
+types_generator=frontend/node_modules/.bin/openapi-typescript
+code=server/internal/api/api.gen.go
+code_config=server/internal/api/oapi-codegen.yaml
+
+staged() {
+  ! git diff --cached --quiet -- "$@"
+}
+
+say() {
+  echo "pre-commit: $*" >&2
+}
+
+# The same command as the script gen:api in frontend/package.json.
+generate_types() {
+  "$types_generator" "$tmp/openapi.yaml" -o "$tmp/fresh" > "$tmp/log" 2>&1
+}
+
+# The same command as in server/internal/api/generate.go. Without `output`,
+# which would overwrite the file in the working copy, the code goes to stdout.
+generate_code() {
+  git show ":$code_config" | sed '/^output:/d' > "$tmp/config.yaml"
+  go -C server tool oapi-codegen -config "$tmp/config.yaml" "$tmp/openapi.yaml" \
+    > "$tmp/fresh" 2> "$tmp/log"
+}
+
+# check <generated file> <function that generates it> <how to regenerate it>
+check() {
+  if ! "$2"; then
+    cat "$tmp/log" >&2
+    say "couldn't generate $1 from the staged $spec."
+    failed=1
+    return
+  fi
+  git show ":$1" > "$tmp/staged"
+  if ! cmp -s "$tmp/staged" "$tmp/fresh"; then
+    say "the staged $1 doesn't match the staged $spec."
+    say "  Run $3, then: git add $spec $1"
+    failed=1
+  fi
+}
+
+if ! staged "$spec" "$types" "$code" "$code_config"; then
+  exit 0
+fi
+
+failed=0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git show ":$spec" > "$tmp/openapi.yaml"
+
+if staged "$spec" "$types"; then
+  if [ -f "$types_generator" ]; then
+    check "$types" generate_types "'npm run gen:api' in frontend/"
+  else
+    say "can't check $types: run 'npm install' in frontend/ first."
+    failed=1
+  fi
+fi
+
+if staged "$spec" "$code" "$code_config"; then
+  if command -v go > /dev/null; then
+    check "$code" generate_code "'go generate ./...' in server/"
+  else
+    say "can't check $code: Go isn't installed or not on the PATH."
+    failed=1
+  fi
+fi
+
+exit "$failed"

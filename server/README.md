@@ -18,7 +18,7 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | ------------------- | ------------ |
 | `cmd/server`        | The binary: reads the configuration, starts the app, shuts down on SIGTERM. Also the subcommands `migrate` and `new-admin-link`. |
 | `internal/app`      | Assembles the server: database pool, migrations, HTTP handler (the API under `/api/`, the health check at `/healthz`, the web app elsewhere), the periodic media cleanup. Its tests are the Seam 1 tests. |
-| `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. |
+| `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. CI checks that it was run, and so does the pre-commit hook; see "Commands" in the [frontend README](../frontend/README.md) for switching it on. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors, the access log, and the trace and metrics of each request. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
 | `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. Also measures the queue and the stored files. |
