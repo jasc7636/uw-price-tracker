@@ -132,6 +132,8 @@ test.each([
 })
 
 test('filters are combined, apply to every page, and survive a reload', async () => {
+  // Long enough after a price reset that all these uploads are from this cycle.
+  startAt('2026-12-01T12:30:00Z')
   const backend = backendWithUploads(60)
   for (const o of backend.state.observations.slice(0, 55)) o.status = 'queued'
   const { user, unmount } = openAsMember('/uploads?tab=all', { backend })
