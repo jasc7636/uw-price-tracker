@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 — Logs reach Grafana Cloud
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] Metrics for the host's CPU, memory, disk and network arrive, as well as CPU, memory, network and start time per container.
 - [x] An allow-list decides which metrics are sent.
@@ -15,11 +15,11 @@
   - every metric used in a dashboard file arrived, under the name Grafana gives it. The few that can't occur in CI are listed as exceptions.
   - the number of series is under 5,000
 - [x] The README describes importing and changing a dashboard, and that Docker Desktop shows its own Linux VM instead of Windows.
-- [ ] By hand, once 01 is done: the dashboard shows local data in Grafana Cloud.
+- [x] By hand, once 01 is done: the dashboard shows local data in Grafana Cloud.
 
 ## Comments
 
-Everything is built and tested except the last box. The steps for it are in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
+Everything is built and tested. The last box was checked by the user in Grafana Cloud on 2026-12-27, with the steps in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
 
 **Container metrics work without privileged mode, and none had to be left out.** They don't come from cAdvisor, though:
 
@@ -43,7 +43,7 @@ Everything is built and tested except the last box. The steps for it are in `dep
 - If `media/` is a disk of its own, how full it is isn't measured.
 - If a container is removed at the moment the page is written, all containers have a gap of a minute.
 
-**Not tried:** a Linux host and the CI job itself, because nothing was pushed, and sending to the real Grafana Cloud.
+**Not tried:** a Linux host and the CI job itself, because nothing was pushed.
 
 **For tickets 08 to 13:**
 

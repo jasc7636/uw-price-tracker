@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 — Host and containers dashboard; 08 — Traces of API requests
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The server sends:
   - request count and duration by method, route pattern and status, with a bucket boundary at 2 seconds
@@ -16,11 +16,11 @@
 - [x] The dashboard has the `environment` switch and shows all of these. Request panels link to the traces and logs of that operation.
 - [x] Tests at the server's main seam, with metrics captured in memory, cover a successful, a failing and a refused request, and an accepted and a rejected file. They also check that no metric contains a token, an IP address or browser details.
 - [x] CI's checks of metric names and the number of series cover the new dashboard.
-- [ ] By hand, once 01 is done: the dashboard shows local data, and its links work.
+- [x] By hand, once 01 is done: the dashboard shows local data, and its links work.
 
 ## Comments
 
-Everything is built and tested except the last box. The steps for it are in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
+Everything is built and tested. The last box was checked by the user in Grafana Cloud on 2026-12-27, with the steps in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
 
 **How it works:** the server sends its metrics to the collector once a minute, over the same address as its traces. The server README, "Metrics", lists them. The dashboard is `deploy/grafana/dashboards/server.json`. Besides the data source for metrics, it has a choice for traces and logs, which its links use.
 
@@ -43,7 +43,7 @@ Everything is built and tested except the last box. The steps for it are in `dep
 - The smoke test passes with `--logs --observability` and, without observability, with `--video --logs`. There are 350 series.
 - The dashboard was looked at in a local Grafana 13.4.1 with Tempo and Loki. The links of the panels for requests, failures and status were clicked, and their queries found the right traces and log lines.
 
-**Not tried:** the CI job itself, because nothing was pushed, and the real Grafana Cloud. The choice for logs leaves out Grafana Cloud's own two log sources by their names, which are from memory.
+**Not tried:** the CI job itself, because nothing was pushed. The choice for logs leaves out Grafana Cloud's own two log sources by their names, which are from memory.
 
 **For ticket 11:** the collector already accepts metrics from the worker, without an allow-list. New instruments of the server come from `telemetry.Meter()`; `telemetry/pool.go` shows how to read figures at the time of sending.
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 09 — One trace per upload; 10 — Server dashboard
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The server sends jobs waiting, jobs in processing, the age of the oldest waiting job, the total size of uploaded files and the configured number of workers. A job whose lease has run out counts as waiting. While the database can't be reached, these figures are left out.
 - [x] The worker sends:
@@ -18,11 +18,11 @@
 - [x] Tests at the server's main seam: the queue figures are right with waiting, processing and expired jobs.
 - [x] Tests at the job loop seam: finished, unreadable and internally failed jobs count under the right outcome.
 - [x] CI's checks of metric names and the number of series cover the new dashboard.
-- [ ] By hand, once 01 is done: the dashboard shows local data, and its links work.
+- [x] By hand, once 01 is done: the dashboard shows local data, and its links work.
 
 ## Comments
 
-Everything is built and tested except the last box. The steps for it are in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
+Everything is built and tested. The last box was checked by the user in Grafana Cloud on 2026-12-27, with the steps in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
 
 **How it works:** the server reads the queue's figures from the database each time it sends its metrics. The workers send their own metrics to the collector once a minute, over the same address as their traces. The server README and the worker README list them under "Metrics". The dashboard is `deploy/grafana/dashboards/worker.json`.
 
@@ -50,7 +50,7 @@ Everything is built and tested except the last box. The steps for it are in `dep
 - A worker was killed right after it took a job for the third time. The claim arrived, and showed as an increase.
 - The dashboard was looked at in a local Grafana 13.4.1 with Tempo, with images, videos and damaged files. The links of three panels were clicked, and the one of "Processing time" was opened by its address. They find the right traces.
 
-**Not tried:** the CI job itself, because nothing was pushed, and the real Grafana Cloud.
+**Not tried:** the CI job itself, because nothing was pushed.
 
 **For ticket 13:**
 

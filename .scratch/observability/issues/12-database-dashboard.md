@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 — Host and containers dashboard. Not at the same time as 05, because both extend how the server creates roles.
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The server creates `uw_monitor` at startup, and `server migrate` does too, if `MONITOR_DB_PASSWORD` is set. Without it, everything works as before. If the password is removed later, the next start takes away the role's login.
 - [x] The role reads Postgres's statistics and none of the app's tables. A test at the server's main seam checks both.
@@ -15,11 +15,11 @@
 - [x] The example environment file lists the new setting. A random local password is added to the developer's own environment file without being printed.
 - [x] CI's checks of metric names and the number of series cover the new dashboard.
 - [x] The README says that switching this on restarts Postgres once.
-- [ ] By hand, once 01 is done: the dashboard shows local data.
+- [x] By hand, once 01 is done: the dashboard shows local data.
 
 ## Comments
 
-Everything is built and tested except the last box. The steps for it are in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
+Everything is built and tested. The last box was checked by the user in Grafana Cloud on 2026-12-27, with the steps in `deploy/grafana/README.md`: "Switching it on", then "Dashboards".
 
 **How it works:** Alloy's built-in Postgres exporter reads the statistics once a minute as `uw_monitor`, over the network `db`. An allow-list in `config.alloy` decides what is sent. The Grafana README, "Metrics", and the server README, "Monitoring role", describe it. The dashboard is `deploy/grafana/dashboards/database.json`.
 
@@ -46,7 +46,7 @@ Everything is built and tested except the last box. The steps for it are in `dep
 - With Postgres paused, "Reachable" shows "no", and the host's metrics go on arriving.
 - No value was left in the statistics after `COPY`, `EXPLAIN`, `PREPARE`, cursors, `CREATE TABLE AS` and `ALTER ROLE … PASSWORD`.
 
-**Not tried:** the CI job itself, because nothing was pushed, and the real Grafana Cloud.
+**Not tried:** the CI job itself, because nothing was pushed.
 
 **Also changed:** the tests that wait for a lease to expire now follow the database's clock. Two of them, `TestAJobWhoseThirdAttemptFailsEndsFailed` and `TestAJobWhoseLeaseExpiredIsTakenOver`, had failed once each, because Docker Desktop's clock is set back by up to 2.5 s now and then.
 

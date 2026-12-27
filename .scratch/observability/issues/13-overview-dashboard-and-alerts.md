@@ -13,14 +13,21 @@
 - [x] CI's metric name check covers the alert file. The outside check's metric is a listed exception.
 - [x] The README has the steps for importing and updating rules and for switching notifications off, from the answers in 01. It says that the missing-data alert fires until production exists.
 - [ ] By hand, with the user:
-  - the rules are imported
-  - a provoked local alert shows as firing, and no mail arrives
-  - a second import does what the README says
-  - no "production" rule fires because the local stack is stopped, apart from the missing-data one
+  - [x] the rules are imported
+  - [x] a provoked local alert shows as firing, and no mail arrives
+  - [x] a second import does what the README says
+  - [ ] no "production" rule fires because the local stack is stopped, apart from the missing-data one
 
 ## Comments
 
-Everything is built and tested except the last box. The steps for it are in `deploy/grafana/README.md`, "Alerts".
+Everything is built and tested except the last point of the last box. The steps for it are in `deploy/grafana/README.md`, "Alerts".
+
+**Checked by the user in Grafana Cloud** on 2026-12-27:
+
+- The rules were imported, and "Production data is missing" fires as expected.
+- A transaction that was kept open made "Transaction open for too long" fire. No mail arrived.
+- The second import worked as the README says.
+- **Still open:** which alerts fire while the local stack is stopped.
 
 **How it works:** the rules are in `deploy/grafana/uw-alerts.yaml`, their tests in `uw-alerts.test.yaml` next to it. CI runs these with Prometheus's `promtool`. The smoke test's Prometheus also loads the rules, and the test checks that each can be evaluated and that everything it asks for arrives. The dashboard is `deploy/grafana/dashboards/overview.json`.
 
@@ -48,4 +55,4 @@ Everything is built and tested except the last box. The steps for it are in `dep
 - A job whose file had been deleted made "Job failed for an internal reason" fire for `local` within about two minutes. For production, only "Production data is missing" fired.
 - The dashboard was looked at there in both environments, and one of its links was clicked.
 
-**Not tried:** the CI job itself, because nothing was pushed, the real Grafana Cloud, and the outside check. Its label is from Grafana's documentation.
+**Not tried:** the CI job itself, because nothing was pushed, and the outside check. Its label is from Grafana's documentation.

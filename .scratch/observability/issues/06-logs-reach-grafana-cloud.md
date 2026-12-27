@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Log limits and Caddy's two logs
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] One setting in the environment file starts the collector and the Docker proxy. The example file lists the new settings. Without them, no new container runs and nothing else changes.
 - [x] Switched on without credentials, the collector stops with a clear message, and the rest of the stack runs.
@@ -21,11 +21,11 @@
   - an upload is still processed while the receiver is stopped
 - [x] The smoke test without observability stays.
 - [x] A README next to the Grafana files says how to switch it on. The main README's architecture section shows the new containers.
-- [ ] By hand, once 01 is done: the logs are searchable in Grafana Cloud.
+- [x] By hand, once 01 is done: the logs are searchable in Grafana Cloud.
 
 ## Comments
 
-Everything is built and tested except the last box. The steps for it are in `deploy/grafana/README.md`: "Switching it on", then "Finding logs".
+Everything is built and tested. The last box was checked by the user in Grafana Cloud on 2026-12-27, with the steps in `deploy/grafana/README.md`: "Switching it on", then "Finding logs".
 
 **The switch** is `COMPOSE_PROFILES=observability`. The other settings are `OBSERVABILITY_ENVIRONMENT` and the three `GRAFANA_CLOUD_…` names from ticket 01. Without the profile, Compose resolves to the same configuration as before this ticket.
 
@@ -56,7 +56,7 @@ Everything is built and tested except the last box. The steps for it are in `dep
 - An unexpected exception in a worker is sent with its traceback. The message of such an exception can quote a value the worker was processing, for example a text it had read. Only `DETAIL` is removed from it.
 - A failed statement typed by hand is sent with its values. The app's own statements have placeholders.
 
-**Not tried:** the CI job itself, because nothing was pushed, and sending to the real Grafana Cloud.
+**Not tried:** the CI job itself, because nothing was pushed.
 
 **For ticket 07:** the collector stores its read position under all labels of a container, so `config.alloy` keeps only stable ones. Otherwise it would read the whole log again after each restart.
 

@@ -6,7 +6,7 @@
 
 **Status:** ready-for-human
 
-- [ ] A Grafana Cloud stack exists on the free plan, in an EU region.
+- [x] A Grafana Cloud stack exists on the free plan, in an EU region.
 - [x] An access token that may only write logs, metrics and traces exists. It is in the user's own environment file together with the OTLP endpoint and the instance ID, and nowhere else.
 - [x] **Notifications:** a way to make sure that nothing is ever sent is found and tried with a test alert. The alert shows as firing in Grafana, and no mail arrives.
 - [x] **Importing alert rules twice:** it is known whether a second import of a Prometheus rule file with fixed IDs updates or duplicates the rules, and which steps give a clean update.
