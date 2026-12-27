@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Grafana Cloud account and open questions; 10 — Server dashboard; 11 — Worker and queue dashboard; 12 — Database dashboard
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The Overview dashboard has the `environment` switch. It shows firing alerts, the state of each part, request and error rates, queue length, uploads today and free disk space, and links to the other four dashboards.
 - [x] One file in Prometheus format holds every rule in the spec's table, with fixed IDs, a severity and a short text that says what to check first.
@@ -12,22 +12,22 @@
 - [x] The error alert needs both more than 5% and at least 5 failed requests within 5 minutes. The queue alert fires after 15 minutes.
 - [x] CI's metric name check covers the alert file. The outside check's metric is a listed exception.
 - [x] The README has the steps for importing and updating rules and for switching notifications off, from the answers in 01. It says that the missing-data alert fires until production exists.
-- [ ] By hand, with the user:
+- [x] By hand, with the user:
   - [x] the rules are imported
   - [x] a provoked local alert shows as firing, and no mail arrives
   - [x] a second import does what the README says
-  - [ ] no "production" rule fires because the local stack is stopped, apart from the missing-data one
+  - [x] no "production" rule fires because the local stack is stopped, apart from the missing-data one
 
 ## Comments
 
-Everything is built and tested except the last point of the last box. The steps for it are in `deploy/grafana/README.md`, "Alerts".
+Everything is built and tested. The steps for the checks by hand are in `deploy/grafana/README.md`, "Alerts".
 
 **Checked by the user in Grafana Cloud** on 2026-12-27:
 
 - The rules were imported, and "Production data is missing" fires as expected.
 - A transaction that was kept open made "Transaction open for too long" fire. No mail arrived.
 - The second import worked as the README says.
-- **Still open:** which alerts fire while the local stack is stopped.
+- With the local stack stopped, only "Production data is missing" was firing.
 
 **How it works:** the rules are in `deploy/grafana/uw-alerts.yaml`, their tests in `uw-alerts.test.yaml` next to it. CI runs these with Prometheus's `promtool`. The smoke test's Prometheus also loads the rules, and the test checks that each can be evaluated and that everything it asks for arrives. The dashboard is `deploy/grafana/dashboards/overview.json`.
 
