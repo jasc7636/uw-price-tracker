@@ -138,9 +138,9 @@ Members and admins may use all four operations. An unfinished upload belongs to 
 3. **Complete:** runs the same checks as an ordinary upload (type, dimensions, length, duplicates, queue caps) and gives the same answer, with one file in it.
    - With chunks missing it is a `409` that names them.
    - When the queue is full it is a `429`, and the chunks are kept.
-   - When the file is refused or a duplicate, the chunks are deleted.
+   - When the file is refused or a duplicate, the chunks are deleted. The server doesn't remember this answer: if it got lost, the file is sent again.
    - It can be repeated until the upload expires, in case the answer got lost. It then gives the same observation, still editable, with a new edit token that replaces the first one. Only hashes of edit tokens are stored, so the first one can't be shown again.
-4. **Discard:** deletes an unfinished upload and its chunks.
+4. **Discard:** deletes an unfinished upload and its chunks. When the file was already accepted, it deletes the observation, until the upload expires. A client that lost the answer to completing doesn't know that there is one.
 
 - The server sets the chunk size, by default 50 MB, as a new setting. It must not be over the largest request.
 - The upload time of the observation is the time of the start, like today, where it is the time the request began.

@@ -475,7 +475,7 @@ func TestCompletingAgainGivesTheSameObservationWithANewEditToken(t *testing.T) {
 	h.mustPatch(thirdToken, first.ID, change)
 }
 
-func TestACompletedUploadTakesNoMoreChunksAndCantBeDiscarded(t *testing.T) {
+func TestACompletedUploadTakesNoMoreChunks(t *testing.T) {
 	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
 	a := h.createAlliance("Northern Traders")
 	b := h.createAlliance("Southern Traders")
@@ -484,10 +484,52 @@ func TestACompletedUploadTakesNoMoreChunksAndCantBeDiscarded(t *testing.T) {
 	h.mustCompleteChunked(a.memberToken(), u)
 
 	wantProblem(t, h.sendChunk(a.memberToken(), u, 1, u.chunkOf(rec, 1)), http.StatusNotFound)
-	wantProblem(t, h.discardChunked(a.memberToken(), u), http.StatusNotFound)
 	wantProblem(t, h.completeChunked(b.memberToken(), u), http.StatusNotFound)
 
 	h.mustCompleteChunked(a.memberToken(), u)
+	h.wantOneOf(rec)
+}
+
+func TestDiscardingACompletedUploadDeletesItsObservation(t *testing.T) {
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
+	a := h.createAlliance("Northern Traders")
+	b := h.createAlliance("Southern Traders")
+	for _, processed := range []bool{false, true} {
+		rec := recording("rec.mp4")
+		u := h.sendInChunks(a.memberToken(), rec)
+		file, editToken := h.mustCompleteChunked(a.memberToken(), u)
+		if processed {
+			w := h.worker()
+			w.complete(w.mustClaim(), resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 120, 0.95)))
+		}
+		wantProblem(t, h.discardChunked(b.adminToken(), u), http.StatusNotFound)
+		wantProblem(t, h.discardChunked(editToken, u), http.StatusForbidden)
+		h.getObservation(a.memberToken(), file.ID)
+
+		if r := h.discardChunked(a.memberToken(), u); r.status != http.StatusNoContent {
+			t.Fatalf("discarding: status %d, body %s; want 204", r.status, r.body)
+		}
+
+		wantProblem(t, h.do(request{method: "GET", path: "/observations/" + file.ID, bearer: a.memberToken()}), http.StatusNotFound)
+		wantProblem(t, h.do(request{method: "DELETE", path: "/observations/" + file.ID, bearer: editToken}), http.StatusUnauthorized)
+		if jobs, files := h.count("SELECT count(*) FROM jobs"), h.mediaFiles(); jobs != 0 || len(files) != 0 {
+			t.Errorf("%d jobs and the media files %v are left, want none", jobs, files)
+		}
+		h.wantEnded(a.memberToken(), u)
+		wantProblem(t, h.discardChunked(a.memberToken(), u), http.StatusNotFound)
+	}
+}
+
+func TestAnExpiredUploadKeepsItsObservationWhenItIsDiscarded(t *testing.T) {
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
+	token := h.createAlliance("Northern Traders").memberToken()
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(token, rec)
+	h.mustCompleteChunked(token, u)
+	h.after(30 * time.Minute)
+
+	wantProblem(t, h.discardChunked(token, u), http.StatusNotFound)
+
 	h.wantOneOf(rec)
 }
 

@@ -316,6 +316,26 @@ test('when completing keeps failing, "Retry" sends nothing of the video again', 
   expect(app.sent()).toEqual([...ALL, ...Array<string>(4).fill('complete')])
 })
 
+test('"Discard" also deletes a large video that was accepted, although the answer got lost', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const app = open()
+  loseAnswers(app, 4)
+  await app.user.upload(picker(), recording())
+  await waitFor(() => expect(app.sent()).toEqual(ALL))
+  await passPauses()
+  await retryButton()
+  await app.user.click(screen.getByRole('tab', { name: 'All uploads' }))
+  expect(await screen.findByRole('listitem', { name: 'rec.mp4' })).toBeInTheDocument()
+
+  await app.user.click(screen.getByRole('button', { name: 'Discard' }))
+
+  await waitFor(() => expect(app.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1))
+  await app.user.click(screen.getByRole('tab', { name: 'My uploads' }))
+  await app.user.click(screen.getByRole('tab', { name: 'All uploads' }))
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'rec.mp4' })).not.toBeInTheDocument())
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 test('a large video that expired in the meantime is sent from the beginning without asking', async () => {
   startAt('2026-12-01T12:30:00Z')
   const { user, backend, sent } = open()

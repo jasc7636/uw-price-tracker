@@ -3,7 +3,7 @@
 import type { ChunkedUpload } from '../api/types'
 import { ulid } from './ids'
 import type { State, StoredChunkedUpload } from './state'
-import { newEditToken, queueFull, takeFiles, type Refusal, type UploadAnswer } from './uploads'
+import { deleteObservation, newEditToken, queueFull, takeFiles, type Refusal, type UploadAnswer } from './uploads'
 
 const badRequest = (detail: string): Refusal => ({ status: 400, type: 'bad-request', detail })
 const NOT_FOUND: Refusal = { status: 404, type: 'not-found', detail: 'The alliance has no such unfinished upload.' }
@@ -13,8 +13,13 @@ const chunksOf = ({ size, chunkSize }: StoredChunkedUpload) => Math.ceil(size / 
 const known = ({ chunkedUploads, limits }: State, now: Date) =>
   chunkedUploads.filter((u) => now.getTime() < u.activeAt.getTime() + limits.unfinishedMinutes * 60_000)
 const unfinished = (state: State, now: Date) => known(state, now).filter((u) => !u.observationId)
-const find = (state: State, allianceId: string, id: unknown, now: Date) =>
-  unfinished(state, now).find((u) => u.id === id && u.allianceId === allianceId)
+/** An upload that is unfinished or was accepted. */
+const findKnown = (state: State, allianceId: string, id: unknown, now: Date) =>
+  known(state, now).find((u) => u.id === id && u.allianceId === allianceId)
+const find = (state: State, allianceId: string, id: unknown, now: Date) => {
+  const upload = findKnown(state, allianceId, id, now)
+  return upload?.observationId ? undefined : upload
+}
 const end = (state: State, upload: StoredChunkedUpload) => {
   state.chunkedUploads = state.chunkedUploads.filter((u) => u !== upload)
 }
@@ -82,15 +87,19 @@ export function receiveChunk(
 }
 
 export function discardChunkedUpload(state: State, allianceId: string, id: unknown, now: Date): { status: 204 } | Refusal {
-  const upload = find(state, allianceId, id, now)
+  const upload = findKnown(state, allianceId, id, now)
   if (!upload) return NOT_FOUND
+  if (upload.observationId) {
+    if (!state.observations.some((o) => o.id === upload.observationId)) return NOT_FOUND
+    deleteObservation(state, upload.observationId)
+  }
   end(state, upload)
   return { status: 204 }
 }
 
 /** The answer to completing an accepted upload again: the same observation, with a new edit token in place of the old one. */
 function completeAgain(state: State, allianceId: string, id: unknown, now: Date): UploadAnswer {
-  const upload = known(state, now).find((u) => u.id === id && u.allianceId === allianceId)
+  const upload = findKnown(state, allianceId, id, now)
   const observation = state.observations.find((o) => o.id === upload?.observationId)
   if (!observation) return NOT_FOUND
   for (const [token, { covers }] of state.tokens) if (covers?.includes(observation.id)) state.tokens.delete(token)

@@ -231,9 +231,10 @@ func (s *Server) completeAgain(ctx context.Context, allianceID, id string) (api.
 	return completed{api.CreateUpload202JSONResponse{EditToken: &editToken, Observations: []api.UploadedFile{file}}}, nil
 }
 
-// DiscardChunkedUpload gives up an unfinished upload. It waits for one that is
-// being completed, so that its chunks aren't deleted meanwhile, and what was
-// discarded never becomes an observation.
+// DiscardChunkedUpload gives up an upload. When its file was already accepted,
+// which a client that lost the answer doesn't know, its observation is deleted.
+// It waits for an upload that is being completed, so that its chunks aren't
+// deleted meanwhile, and nothing is left of what was discarded.
 func (s *Server) DiscardChunkedUpload(ctx context.Context, req api.DiscardChunkedUploadRequestObject) (api.DiscardChunkedUploadResponseObject, error) {
 	p, ok := principalFrom(ctx)
 	if !ok {
@@ -247,9 +248,7 @@ func (s *Server) DiscardChunkedUpload(ctx context.Context, req api.DiscardChunke
 
 	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid, s.now())
 	if errors.Is(err, observations.ErrNotFound) {
-		return api.DiscardChunkedUpload404ApplicationProblemPlusJSONResponse{
-			NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
-		}, nil
+		return s.discardAccepted(ctx, p.AllianceID, req.Uid)
 	}
 	if err != nil {
 		return nil, err
@@ -258,6 +257,24 @@ func (s *Server) DiscardChunkedUpload(ctx context.Context, req api.DiscardChunke
 		return nil, err
 	}
 	s.deleteChunks(ctx, p.AllianceID, u.ID)
+	return api.DiscardChunkedUpload204Response{}, nil
+}
+
+// discardAccepted deletes the observation that an upload became. The upload
+// itself goes with it.
+func (s *Server) discardAccepted(ctx context.Context, allianceID, id string) (api.DiscardChunkedUploadResponseObject, error) {
+	observationID, err := s.observations.AcceptedAs(ctx, allianceID, id, s.now())
+	if err == nil {
+		err = s.deleteObservation(ctx, allianceID, observationID, 0)
+	}
+	if errors.Is(err, observations.ErrNotFound) {
+		return api.DiscardChunkedUpload404ApplicationProblemPlusJSONResponse{
+			NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	return api.DiscardChunkedUpload204Response{}, nil
 }
 
@@ -325,8 +342,8 @@ func tooManyUnfinished(e *observations.TooManyUnfinishedError) string {
 }
 
 // chunkedUploadNotFound is the same answer for an unknown ID, an upload that
-// has ended or expired, a completed one that takes no more chunks and can't be
-// discarded, and one of another alliance.
+// has ended or expired, a completed one that takes no more chunks, and one of
+// another alliance.
 func chunkedUploadNotFound() api.NotFoundApplicationProblemPlusJSONResponse {
 	return api.NotFoundApplicationProblemPlusJSONResponse(
 		newProblem(http.StatusNotFound, problemNotFound, "The alliance has no such unfinished upload."))

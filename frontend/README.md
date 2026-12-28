@@ -121,9 +121,9 @@ the user navigates. Pages use it through `useUploads()`.
   from the beginning without asking, but only once until the next "Retry". The upload
   is kept in memory only, so after a reload a file starts from the beginning.
 - **When the answer to completing got lost,** completing again gives the same upload with
-  a new edit token, so the uploader can still edit it. "Discard" after a lost answer
-  can't take back an upload that the server has accepted: it stays in the alliance's
-  uploads, and only an admin can change or delete it.
+  a new edit token, so the uploader can still edit it. "Discard" deletes
+  that upload. If this call fails too, the upload stays in the alliance's uploads, and only
+  an admin can delete it.
 - **When a request fails:** files that are too large together (`413`) are sent
   again in halves. A full queue (`429`) or a failed request stops the sending and keeps the files until
   the user retries or discards them. Only chunks and completing are retried by themselves.

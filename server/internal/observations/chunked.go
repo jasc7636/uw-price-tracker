@@ -174,6 +174,24 @@ func (s *Store) CompletedAgain(ctx context.Context, allianceID, id string, now t
 	return fileName, q, nil
 }
 
+// AcceptedAs returns the ID of the observation that the alliance's upload id
+// became. ErrNotFound is as for CompletedAgain.
+func (s *Store) AcceptedAs(ctx context.Context, allianceID, id string, now time.Time) (string, error) {
+	var observationID string
+	err := s.pool.QueryRow(ctx, `
+		SELECT observation_id FROM chunked_uploads
+		WHERE id = $1 AND alliance_id = $2 AND active_at > $3 AND observation_id IS NOT NULL`,
+		id, allianceID, s.unfinished.activeSince(now),
+	).Scan(&observationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("looking up what an upload became: %w", err)
+	}
+	return observationID, nil
+}
+
 // Unfinished returns which of the chunked upload ids are unfinished, of any
 // alliance. Expired ones are among them until EndExpired removes them.
 func (s *Store) Unfinished(ctx context.Context, ids []string) (map[string]bool, error) {

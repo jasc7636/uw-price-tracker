@@ -64,7 +64,7 @@ export interface Api {
    * called again: the upload is the same, with a new edit token.
    */
   completeChunkedUpload(uploadId: string, file: File): Promise<UploadResult>
-  /** Gives up a started upload with the chunks that were sent. */
+  /** Gives up a started upload with the chunks that were sent. One that was completed, although the answer got lost, is deleted. */
   discardChunkedUpload(uploadId: string): Promise<void>
   /** The address `<img>` and `<video>` load an observation's `media_url` from. The only place a token is in a URL. */
   mediaUrl(path: string): string

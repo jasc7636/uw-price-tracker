@@ -70,14 +70,14 @@ func (s *Server) UpdateObservation(ctx context.Context, req api.UpdateObservatio
 	return api.UpdateObservation200JSONResponse(o), nil
 }
 
-// DeleteObservation removes an observation with its readings, then its
-// media file. A file that can't be removed is left to the media cleanup.
+// DeleteObservation removes an observation with its readings and its media
+// file.
 func (s *Server) DeleteObservation(ctx context.Context, req api.DeleteObservationRequestObject) (api.DeleteObservationResponseObject, error) {
 	p, ok := principalFrom(ctx)
 	if !ok {
 		return nil, errors.New("DeleteObservation without a principal")
 	}
-	path, err := s.observations.Delete(ctx, p.AllianceID, req.Oid, p.EditToken)
+	err := s.deleteObservation(ctx, p.AllianceID, req.Oid, p.EditToken)
 	switch {
 	case errors.Is(err, observations.ErrNotFound):
 		return api.DeleteObservation404ApplicationProblemPlusJSONResponse{
@@ -90,13 +90,22 @@ func (s *Server) DeleteObservation(ctx context.Context, req api.DeleteObservatio
 	case err != nil:
 		return nil, err
 	}
-	if path != "" {
-		if err := s.media.Delete(path); err != nil {
-			s.logger.WarnContext(ctx, "deleting a media file failed; the cleanup removes it later",
-				"observation", req.Oid, "error", err)
-		}
-	}
 	return api.DeleteObservation204Response{}, nil
+}
+
+// deleteObservation removes an observation with its readings, then its media
+// file. A file that can't be removed is left to the media cleanup. editToken
+// and the errors are those of observations.Store.Delete.
+func (s *Server) deleteObservation(ctx context.Context, allianceID, id string, editToken int64) error {
+	path, err := s.observations.Delete(ctx, allianceID, id, editToken)
+	if err != nil || path == "" {
+		return err
+	}
+	if err := s.media.Delete(path); err != nil {
+		s.logger.WarnContext(ctx, "deleting a media file failed; the cleanup removes it later",
+			"observation", id, "error", err)
+	}
+	return nil
 }
 
 // observationNotFound is the problem for an observation the alliance

@@ -51,7 +51,7 @@ export interface UploadQueue {
   add(files: File[]): void
   /** Goes on after a hold. */
   retry(): void
-  /** Gives up the files that a hold keeps, also their unfinished uploads on the server. One that was accepted, although the answer got lost, stays. */
+  /** Gives up the files that a hold keeps, also what the server has of them. */
   discard(): void
   dismissResults(): void
 }
@@ -131,7 +131,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
   const update = (id: number, changed: Partial<UploadRequest>) =>
     change({ requests: state.requests.map((r) => (r.id === id ? { ...r, ...changed } : r)) })
 
-  /** Gives up an unfinished upload on the server. When that fails, it expires there. */
+  /** Gives up an upload on the server. When that fails, an unfinished one expires there. */
   function giveUp(uploadId: string) {
     const discard = async () => api().discardChunkedUpload(uploadId)
     // Nothing the user has to know or do.

@@ -178,11 +178,13 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Discard an unfinished upload
+         * Discard a chunked upload
          * @description Deletes the unfinished upload and its chunks. It doesn't count
          *     towards the limits any more, and its ID is unknown from then on.
-         *     An upload whose file was accepted isn't unfinished any more, so it
-         *     gets a `404`; delete its observation instead.
+         *
+         *     When the file was already accepted, its observation is deleted with
+         *     everything in it, until the upload expires. So a client that lost
+         *     the answer to completing can still give the upload up.
          */
         delete: operations["discardChunkedUpload"];
         options?: never;

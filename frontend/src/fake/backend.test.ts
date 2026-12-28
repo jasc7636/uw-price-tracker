@@ -573,7 +573,6 @@ describe('uploads in chunks', () => {
     expect(await remove(first.edit_token!)).toBe(401)
     // It isn't unfinished any more.
     expect((await send(id, 1, file, 0, 40)).status).toBe(404)
-    expect((await discard(id)).status).toBe(404)
     backend.state.limits.queuePerAlliance = 30
     expect((await start({ file: 'a', size: 5 })).status).toBe(201)
 
@@ -582,7 +581,19 @@ describe('uploads in chunks', () => {
     expect(last.observations).toEqual([{ ...first.observations[0], status: 'done' }])
     backend.clock.advance(60_000)
     expect((await complete(id)).status).toBe(404)
+    expect((await discard(id)).status).toBe(404)
     expect(await remove(last.edit_token!)).toBe(204)
+  })
+
+  test('discarding an accepted upload deletes its observation', async () => {
+    const file = pngFile('a')
+    const { id } = await started(file)
+    await send(id, 1, file, 0)
+    const { observations } = (await (await complete(id)).json()) as UploadResult
+    expect((await discard(id, SEED.secondMemberToken)).status).toBe(404)
+    expect((await discard(id)).status).toBe(204)
+    expect((await get(`/observations/${observations[0]!.id}`)).status).toBe(404)
+    expect((await complete(id)).status).toBe(404)
   })
 
   test('completing gets a 404 once the observation was deleted', async () => {
