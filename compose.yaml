@@ -97,6 +97,10 @@ services:
     user: "65532:65532"
     deploy:
       replicas: ${WORKER_COUNT:-1}
+    # The workers give way when another container needs the CPU, so that routes and
+    # pages stay quick while the workers are busy. A weight and not a limit: with
+    # idle CPU they use all of it. The other containers keep Docker's default.
+    cpu_shares: 10
     environment:
       PGHOST: postgres
       PGDATABASE: uw
