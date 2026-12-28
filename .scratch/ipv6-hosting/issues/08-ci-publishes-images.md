@@ -2,7 +2,7 @@
 
 **What to build:** Every commit on `main` that passes all tests can be installed without building it. Its two images, the server with the web app and the worker, are public on Docker Hub. See the spec, section "Images and updates".
 
-**Blocked by:** None — can start immediately. The operator first has to create a Docker Hub account with two public repositories, and store its name and an access token (read and write) in GitHub.
+**Blocked by:** None — can start immediately. The operator has created the two public repositories on Docker Hub, `uw-server` and `uw-worker`. GitHub has the account name as the Actions variable `DOCKERHUB_USERNAME`, and an access token (read and write) as the Actions secret `DOCKERHUB_TOKEN`. The token has not been tried yet.
 
 **Status:** ready-for-agent
 
