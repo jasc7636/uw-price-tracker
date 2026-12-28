@@ -13,11 +13,10 @@ export interface UploadRequest {
   files: File[]
   /** The share sent so far, from 0 to 1. Null while it waits for the requests before it. */
   sent: number | null
-  /**
-   * The chunked upload on the server that has all of the file already: only
-   * completing it is left, because the queue was full.
-   */
-  arrived?: string
+  /** The unfinished upload on the server, when the file is sent in chunks. */
+  chunkedUpload?: string
+  /** That upload has all of the file already: only completing it is left. Kept over a hold when the queue was full. */
+  arrived?: boolean
 }
 
 /** Why sending stopped. No file of the first request was accepted, and everything is kept until the user decides. */
@@ -43,7 +42,7 @@ export interface UploadQueue {
   add(files: File[]): void
   /** Goes on after a hold. */
   retry(): void
-  /** Gives up the files that a hold keeps. */
+  /** Gives up the files that a hold keeps, also what the server has of them. */
   discard(): void
   dismissResults(): void
 }
@@ -95,6 +94,8 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
   const listeners = new Set<() => void>()
   let state: UploadQueueState = { requests: [], held: null, results: [] }
   let sending = false
+  /** Done once the server has answered every request to give up an unfinished upload. */
+  let givenUp: Promise<unknown> = Promise.resolve()
 
   const change = (changed: Partial<UploadQueueState>) => {
     state = { ...state, ...changed }
@@ -111,19 +112,32 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
   const update = (id: number, changed: Partial<UploadRequest>) =>
     change({ requests: state.requests.map((r) => (r.id === id ? { ...r, ...changed } : r)) })
 
-  async function send({ id, files, arrived }: UploadRequest) {
+  /** Gives up an unfinished upload on the server. When that fails, it expires there. */
+  function giveUp(chunkedUpload: string) {
+    const discard = async () => api().discardChunkedUpload(chunkedUpload)
+    // Nothing the user has to know or do.
+    givenUp = Promise.all([givenUp, discard().catch(() => {})])
+  }
+
+  async function send({ id, files, chunkedUpload, arrived }: UploadRequest) {
     const progress = (sent: number) => update(id, { sent })
     if (!arrived) progress(0)
     if (!isLarge(files)) return api().upload(files, progress)
     const file = files[0]!
-    const uploadId = arrived ?? (await sendChunks(file, progress))
-    update(id, { sent: 1, arrived: uploadId })
+    if (chunkedUpload && arrived) return api().completeChunkedUpload(chunkedUpload, file)
+    // It is sent from the beginning.
+    if (chunkedUpload) giveUp(chunkedUpload)
+    // Their number is limited: those given up must have freed their places.
+    await givenUp
+    const uploadId = await sendChunks(file, progress, (started) => update(id, { chunkedUpload: started }))
+    update(id, { sent: 1, arrived: true })
     return api().completeChunkedUpload(uploadId, file)
   }
 
-  /** Sends all of a file in chunks, and returns the ID of the upload, which is still to be completed. */
-  async function sendChunks(file: File, progress: (sent: number) => void): Promise<string> {
+  /** Sends all of a file in chunks, and returns the ID of the upload, which is still to be completed. `onStart` gets it before the first chunk. */
+  async function sendChunks(file: File, progress: (sent: number) => void, onStart: (id: string) => void): Promise<string> {
     const { id, chunk_size, chunks } = await api().startChunkedUpload(file)
+    onStart(id)
     for (let i = 0; i < chunks; i++) {
       const start = i * chunk_size
       const chunk = file.slice(start, start + chunk_size, 'application/octet-stream')
@@ -157,7 +171,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
         const held = holdFor(error)
         // Only with a full queue does the server surely keep the chunks. Otherwise the file is sent again.
         const requests = state.requests.map((r) => {
-          const arrived = held.reason === 'queue-full' ? r.arrived : undefined
+          const arrived = held.reason === 'queue-full' && r.arrived
           return { ...r, sent: arrived ? 1 : null, arrived }
         })
         change({ held, requests })
@@ -181,7 +195,10 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
       change({ held: null })
       void run()
     },
-    discard: () => change({ held: null, requests: [] }),
+    discard() {
+      for (const { chunkedUpload } of state.requests) if (chunkedUpload) giveUp(chunkedUpload)
+      change({ held: null, requests: [] })
+    },
     dismissResults: () => change({ results: [] }),
   }
 }

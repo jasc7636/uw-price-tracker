@@ -67,6 +67,17 @@ type Config struct {
 	// chunks (UPLOAD_CHUNK_BYTES, default 50 MB). A chunk is one request, so
 	// it must not be over UploadMaxRequestBytes.
 	UploadChunkBytes int64
+	// UploadUnfinishedMaxPerAlliance is how many unfinished uploads, of files sent in
+	// chunks, one alliance may have (UPLOAD_UNFINISHED_MAX_PER_ALLIANCE,
+	// default 5).
+	UploadUnfinishedMaxPerAlliance int
+	// UploadUnfinishedMaxTotal is how many unfinished uploads all alliances together
+	// may have (UPLOAD_UNFINISHED_MAX_TOTAL, default 20).
+	UploadUnfinishedMaxTotal int
+	// UploadUnfinishedMinutes is how long after its last whole chunk an unfinished
+	// upload expires, or after its start when there is none
+	// (UPLOAD_UNFINISHED_MINUTES, default 30).
+	UploadUnfinishedMinutes int
 	// UploadMaxDimension is the largest width or height in pixels of an
 	// image or video (UPLOAD_MAX_DIMENSION, default 4096), compared against
 	// the longer side.
@@ -182,6 +193,15 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if maxRequest > 0 && chunk > maxRequest { // 0: not a valid number, reported already
 		errs = append(errs, fmt.Errorf(
 			"UPLOAD_CHUNK_BYTES (%d) must not be over UPLOAD_MAX_REQUEST_BYTES (%d): a chunk is one request", chunk, maxRequest))
+	}
+	if cfg.UploadUnfinishedMaxPerAlliance, err = intVar(getenv, "UPLOAD_UNFINISHED_MAX_PER_ALLIANCE", 5, 1, 1_000_000); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.UploadUnfinishedMaxTotal, err = intVar(getenv, "UPLOAD_UNFINISHED_MAX_TOTAL", 20, 1, 1_000_000); err != nil {
+		errs = append(errs, err)
+	}
+	if cfg.UploadUnfinishedMinutes, err = intVar(getenv, "UPLOAD_UNFINISHED_MINUTES", 30, 1, 1440); err != nil {
+		errs = append(errs, err)
 	}
 	if cfg.UploadMaxDimension, err = intVar(getenv, "UPLOAD_MAX_DIMENSION", 4096, 1, 1<<16); err != nil {
 		errs = append(errs, err)

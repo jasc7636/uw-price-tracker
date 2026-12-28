@@ -108,7 +108,7 @@ test('a full queue is reported before a large video is sent, and can be retried'
   await user.upload(picker(), recording())
 
   const problem = await screen.findByRole('alert')
-  expect(problem).toHaveTextContent('The queue is full, so these files were not uploaded.')
+  expect(problem).toHaveTextContent('There is no room for these files yet, so they were not uploaded.')
   expect(problem).toHaveTextContent('at most 0 files')
   expect(problem).toHaveTextContent('Your 1 file is still selected.')
   expect(screen.getByRole('button', { name: /^Retry in 0:(30|29)$/ })).toBeDisabled()
@@ -131,7 +131,7 @@ test('when the queue fills up while a large video is sent, only the last step is
   backend.state.limits.queuePerAlliance = 0
   answer()
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('The queue is full, so these files were not uploaded.')
+  expect(await screen.findByRole('alert')).toHaveTextContent('There is no room for these files yet, so they were not uploaded.')
   // Nothing has to be sent again, and the page shows it.
   expect(screen.getByRole('progressbar', { name: 'rec.mp4' })).toHaveAttribute('aria-valuenow', '100')
   expect(screen.getByText('Sent, waiting for room in the queue')).toBeInTheDocument()
@@ -195,4 +195,93 @@ test('a large video that is not accepted, or uploaded already, is explained like
   await row('rec.mp4')
   await user.upload(picker(), recording())
   expect(await notUploaded('rec.mp4')).toHaveTextContent('Already uploaded')
+})
+
+const LARGE = '/api/v1/uploads/chunked/:uid'
+
+/** Lets an alliance have only one unfinished upload, and stops the sending of a video after its first chunk. */
+async function stopAfterOneChunk({ user, backend }: ReturnType<typeof open>) {
+  backend.state.limits.unfinishedPerAlliance = 1
+  server.use(http.put(`${LARGE}/chunks/2`, () => HttpResponse.error(), { once: true }))
+  await user.upload(picker(), recording())
+  expect(await screen.findByRole('alert')).toHaveTextContent('The files could not be sent.')
+}
+
+test('"Discard" frees the place of a large video for another one', async () => {
+  const app = open()
+  await stopAfterOneChunk(app)
+
+  await app.user.click(screen.getByRole('button', { name: 'Discard' }))
+
+  expect(screen.queryByRole('region', { name: 'Upload progress' })).not.toBeInTheDocument()
+  await waitFor(() => expect(app.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1))
+  await app.user.upload(picker(), recording('other.mp4', 30))
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+})
+
+test('another large video waits until the discarded one has freed its place', async () => {
+  const app = open()
+  await stopAfterOneChunk(app)
+  const { held, answer } = holdAnswer()
+  server.use(http.delete(LARGE, () => held))
+  await app.user.click(screen.getByRole('button', { name: 'Discard' }))
+
+  await app.user.upload(picker(), recording('other.mp4', 30))
+  await waitFor(() => expect(app.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1))
+  answer()
+
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  expect(app.sent()).toEqual(['start', 'chunk 1', 'chunk 2', ...ALL])
+})
+
+test('"Discard" gives up a large video that waits for room in the queue, too', async () => {
+  const app = open()
+  app.backend.state.limits.unfinishedPerAlliance = 1
+  const answer = holdChunk(3)
+  await app.user.upload(picker(), recording())
+  await waitFor(() => expect(app.sent()).toHaveLength(4))
+  app.backend.state.limits.queuePerAlliance = 0
+  answer()
+  await app.user.click(await screen.findByRole('button', { name: 'Discard' }))
+
+  app.backend.state.limits.queuePerAlliance = 30
+  await waitFor(() => expect(app.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1))
+  await app.user.upload(picker(), recording('other.mp4', 30))
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+})
+
+test('nothing is shown when a large video could not be discarded on the server', async () => {
+  const app = open()
+  await stopAfterOneChunk(app)
+  server.use(http.delete(LARGE, () => HttpResponse.error()))
+
+  await app.user.click(screen.getByRole('button', { name: 'Discard' }))
+
+  await waitFor(() => expect(app.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1))
+  expect(screen.queryByRole('region', { name: 'Upload progress' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('"Retry" does not need a second place for a video that is sent again', async () => {
+  const app = open()
+  await stopAfterOneChunk(app)
+
+  await app.user.click(screen.getByRole('button', { name: 'Retry' }))
+
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  expect(app.sent()).toEqual(['start', 'chunk 1', 'chunk 2', ...ALL])
+})
+
+test('too many unfinished large videos are reported before another one is sent', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, backend, sent } = open()
+  backend.state.limits.unfinishedPerAlliance = 0
+
+  await user.upload(picker(), recording())
+
+  const problem = await screen.findByRole('alert')
+  expect(problem).toHaveTextContent('There is no room for these files yet, so they were not uploaded.')
+  expect(problem).toHaveTextContent('Your alliance can have at most 0 unfinished uploads of large files.')
+  expect(screen.getByRole('button', { name: /^Retry in (1:00|0:59)$/ })).toBeDisabled()
+  expect(sent()).toEqual(['start'])
 })

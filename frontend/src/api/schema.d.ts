@@ -149,9 +149,40 @@ export interface paths {
          *     A file over the size limit is refused with `413`, and with a full
          *     queue the request fails with `429` `queue-full`, before anything is
          *     sent.
+         *
+         *     Unfinished uploads are limited too: by default to 5 per alliance and
+         *     20 on the server. More get the same `429`. They don't count towards
+         *     the caps of the queue. An unfinished upload expires 30 minutes (by
+         *     default) after its last whole chunk, or after its start when there
+         *     is none. Its ID is unknown from then on. To give up an upload, discard
+         *     it with `DELETE /uploads/chunked/{uid}`.
          */
         post: operations["startChunkedUpload"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/chunked/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` that `POST /uploads/chunked` answered with. */
+                uid: components["parameters"]["ChunkedUploadId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard an unfinished upload
+         * @description Deletes the unfinished upload and its chunks. It doesn't count
+         *     towards the limits any more, and its ID is unknown from then on.
+         */
+        delete: operations["discardChunkedUpload"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1058,14 +1089,17 @@ export interface components {
         /**
          * @description Problem type `queue-full`: accepting the new files would exceed the
          *     alliance's or the server's cap on files waiting for or in
-         *     processing. Nothing from the request is stored. `detail` names the
-         *     alliance's cap, or says only "server busy" for the server's cap.
+         *     processing, or the alliance or the server has too many unfinished
+         *     uploads to start another one. Nothing from the request is stored.
+         *     `detail` names the alliance's cap, or says only "server busy" for the
+         *     server's cap.
          */
         QueueFull: {
             headers: {
                 /**
                  * @description Seconds until the queue has likely drained enough, estimated from
-                 *     the jobs ahead; between 30 and 600.
+                 *     the jobs ahead; between 30 and 600. With too many unfinished
+                 *     uploads always 60.
                  */
                 "Retry-After"?: number;
                 [name: string]: unknown;
@@ -1290,6 +1324,31 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["QueueFull"];
+        };
+    };
+    discardChunkedUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` that `POST /uploads/chunked` answered with. */
+                uid: components["parameters"]["ChunkedUploadId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Discarded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     sendChunk: {

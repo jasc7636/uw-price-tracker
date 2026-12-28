@@ -99,6 +99,8 @@ func TestAVideoSentInChunksIsTheSameAsOneSentWhole(t *testing.T) {
 	a := h.createAlliance("Northern Traders")
 	b := h.createAlliance("Southern Traders")
 	rec := recording("Screen_Recording.mp4")
+	start := startTime.Add(80 * time.Minute) // 13:54, before the reset at 14:00
+	h.clock.Set(start)
 
 	whole := h.getObservation(a.memberToken(), h.uploadOne(a.memberToken(), rec))
 
@@ -107,7 +109,7 @@ func TestAVideoSentInChunksIsTheSameAsOneSentWhole(t *testing.T) {
 		t.Fatalf("started %+v for %d bytes, want a ULID and 358 bytes in 3 chunks of 150", u, len(rec.data))
 	}
 	// It takes until the next price cycle. The upload counts from its start.
-	h.clock.Set(startTime.Add(2 * time.Hour))
+	h.clock.Set(start.Add(20 * time.Minute))
 	for n := range u.Chunks {
 		h.mustSendChunks(b.memberToken(), u, rec, n+1)
 	}
@@ -117,7 +119,7 @@ func TestAVideoSentInChunksIsTheSameAsOneSentWhole(t *testing.T) {
 		file.Duplicate == nil || *file.Duplicate || file.Editable == nil || !*file.Editable || file.ID == u.ID {
 		t.Errorf("answer = %+v, want a new, queued and editable video with an ID of its own", file)
 	}
-	h.clock.Set(startTime)
+	h.clock.Set(start)
 	got := h.getObservation(b.memberToken(), file.ID)
 	got.ID, got.MediaURL = whole.ID, whole.MediaURL
 	if !reflect.DeepEqual(got, whole) {
@@ -517,19 +519,17 @@ func TestTheCleanupSparesTheChunksOfAnUnfinishedUpload(t *testing.T) {
 	u := h.mustStartChunked(a.memberToken(), rec)
 	h.mustSendChunks(a.memberToken(), u, rec, 1, 2)
 	// Chunks left over: their upload has ended, or was never known.
-	old, recent := h.clock.Now().Add(-61*time.Minute), h.clock.Now().Add(-50*time.Minute)
+	old := h.clock.Now().Add(-61 * time.Minute)
 	for _, chunk := range h.mediaFiles() {
 		h.touchMediaFile(chunk, old)
 		h.writeMediaFile(strings.Replace(chunk, u.ID, ulid.Make().String(), 1), old)
 	}
-	recentChunk := b.ID + "/" + ulid.Make().String() + "/1.part"
-	h.writeMediaFile(recentChunk, recent)
+	h.writeMediaFile(b.ID+"/"+ulid.Make().String()+"/1.part", h.clock.Now()) // no age protects them
 
 	h.cleanUp()
 
-	files := h.mediaFiles()
-	if len(files) != 3 || !slices.Contains(files, recentChunk) {
-		t.Errorf("after the cleanup the media folder holds %v, want the 2 chunks and %s", files, recentChunk)
+	if files := h.mediaFiles(); len(files) != 2 {
+		t.Errorf("after the cleanup the media folder holds %v, want the 2 chunks", files)
 	}
 	h.mustSendChunks(a.memberToken(), u, rec, 3)
 	h.wantStored(a.memberToken(), u, rec)

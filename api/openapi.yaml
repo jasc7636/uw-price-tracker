@@ -316,6 +316,13 @@ paths:
         A file over the size limit is refused with `413`, and with a full
         queue the request fails with `429` `queue-full`, before anything is
         sent.
+
+        Unfinished uploads are limited too: by default to 5 per alliance and
+        20 on the server. More get the same `429`. They don't count towards
+        the caps of the queue. An unfinished upload expires 30 minutes (by
+        default) after its last whole chunk, or after its start when there
+        is none. Its ID is unknown from then on. To give up an upload, discard
+        it with `DELETE /uploads/chunked/{uid}`.
       x-roles: [member, admin]
       requestBody:
         required: true
@@ -340,6 +347,29 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/QueueFull'
+
+  /uploads/chunked/{uid}:
+    parameters:
+      - $ref: '#/components/parameters/ChunkedUploadId'
+    delete:
+      operationId: discardChunkedUpload
+      tags: [uploads]
+      summary: Discard an unfinished upload
+      description: |
+        Deletes the unfinished upload and its chunks. It doesn't count
+        towards the limits any more, and its ID is unknown from then on.
+      x-roles: [member, admin]
+      responses:
+        '204':
+          description: Discarded
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /uploads/chunked/{uid}/chunks/{number}:
     parameters:
@@ -927,13 +957,16 @@ components:
       description: |
         Problem type `queue-full`: accepting the new files would exceed the
         alliance's or the server's cap on files waiting for or in
-        processing. Nothing from the request is stored. `detail` names the
-        alliance's cap, or says only "server busy" for the server's cap.
+        processing, or the alliance or the server has too many unfinished
+        uploads to start another one. Nothing from the request is stored.
+        `detail` names the alliance's cap, or says only "server busy" for the
+        server's cap.
       headers:
         Retry-After:
           description: |
             Seconds until the queue has likely drained enough, estimated from
-            the jobs ahead; between 30 and 600.
+            the jobs ahead; between 30 and 600. With too many unfinished
+            uploads always 60.
           schema:
             type: integer
             minimum: 30

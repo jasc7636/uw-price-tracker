@@ -59,6 +59,8 @@ export interface StoredChunkedUpload {
   size: number
   chunkSize: number
   startedAt: Date
+  /** When its last chunk arrived, or its start before the first one. It expires some time after. */
+  activeAt: Date
   /** The chunks that have arrived, by their number from 1. */
   chunks: Map<number, ArrayBuffer>
 }
@@ -68,7 +70,7 @@ export interface State {
   /** Every valid token and what it allows. A rotated token is removed. */
   tokens: Map<string, Principal>
   observations: StoredObservation[]
-  /** Not completed yet. */
+  /** Not completed yet. Expired ones stay here, but count as gone. */
   chunkedUploads: StoredChunkedUpload[]
   /** When alliances were created within the last hour, oldest first. */
   creations: number[]
@@ -78,6 +80,11 @@ export interface State {
     maxRequestBytes: number
     /** The size of each chunk of a file sent in chunks. */
     chunkBytes: number
+    /** Unfinished uploads in chunks, of one alliance and of all. */
+    unfinishedPerAlliance: number
+    unfinishedTotal: number
+    /** How long after its last chunk an unfinished upload expires. */
+    unfinishedMinutes: number
     maxVideoSeconds: number
     /** Files waiting for or in processing, of one alliance and of all. */
     queuePerAlliance: number

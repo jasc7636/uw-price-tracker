@@ -111,7 +111,10 @@ the user navigates. Pages use it through `useUploads()`.
   is one entry with one progress bar over all chunks. When the queue is full at
   the end, "Retry" only completes it, because the server keeps the chunks. After
   any other failure it sends the file from the beginning. A `413` to a chunk is
-  such a failure: it comes from something in front of the server.
+  such a failure: it comes from something in front of the server. "Discard" gives
+  up the unfinished upload on the server too, and so does "Retry" when it starts
+  again, because their number is limited. If that call fails, nothing is shown: the
+  upload expires.
 - **When a request fails:** files that are too large together (`413`) are sent
   again in halves. A full queue (`429`) or a failed request stops the sending and keeps the files until
   the user retries or discards them. Nothing is retried by itself.
@@ -420,7 +423,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   earlier in the cycle, its highest stock.
 - Uploaded files are checked by their bytes, as on the server, and read one
   after another as the clock moves on. A file with "fail" in its name fails.
-  `backend.state.limits` holds the size limits and queue caps. `src/test/files.ts`
+  `backend.state.limits` holds the size limits, the queue caps, and how many unfinished
+  uploads there may be and when they expire. `src/test/files.ts`
   makes files that pass the checks.
 - jsdom loads no images and no videos. `loadImages()` and `loadVideos()` in
   `src/test/` let them load, so that a test can see the picture or the frame.

@@ -36,9 +36,8 @@ type App struct {
 }
 
 const (
-	// leftoverAge is how old a media file without an observation, a chunk
-	// without an unfinished upload, or a temporary file, must be before the
-	// cleanup removes it.
+	// leftoverAge is how old a media file without an observation, or a
+	// temporary file, must be before the cleanup removes it.
 	leftoverAge = time.Hour
 	// cleanupInterval is how often RunMaintenance cleans up.
 	cleanupInterval = 15 * time.Minute
@@ -98,7 +97,11 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		pool.Close()
 		return nil, err
 	}
-	obsStore := observations.NewStore(pool, gameRules)
+	obsStore := observations.NewStore(pool, gameRules, observations.UnfinishedLimits{
+		PerAlliance: cfg.UploadUnfinishedMaxPerAlliance,
+		Total:       cfg.UploadUnfinishedMaxTotal,
+		Expiry:      time.Duration(cfg.UploadUnfinishedMinutes) * time.Minute,
+	})
 	if err := obsStore.WatchQueue(tel.Meter(), cfg.WorkerCount, logger); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("telemetry: %w", err)
@@ -166,12 +169,16 @@ func withHealthCheck(check, next http.Handler) http.Handler {
 	})
 }
 
-// CleanUpMedia removes media files left over by interrupted uploads and
-// deletions: temporary files, files without an observation, and chunks without
-// an unfinished upload, once they are over an hour old. Files of uploads in
-// progress are left alone.
+// CleanUpMedia ends the expired uploads and removes media files left over by
+// them, by interrupted uploads and by deletions: chunks without an unfinished
+// upload, and, once they are over an hour old, temporary files and files without
+// an observation. Files of uploads in progress are left alone.
 func (a *App) CleanUpMedia(ctx context.Context) error {
-	removed, err := a.media.CleanUp(ctx, a.now().Add(-leftoverAge), a.observations.Existing, a.observations.Unfinished)
+	now := a.now()
+	if err := a.observations.EndExpired(ctx, now); err != nil {
+		return err
+	}
+	removed, err := a.media.CleanUp(ctx, now.Add(-leftoverAge), a.observations.Existing, a.observations.Unfinished)
 	if removed > 0 {
 		a.logger.InfoContext(ctx, "removed leftover media files", "count", removed)
 	}

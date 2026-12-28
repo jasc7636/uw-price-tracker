@@ -34,9 +34,9 @@ type Server struct {
 	now               func() time.Time
 	logger            *slog.Logger
 	metrics           *metrics
-	// completing has room for one: chunked uploads are completed one after
-	// another. Two requests can't complete the same one, and the disk needs
-	// room for only one more copy of a file.
+	// completing has room for one: chunked uploads are completed, or
+	// discarded, one after another. Two requests can't complete the same one,
+	// and the disk needs room for only one more copy of a file.
 	completing chan struct{}
 }
 

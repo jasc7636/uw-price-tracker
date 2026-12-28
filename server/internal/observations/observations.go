@@ -98,13 +98,15 @@ type querier interface {
 
 // Store keeps observations in Postgres.
 type Store struct {
-	pool  *pgxpool.Pool
-	rules *rules.Rules
+	pool       *pgxpool.Pool
+	rules      *rules.Rules
+	unfinished UnfinishedLimits
 }
 
-// NewStore returns a store on pool that checks edited readings against r.
-func NewStore(pool *pgxpool.Pool, r *rules.Rules) *Store {
-	return &Store{pool: pool, rules: r}
+// NewStore returns a store on pool that checks edited readings against r, and
+// limits the unfinished chunked uploads.
+func NewStore(pool *pgxpool.Pool, r *rules.Rules, unfinished UnfinishedLimits) *Store {
+	return &Store{pool: pool, rules: r, unfinished: unfinished}
 }
 
 // CheckRoom returns a *QueueFullError when the alliance or the server

@@ -33,10 +33,10 @@ import (
 type Store struct {
 	dir string
 
-	// inUse holds the temporary files being written and the files put in
-	// place whose observations aren't committed yet, or chunks that are just
-	// being put in place (by full path); CleanUp leaves them alone however old
-	// they are.
+	// inUse holds the temporary files being written, the files put in place
+	// whose observations aren't committed yet, chunks that are just being put
+	// in place, and the folders of chunks that are being put together (by full
+	// path); CleanUp leaves them alone however old they are.
 	mu    sync.Mutex
 	inUse map[string]bool
 }
@@ -164,6 +164,15 @@ func ChunkPath(allianceID, uploadID string, number int) (string, error) {
 	return fmt.Sprintf("%s/%s/%d%s", allianceID, uploadID, number, tmpExt), nil
 }
 
+// KeepChunks protects the chunks of an upload from CleanUp until release is
+// called, also when the upload expires meanwhile. Call it before looking the
+// upload up.
+func (s *Store) KeepChunks(allianceID, uploadID string) (release func()) {
+	folder := filepath.Join(s.dir, allianceID, uploadID)
+	s.use(folder)
+	return func() { s.release(folder) }
+}
+
 // OpenChunks reads the chunks of an unfinished upload, from 1 to count, as
 // one file.
 func (s *Store) OpenChunks(allianceID, uploadID string, count int) io.ReadCloser {
@@ -254,11 +263,13 @@ func (s *Store) DeleteAlliance(allianceID string) error {
 // ExistingFunc returns which of the ids exist.
 type ExistingFunc func(ctx context.Context, ids []string) (map[string]bool, error)
 
-// CleanUp removes the files last modified before cutoff that no upload is
-// still writing or committing: temporary files, files in place whose
-// observation doesn't exist, and chunks whose upload isn't unfinished any
-// more. Other files in the folder aren't the store's and are left alone. It
-// returns how many files it removed.
+// CleanUp removes the files that no upload is still writing or committing:
+// temporary files and files in place whose observation doesn't exist, both only
+// when they were last modified before cutoff, and chunks whose upload isn't
+// unfinished any more. Those need no cutoff: an upload is known before its
+// first chunk is, and one that has ended never goes on. Other files in the
+// folder aren't the store's and are left alone. It returns how many files it
+// removed.
 func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, observations, unfinished ExistingFunc) (int, error) {
 	stale := func(full string, e os.DirEntry) bool {
 		if e.IsDir() || s.used(full) {
@@ -300,7 +311,7 @@ func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, observations, unf
 			if m := fileNamePattern.FindStringSubmatch(f.Name()); m != nil && stale(full, f) {
 				media[m[1]] = append(media[m[1]], full)
 			}
-			if !f.IsDir() || !idPattern.MatchString(f.Name()) {
+			if !f.IsDir() || !idPattern.MatchString(f.Name()) || s.used(full) {
 				continue
 			}
 			parts, err := os.ReadDir(full)
@@ -312,7 +323,7 @@ func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, observations, unf
 			}
 			for _, part := range parts {
 				chunk := filepath.Join(full, part.Name())
-				if strings.HasSuffix(part.Name(), tmpExt) && stale(chunk, part) {
+				if strings.HasSuffix(part.Name(), tmpExt) && !part.IsDir() && !s.used(chunk) {
 					chunks[f.Name()] = append(chunks[f.Name()], chunk)
 				}
 			}

@@ -32,7 +32,7 @@ function RequestProgress({ files, sent, held }: UploadRequest & { held: boolean 
 }
 
 const HELD: Record<Hold['reason'], string> = {
-  'queue-full': 'The queue is full, so these files were not uploaded.',
+  'queue-full': 'There is no room for these files yet, so they were not uploaded.',
   unreachable: 'The files could not be sent. Make sure you are online, then try again.',
   refused: "The server didn't take the files.",
 }

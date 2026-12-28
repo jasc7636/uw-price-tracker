@@ -247,10 +247,15 @@ func (s *Server) queueFull(err error) (api.QueueFullApplicationProblemPlusJSONRe
 	}
 	workers := max(s.queue.WorkerCount, 1)
 	retry := min(max((full.JobsAhead*secondsPerJob+workers-1)/workers, minRetryAfter), maxRetryAfter)
+	return noRoom(detail, retry), true
+}
+
+// noRoom is the 429 answer that allows another try after retryAfter seconds.
+func noRoom(detail string, retryAfter int) api.QueueFullApplicationProblemPlusJSONResponse {
 	return api.QueueFullApplicationProblemPlusJSONResponse{
 		Body:    newProblem(http.StatusTooManyRequests, problemQueueFull, detail),
-		Headers: api.QueueFullResponseHeaders{RetryAfter: &retry},
-	}, true
+		Headers: api.QueueFullResponseHeaders{RetryAfter: &retryAfter},
+	}
 }
 
 // setObservation fills in the observation an uploaded file ended up with.

@@ -523,6 +523,7 @@ describe('uploads in chunks', () => {
   const start = (body: unknown, token?: string) => get('/uploads/chunked', token, { method: 'POST', body: JSON.stringify(body) })
   const started = async (file: File) => (await (await start({ file: file.name, size: file.size })).json()) as ChunkedUpload
   const complete = (id: string, token?: string) => get(`/uploads/chunked/${id}/complete`, token, { method: 'POST' })
+  const discard = (id: string, token?: string) => get(`/uploads/chunked/${id}`, token, { method: 'DELETE' })
   /** Sends the bytes of a file from `from` to `to` as a chunk. */
   const send = async (id: string, number: number, file: File, from: number, to?: number, token?: string) =>
     get(`/uploads/chunked/${id}/chunks/${number}`, token, { method: 'PUT', body: (await file.arrayBuffer()).slice(from, to) })
@@ -594,6 +595,78 @@ describe('uploads in chunks', () => {
     expect(refused.status).toBe(415)
     expect(((await refused.json()) as Problem).errors).toEqual([{ pointer: '/files/0', detail: expect.stringMatching(/^unsupported_media_type: ./) }])
     expect((await complete(text)).status).toBe(404)
+  })
+
+  test('limits the unfinished uploads of an alliance and of the server, apart from the queue caps', async () => {
+    Object.assign(backend.state.limits, { unfinishedPerAlliance: 2, unfinishedTotal: 3 })
+    const file = pngFile('a')
+    const refused = async (token?: string) => {
+      const answer = await start({ file: 'a', size: file.size }, token)
+      expect([answer.status, answer.headers.get('Retry-After')]).toEqual([429, '60'])
+      const problem = (await answer.json()) as Problem
+      expect(problem.type).toBe('/problems/queue-full')
+      return problem.detail
+    }
+    const { id } = await started(file)
+    await started(file)
+    expect(await refused()).toContain('at most 2 ')
+    expect((await start({ file: 'a', size: 5 }, SEED.secondMemberToken)).status).toBe(201)
+    expect(await refused(SEED.secondMemberToken)).toMatch(/^Server busy\D*$/)
+
+    // They don't take room in the queue, and a finished one makes room.
+    backend.state.limits.queuePerAlliance = 1
+    await send(id, 1, file, 0)
+    expect((await complete(id)).status).toBe(202)
+    backend.state.limits.queuePerAlliance = 30
+    expect((await start({ file: 'a', size: 5 })).status).toBe(201)
+  })
+
+  test('an unfinished upload expires 30 minutes after its last chunk, or after its start', async () => {
+    const MINUTE = 60_000
+    backend.state.limits.unfinishedPerAlliance = 2
+    const file = mp4File('a.mp4')
+    const idle = await started(file)
+    const active = await started(file)
+    backend.clock.advance(29 * MINUTE)
+    expect((await send(active.id, 1, file, 0, 40)).status).toBe(204)
+    backend.clock.advance(MINUTE)
+
+    expect((await send(idle.id, 1, file, 0, 40)).status).toBe(404)
+    expect((await complete(idle.id)).status).toBe(404)
+    expect((await discard(idle.id)).status).toBe(404)
+    expect((await start({ file: 'a', size: 5 })).status).toBe(201)
+    backend.clock.advance(28 * MINUTE)
+    expect((await complete(active.id)).status).toBe(409)
+    backend.clock.advance(MINUTE)
+    expect((await complete(active.id)).status).toBe(404)
+  })
+
+  test('a discarded upload is gone and frees its place, and only its own alliance can do it', async () => {
+    backend.state.limits.unfinishedPerAlliance = 1
+    const { id } = await started(pngFile('a'))
+    expect((await discard(id, SEED.secondAdminToken)).status).toBe(404)
+    backend.state.tokens.set('uwe_x', { allianceId: SEED.alliance.id, role: 'edit', covers: [] })
+    expect((await discard(id, 'uwe_x')).status).toBe(403)
+
+    expect((await discard(id)).status).toBe(204)
+
+    expect((await discard(id)).status).toBe(404)
+    expect((await complete(id)).status).toBe(404)
+    expect((await start({ file: 'a', size: 5 })).status).toBe(201)
+  })
+
+  test('go with a deleted alliance, and go on with its new links', async () => {
+    backend.state.limits.unfinishedTotal = 1
+    const file = pngFile('a')
+    const { id } = await started(file)
+    const links = (await (await get('/alliances/links:rotate', SEED.adminToken, { method: 'POST' })).json()) as AllianceLinks
+    const [member, admin] = [links.member_url, links.admin_url].map((url) => url.split('#')[1]!)
+    expect((await send(id, 1, file, 0, undefined, member)).status).toBe(204)
+    expect((await start({ file: 'a', size: 5 }, SEED.secondMemberToken)).status).toBe(429)
+
+    expect((await get('/alliances', admin, { method: 'DELETE' })).status).toBe(204)
+
+    expect((await start({ file: 'a', size: 5 }, SEED.secondMemberToken)).status).toBe(201)
   })
 })
 

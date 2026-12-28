@@ -61,6 +61,8 @@ export interface Api {
   sendChunk(uploadId: string, number: number, chunk: Blob, onProgress: (sent: number) => void): Promise<void>
   /** Ends a started upload of `file` once all its chunks were sent. The result is that of upload(). */
   completeChunkedUpload(uploadId: string, file: File): Promise<UploadResult>
+  /** Gives up a started upload with the chunks that were sent. */
+  discardChunkedUpload(uploadId: string): Promise<void>
   /** The address `<img>` and `<video>` load an observation's `media_url` from. The only place a token is in a URL. */
   mediaUrl(path: string): string
 }
@@ -246,6 +248,9 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     },
     completeChunkedUpload: (uploadId, file) =>
       uploadResult([file], request(`/uploads/chunked/${encodeURIComponent(uploadId)}/complete`, 'POST')),
+    discardChunkedUpload: async (uploadId) => {
+      await request(`/uploads/chunked/${encodeURIComponent(uploadId)}`, 'DELETE')
+    },
     mediaUrl: (path) => {
       const url = new URL(path, location.origin)
       url.searchParams.set('token', token)

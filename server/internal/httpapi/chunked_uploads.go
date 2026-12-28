@@ -22,6 +22,11 @@ import (
 // maxFileName is the contract's limit for the name of a file sent in chunks.
 const maxFileName = 255
 
+// unfinishedRetryAfter is the Retry-After when there are too many unfinished
+// uploads, in seconds. When one of them ends can't be foreseen, and it must
+// not tell anything about those of other alliances.
+const unfinishedRetryAfter = 60
+
 // StartChunkedUpload starts the upload of one file in chunks.
 func (s *Server) StartChunkedUpload(ctx context.Context, req api.StartChunkedUploadRequestObject) (api.StartChunkedUploadResponseObject, error) {
 	p, ok := principalFrom(ctx)
@@ -71,7 +76,13 @@ func (s *Server) StartChunkedUpload(ctx context.Context, req api.StartChunkedUpl
 		ChunkSize: s.limits.ChunkBytes,
 		StartedAt: s.now().UTC().Truncate(time.Microsecond), // as Postgres stores it
 	}
-	if err := s.observations.StartChunked(ctx, p.AllianceID, u); err != nil {
+	err := s.observations.StartChunked(ctx, p.AllianceID, u)
+	if tooMany, ok := errors.AsType[*observations.TooManyUnfinishedError](err); ok {
+		return api.StartChunkedUpload429ApplicationProblemPlusJSONResponse{
+			QueueFullApplicationProblemPlusJSONResponse: noRoom(tooManyUnfinished(tooMany), unfinishedRetryAfter),
+		}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return api.StartChunkedUpload201JSONResponse{Id: u.ID, ChunkSize: u.ChunkSize, Chunks: u.Chunks()}, nil
@@ -100,7 +111,7 @@ func (s *Server) SendChunk(ctx context.Context, req api.SendChunkRequestObject) 
 		NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
 	}
 
-	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid)
+	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid, s.now())
 	if errors.Is(err, observations.ErrNotFound) {
 		return notFound, nil
 	}
@@ -142,9 +153,16 @@ func (s *Server) SendChunk(ctx context.Context, req api.SendChunkRequestObject) 
 		return nil, err
 	}
 	s.media.Release(path) // from here on the unfinished upload protects it
-	err = s.observations.ChunkReceived(ctx, p.AllianceID, u.ID, req.Number)
-	if errors.Is(err, observations.ErrNotFound) { // it has ended meanwhile
-		_ = s.media.DeleteChunks(p.AllianceID, u.ID)
+	err = s.observations.ChunkReceived(ctx, p.AllianceID, u.ID, req.Number, s.now())
+	if errors.Is(err, observations.ErrNotFound) { // it has ended or expired meanwhile
+		// Unless it is being completed: then its chunks are still read. What is
+		// left is up to the cleanup.
+		select {
+		case s.completing <- struct{}{}:
+			s.deleteChunks(ctx, p.AllianceID, u.ID)
+			<-s.completing
+		default:
+		}
 		return notFound, nil
 	}
 	if err != nil {
@@ -162,14 +180,15 @@ func (s *Server) CompleteChunkedUpload(ctx context.Context, req api.CompleteChun
 	if !ok {
 		return nil, errors.New("CompleteChunkedUpload without a principal")
 	}
-	select {
-	case s.completing <- struct{}{}:
-		defer func() { <-s.completing }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	done, err := s.waitToComplete(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer done()
+	// The upload may expire while its chunks are put together.
+	defer s.media.KeepChunks(p.AllianceID, req.Uid)()
 
-	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid)
+	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid, s.now())
 	if errors.Is(err, observations.ErrNotFound) {
 		return api.CompleteChunkedUpload404ApplicationProblemPlusJSONResponse{
 			NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
@@ -190,6 +209,47 @@ func (s *Server) CompleteChunkedUpload(ctx context.Context, req api.CompleteChun
 		s.endChunkedUpload(ctx, p.AllianceID, u.ID)
 	}
 	return completed{answer}, nil
+}
+
+// DiscardChunkedUpload gives up an unfinished upload. It waits for one that is
+// being completed, so that its chunks aren't deleted meanwhile, and what was
+// discarded never becomes an observation.
+func (s *Server) DiscardChunkedUpload(ctx context.Context, req api.DiscardChunkedUploadRequestObject) (api.DiscardChunkedUploadResponseObject, error) {
+	p, ok := principalFrom(ctx)
+	if !ok {
+		return nil, errors.New("DiscardChunkedUpload without a principal")
+	}
+	done, err := s.waitToComplete(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
+	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid, s.now())
+	if errors.Is(err, observations.ErrNotFound) {
+		return api.DiscardChunkedUpload404ApplicationProblemPlusJSONResponse{
+			NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := s.observations.EndChunked(ctx, p.AllianceID, u.ID); err != nil {
+		return nil, err
+	}
+	s.deleteChunks(ctx, p.AllianceID, u.ID)
+	return api.DiscardChunkedUpload204Response{}, nil
+}
+
+// waitToComplete waits until no chunked upload is being completed, and keeps
+// others from it until done is called.
+func (s *Server) waitToComplete(ctx context.Context) (done func(), err error) {
+	select {
+	case s.completing <- struct{}{}:
+		return func() { <-s.completing }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // takeChunks takes the file that the upload's chunks make up into the queue,
@@ -219,14 +279,29 @@ func (s *Server) endChunkedUpload(ctx context.Context, allianceID, id string) {
 		s.logger.WarnContext(ctx, "ending a chunked upload failed", "upload", id, "error", err)
 		return
 	}
+	s.deleteChunks(ctx, allianceID, id)
+}
+
+// deleteChunks deletes the chunks of an upload that has ended. When that fails,
+// they are left to the cleanup.
+func (s *Server) deleteChunks(ctx context.Context, allianceID, id string) {
 	if err := s.media.DeleteChunks(allianceID, id); err != nil {
-		// Left to the cleanup.
 		s.logger.WarnContext(ctx, "deleting the chunks of an upload failed", "upload", id, "error", err)
 	}
 }
 
+// tooManyUnfinished is the detail of the 429 answer. Like that of a full
+// queue, it names only the alliance's own limit.
+func tooManyUnfinished(e *observations.TooManyUnfinishedError) string {
+	if e.Server {
+		return "Server busy: too many large files are being sent. Try again later."
+	}
+	return fmt.Sprintf("Your alliance can have at most %d unfinished uploads of large files. "+
+		"Try again once one of them is finished.", e.Limit)
+}
+
 // chunkedUploadNotFound is the same answer for an unknown ID, an upload that
-// has ended and one of another alliance.
+// has ended or expired, and one of another alliance.
 func chunkedUploadNotFound() api.NotFoundApplicationProblemPlusJSONResponse {
 	return api.NotFoundApplicationProblemPlusJSONResponse(
 		newProblem(http.StatusNotFound, problemNotFound, "The alliance has no such unfinished upload."))

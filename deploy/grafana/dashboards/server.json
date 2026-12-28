@@ -859,7 +859,7 @@
       "id": 13,
       "type": "timeseries",
       "title": "Refused requests",
-      "description": "By problem type. queue-full: uploads while too many files wait. too-many-requests: the limit for creating alliances.",
+      "description": "By problem type. queue-full: uploads while too many files wait or too many large ones are unfinished. too-many-requests: the limit for creating alliances.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

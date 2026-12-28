@@ -384,7 +384,7 @@ test('a full queue keeps the files, and can be retried after the wait, not by it
   await user.upload(picker(), files(23))
 
   const problem = await screen.findByRole('alert')
-  expect(problem).toHaveTextContent('The queue is full, so these files were not uploaded.')
+  expect(problem).toHaveTextContent('There is no room for these files yet, so they were not uploaded.')
   expect(problem).toHaveTextContent('at most 20 files')
   expect(problem).toHaveTextContent('Your 3 files are still selected.')
   // 20 files are ahead: 40 seconds.

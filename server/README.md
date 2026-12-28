@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`, and in chunks with `POST /uploads/chunked`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
+Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`, and in chunks with `POST /uploads/chunked`) with all upload rules, the queue caps and the limits on unfinished uploads, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
 
 ## Layout
 
@@ -112,7 +112,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the col
 - Admin and edit tokens are stored as SHA-256 hashes only. Member tokens are stored as a SHA-256 hash (for lookup) and encrypted with AES-256-GCM under `MEMBER_TOKEN_KEY`, so the member link can be shown again.
 - An edit token (`uwe_…`) covers the observations its upload created and allows only `PATCH` and `DELETE` on them (`403` on other observations). It never expires and doesn't change when the links are rotated. Once all its observations are deleted it is unknown: `401`.
 - `POST /alliances/links:rotate` (admin) replaces the member and admin tokens and answers the new links. The old ones get `401` from then on, including the admin token that made the call. Edit tokens, observations and prices stay.
-- `DELETE /alliances` (admin) deletes the alliance's row, which takes its observations, readings, jobs, edit tokens and queue turn with it, commits, then removes its media folder `<MEDIA_DIR>/<alliance id>` (a folder that can't be removed is left to the cleanup). Its tokens get `401` from then on.
+- `DELETE /alliances` (admin) deletes the alliance's row, which takes its observations, readings, jobs, edit tokens, unfinished uploads and queue turn with it, commits, then removes its media folder `<MEDIA_DIR>/<alliance id>` (a folder that can't be removed is left to the cleanup). Its tokens get `401` from then on.
 - `POST /alliances` is rate-limited per client: at most `ALLIANCE_CREATE_MAX_PER_HOUR` created alliances within any hour, then `429` (problem type `too-many-requests`) with `Retry-After` in seconds until the oldest of them is an hour old. Only created alliances count, not refused requests. A client is an IP address; IPv6 addresses count by their /64 network. A request from a private or loopback address came through Caddy, and its client is the last address in `X-Forwarded-For` (the one Caddy set); a request from a public address came directly, and the header is ignored. The counts are kept in memory, so a restart resets them. Clients reaching Caddy over IPv6 keep their address only if Docker has IPv6 enabled; otherwise Docker's proxy hands Caddy its own address, and they all share one count.
 - The `token` query parameter is never logged: the access log drops it, and requests are passed on without it. Headers aren't logged.
 
@@ -140,19 +140,21 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the col
 
 ### In chunks
 
-A file that is too large for one request is sent in chunks: `POST /uploads/chunked` starts the upload, `PUT /uploads/chunked/{uid}/chunks/{number}` sends each chunk, and `POST /uploads/chunked/{uid}/complete` ends it. The file becomes one observation with one job, the same as when it is sent whole.
+A file that is too large for one request is sent in chunks: `POST /uploads/chunked` starts the upload, `PUT /uploads/chunked/{uid}/chunks/{number}` sends each chunk, and `POST /uploads/chunked/{uid}/complete` ends it. `DELETE /uploads/chunked/{uid}` gives it up. The file becomes one observation with one job, the same as when it is sent whole.
 
 - **Start:** a file over `UPLOAD_MAX_FILE_BYTES` gets `413`, and a full queue `429`, before anything is sent. The answer has the chunk size, `UPLOAD_CHUNK_BYTES`. It stays the same for this upload, also when the setting changes.
+- **Limits:** an alliance may have at most `UPLOAD_UNFINISHED_MAX_PER_ALLIANCE` unfinished uploads, all alliances together `UPLOAD_UNFINISHED_MAX_TOTAL`. At a limit the start gets the same `429` as with a full queue, with a `Retry-After` of always 60 s. The detail names the alliance's own limit; for the server's it only says that the server is busy. Starts are serialised, so parallel ones can't together exceed a limit. Unfinished uploads don't count towards the queue caps.
 - **Chunks** may come in any order, and again; the last one sent counts. Each goes to a temporary file first and is renamed to `<MEDIA_DIR>/<alliance id>/<upload id>/<number>.part` once it is whole, so one that breaks off changes nothing. A wrong size or an unknown number is a `400`.
 - **Completing** copies the chunks into one file and then does the same as `POST /uploads`: the same checks, the same answer with one file in it, and its own edit token. With chunks missing it is a `409` that names them. With a full queue it is a `429`, the chunks are kept, and only this step has to be repeated. Uploads are completed one after another, so the disk needs room for one more copy of a file at most.
 - **The upload has ended** once its file is accepted, refused or a duplicate. Its chunks are deleted, and its ID gets `404`. A client that lost the answer has to send the file again, which then is a duplicate.
+- **Discarding** deletes the upload and its chunks at once, and frees its place. It waits for an upload that is just being completed, so a discarded one never becomes an observation.
+- **An unfinished upload expires** `UPLOAD_UNFINISHED_MINUTES` after its last whole chunk, or after its start when there is none. From then on its ID gets `404` and it doesn't count towards the limits. Its row and its chunks stay until the next media cleanup. One that expires while it is being completed is completed all the same.
 - **The upload time is the start,** also for `captured_at` when the file has no time of its own.
 - **Unfinished uploads** are in the table `chunked_uploads`, with the chunks that have arrived, so a restarted server goes on with them. They belong to the alliance: any of its member and admin tokens may go on, also after the links were replaced. Tokens of other alliances get the same `404` as for an unknown ID.
-- They don't count towards the queue caps, and aren't limited in number or time yet.
 
 ## Media cleanup
 
-Every 15 minutes (and at startup) the server removes files over an hour old from the media folder that are left over: temporary files in `.tmp`, chunks at `<alliance id>/<upload id>/<number>.part` whose upload isn't unfinished any more, and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash). Files of uploads still in progress, also the chunks of an unfinished one, are never removed, however long the upload takes, and files with an observation never are. Other files in the folder aren't the server's and are left alone.
+Every 15 minutes (and at startup) the server removes the expired uploads from the table and what is left over from the media folder: files over an hour old, which are temporary files in `.tmp` and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash), and, however old, chunks at `<alliance id>/<upload id>/<number>.part` whose upload has expired or ended. Files of uploads still in progress, also the chunks of an unfinished one, are never removed, however long the upload takes, and files with an observation never are. Other files in the folder aren't the server's and are left alone.
 
 ## Queue
 
@@ -303,6 +305,9 @@ Environment variables:
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_REQUEST_BYTES` | `100000000` | Largest upload request body, all files together; a larger request gets `413`. |
 | `UPLOAD_CHUNK_BYTES` | `50000000` | Size of each chunk of a file that is sent in chunks. The server doesn't start when it is over `UPLOAD_MAX_REQUEST_BYTES`. |
+| `UPLOAD_UNFINISHED_MAX_PER_ALLIANCE` | `5` | Unfinished uploads, of files sent in chunks, that one alliance may have; more get `429`. |
+| `UPLOAD_UNFINISHED_MAX_TOTAL` | `20` | Unfinished uploads of all alliances together; more get `429`. With the largest files, this many times `UPLOAD_MAX_FILE_BYTES` may be on the disk, and those that expired since the last media cleanup. |
+| `UPLOAD_UNFINISHED_MINUTES` | `30` | Minutes after its last whole chunk until an unfinished upload expires, from 1 to 1440. |
 | `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_VIDEO_SECONDS` | `180` | Longest video accepted; longer ones are rejected as `video_too_long`. |
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |

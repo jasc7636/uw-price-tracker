@@ -6,7 +6,7 @@ import { http, HttpResponse, type HttpHandler } from 'msw'
 import rules from '../../../rules/rules.json'
 import type { Coverage, ObservationList, PriceList, Problem, RouteList } from '../api/types'
 import { createAlliance, deleteAlliance, rotateLinks } from './alliances'
-import { completeChunkedUpload, receiveChunk, startChunkedUpload } from './chunkedUploads'
+import { completeChunkedUpload, discardChunkedUpload, receiveChunk, startChunkedUpload } from './chunkedUploads'
 import { createClock, cycleAt, type Clock } from './clock'
 import { editObservation } from './edits'
 import { findRoutes } from './routes'
@@ -314,10 +314,20 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
       }),
     ),
 
+    http.delete(
+      `${API}/uploads/chunked/:uid`,
+      allow(readers, ({ params, principal }) => {
+        const answer = discardChunkedUpload(state, principal.allianceId, params.uid, clock.now())
+        if (answer.status === 204) return new HttpResponse(null, { status: 204 })
+        return refusal(answer)
+      }),
+    ),
+
     http.put(
       `${API}/uploads/chunked/:uid/chunks/:number`,
       allow(readers, async ({ request, params, principal }) => {
-        const answer = receiveChunk(state, principal.allianceId, params.uid, Number(params.number), await request.arrayBuffer())
+        const bytes = await request.arrayBuffer()
+        const answer = receiveChunk(state, principal.allianceId, params.uid, Number(params.number), bytes, clock.now())
         if (answer.status === 204) return new HttpResponse(null, { status: 204 })
         return refusal(answer)
       }),

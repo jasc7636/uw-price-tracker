@@ -183,8 +183,9 @@ func (s *Store) ReplaceAdminToken(ctx context.Context, allianceID string) (strin
 }
 
 // DeleteAlliance deletes the alliance with everything stored about it: its
-// observations with their readings and jobs, its edit tokens and its turn in
-// the queue. Its media files are the caller's to remove, after this returns.
+// observations with their readings and jobs, its edit tokens, its unfinished
+// uploads and its turn in the queue. Its media files are the caller's to
+// remove, after this returns.
 func (s *Store) DeleteAlliance(ctx context.Context, allianceID string) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Keeps uploads from adding jobs. NO KEY, because a worker that holds a
