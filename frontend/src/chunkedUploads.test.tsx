@@ -1,14 +1,15 @@
 // Uploading a large file in chunks. Everything else about uploads is in uploads.test.tsx.
 import { screen, waitFor, within } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
+import { getResponse, http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
+import type { FakeBackend } from './fake/backend'
 import { SEED } from './fake/seed'
 import { mp4File, pngFile } from './test/files'
 import { openAsMember } from './test/member'
 import { server } from './test/server'
 import { asksBeforeClosing } from './test/tabs'
 import { passSeconds, startAt } from './test/time'
-import { holdAnswer, notUploaded, picker, recordUploads, row } from './test/uploading'
+import { holdAnswer, myUploads, notUploaded, picker, recordUploads, row } from './test/uploading'
 
 // The sizes that decide how files are sent, a million times smaller. uploads.test.tsx has the real ones.
 vi.mock('./uploads/sizes', () => ({ MAX_FILES: 20, SPLIT_ABOVE_BYTES: 80, MAX_BATCH_BYTES: 50 }))
@@ -23,8 +24,8 @@ function recording(name = 'rec.mp4', seconds = 20) {
   return new File([start, 'x'.repeat(120 - start.size)], name, { type: 'video/mp4' })
 }
 
-function open(url = '/uploads') {
-  const app = openAsMember(url)
+function open(url = '/uploads', backend?: FakeBackend) {
+  const app = openAsMember(url, { backend })
   app.backend.state.limits.chunkBytes = 50
   /** What was sent about uploads, in order: `whole`, `start`, `chunk 1`, …, `complete`. */
   const sent = () =>
@@ -38,10 +39,14 @@ function open(url = '/uploads') {
   return { ...app, sent }
 }
 
+const LARGE = '/api/v1/uploads/chunked/:uid'
+const chunkUrl = (number: number) => `${LARGE}/chunks/${number}`
+const COMPLETE = `${LARGE}/complete`
+
 /** Lets a chunk wait for `answer` before the fake backend gets it. */
 function holdChunk(number: number) {
   const { held, answer } = holdAnswer()
-  server.use(http.put(`/api/v1/uploads/chunked/:uid/chunks/${number}`, () => held))
+  server.use(http.put(chunkUrl(number), () => held))
   return answer
 }
 
@@ -148,31 +153,233 @@ test('when the queue fills up while a large video is sent, only the last step is
   expect(sent()).toEqual([...ALL, 'complete', 'complete'])
 })
 
-test('a chunk that could not be sent stops the sending, and "Retry" sends the video again', async () => {
+/** Answers the first `times` requests in place of the fake backend, which gets the later ones. */
+function failing(times: number, answer: () => Response | Promise<Response>) {
+  let left = times
+  return () => (left-- > 0 ? answer() : undefined)
+}
+/** An answer that isn't from the server, but from something in front of it. */
+const foreign = (status: number) => () => new HttpResponse('<html>Sorry</html>', { status, headers: { 'Content-Type': 'text/html' } })
+/** The pauses before a failed request is sent again, with a little more for the request itself. */
+const passPauses = () => passSeconds(23)
+const bar = () => screen.getByRole('progressbar', { name: 'rec.mp4' })
+const retryButton = () => screen.findByRole('button', { name: 'Retry' })
+
+test('after a short interruption a large video goes on by itself, with growing pauses', async () => {
+  startAt('2026-12-01T12:30:00Z')
   const { user, sent } = open()
-  server.use(http.put('/api/v1/uploads/chunked/:uid/chunks/2', () => HttpResponse.error(), { once: true }))
-
-  await user.upload(picker(), [recording(), pngFile('a.png')])
-
-  expect(await screen.findByRole('alert')).toHaveTextContent('The files could not be sent. Make sure you are online')
-  expect(sent()).toEqual(['start', 'chunk 1', 'chunk 2'])
-  await user.click(screen.getByRole('button', { name: 'Retry' }))
-
-  expect(await screen.findByText('2 files uploaded.')).toBeInTheDocument()
-  expect(sent()).toEqual(['start', 'chunk 1', 'chunk 2', ...ALL, 'whole'])
-})
-
-test('a chunk that is too large for something in between does not make the file too large', async () => {
-  const { user, sent } = open()
-  // Not from the server: the web hosting in front of it has a lower limit.
-  server.use(http.put('/api/v1/uploads/chunked/:uid/chunks/1', () => new HttpResponse('Too large', { status: 413 }), { once: true }))
-
+  server.use(http.put(chunkUrl(2), failing(3, () => HttpResponse.error())))
   await user.upload(picker(), recording())
 
-  expect(await screen.findByRole('alert')).toHaveTextContent("The server didn't take the files. Your 1 file is still selected.")
-  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  const before = ['start', 'chunk 1', 'chunk 2']
+  await waitFor(() => expect(sent()).toEqual(before))
+  await passSeconds(1)
+  expect(sent()).toEqual(before)
+  await passSeconds(2)
+  expect(sent()).toEqual([...before, 'chunk 2'])
+  await passSeconds(3)
+  expect(sent()).toHaveLength(4)
+  await passSeconds(3)
+  expect(sent()).toEqual([...before, 'chunk 2', 'chunk 2'])
+  await passSeconds(12)
+  expect(sent()).toHaveLength(5)
+  expect(bar()).toHaveAttribute('aria-valuenow', '41')
+  expect(asksBeforeClosing()).toBe(true)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await passSeconds(4)
+
   expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
-  expect(sent()).toEqual(['start', 'chunk 1', ...ALL])
+  expect(sent()).toEqual([...before, 'chunk 2', 'chunk 2', 'chunk 2', 'chunk 3', 'complete'])
+})
+
+test.each([
+  ['a 502', foreign(502)],
+  ['a 503 of the server', () => HttpResponse.json({ type: '/problems/internal', title: 'Error', status: 503 }, { status: 503, headers: { 'Content-Type': 'application/problem+json' } })],
+  ['a limit of something in between', foreign(413)],
+  ['an unknown page', foreign(404)],
+  ['a login page', foreign(401)],
+  ['too many requests', foreign(429)],
+  ['a page in place of the answer', foreign(200)],
+])('%s to a chunk or to completing is only an interruption', async (_, answer) => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, sent } = open()
+  server.use(http.put(chunkUrl(1), failing(1, answer)), http.post(COMPLETE, failing(1, answer)))
+
+  await user.upload(picker(), recording())
+  await waitFor(() => expect(sent()).toHaveLength(2))
+  await passSeconds(3)
+  await waitFor(() => expect(sent()).toHaveLength(6))
+  await passSeconds(3)
+
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  expect(sent()).toEqual(['start', 'chunk 1', 'chunk 1', 'chunk 2', 'chunk 3', 'complete', 'complete'])
+})
+
+test('after a longer interruption, "Retry" goes on with the missing chunk', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, sent } = open()
+  server.use(http.put(chunkUrl(2), failing(4, () => HttpResponse.error())))
+  await user.upload(picker(), [recording(), pngFile('a.png')])
+  await waitFor(() => expect(sent()).toHaveLength(3))
+  await passPauses()
+
+  const problem = await screen.findByRole('alert')
+  expect(problem).toHaveTextContent('The files could not be sent. Make sure you are online')
+  expect(problem).toHaveTextContent('Your 2 files are still selected.')
+  expect(bar()).toHaveAttribute('aria-valuenow', '41')
+  const before = ['start', 'chunk 1', 'chunk 2', 'chunk 2', 'chunk 2', 'chunk 2']
+  await passSeconds(60)
+  expect(sent()).toEqual(before)
+  await user.click(await retryButton())
+
+  expect(await screen.findByText('2 files uploaded.')).toBeInTheDocument()
+  expect(sent()).toEqual([...before, 'chunk 2', 'chunk 3', 'complete', 'whole'])
+})
+
+test('a chunk that something in between never lets through stops the sending', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, sent } = open()
+  server.use(http.put(chunkUrl(1), failing(4, foreign(429))))
+  await user.upload(picker(), recording())
+  await waitFor(() => expect(sent()).toHaveLength(2))
+  await passPauses()
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("The server didn't take the files. Your 1 file is still selected.")
+  await user.click(await retryButton())
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+})
+
+test('a refusal of the server itself is not retried', async () => {
+  const { user, sent } = open()
+  const refusal = { type: '/problems/forbidden', title: 'Forbidden', status: 403, detail: 'Not with this link.' }
+  server.use(
+    http.put(chunkUrl(2), failing(1, () => HttpResponse.json(refusal, { status: 403, headers: { 'Content-Type': 'application/problem+json' } }))),
+  )
+  await user.upload(picker(), recording())
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not with this link.')
+  expect(sent()).toEqual(['start', 'chunk 1', 'chunk 2'])
+})
+
+/** Lets the first `times` requests to complete an upload arrive, but loses their answers. */
+const loseAnswers = ({ backend }: ReturnType<typeof open>, times: number) => {
+  let left = times
+  server.use(
+    http.post(COMPLETE, async ({ request }) => {
+      if (left-- <= 0) return undefined
+      await getResponse(backend.handlers, request)
+      return HttpResponse.error()
+    }),
+  )
+}
+
+async function expectOneEditableUpload(user: ReturnType<typeof open>['user']) {
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  await user.click(screen.getByRole('tab', { name: 'All uploads' }))
+  const all = await screen.findByRole('tabpanel', { name: 'All uploads' })
+  expect(await within(all).findAllByRole('listitem', { name: 'rec.mp4' })).toHaveLength(1)
+  await user.click(screen.getByRole('tab', { name: 'My uploads' }))
+  // Its uploader may delete it, with the edit token.
+  await user.click(within(await row('rec.mp4')).getByRole('link', { name: /rec\.mp4/ }))
+  await user.click(await screen.findByRole('button', { name: 'Delete upload' }))
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+  await myUploads()
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'rec.mp4' })).not.toBeInTheDocument())
+}
+
+test('when the answer to completing gets lost, it is asked for again, and there is one upload', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const app = open()
+  loseAnswers(app, 1)
+  await app.user.upload(picker(), recording())
+  await waitFor(() => expect(app.sent()).toEqual(ALL))
+  await passSeconds(3)
+
+  await expectOneEditableUpload(app.user)
+  expect(app.sent()).toEqual([...ALL, 'complete'])
+})
+
+test('when completing keeps failing, "Retry" sends nothing of the video again', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const app = open()
+  loseAnswers(app, 4)
+  await app.user.upload(picker(), recording())
+  await waitFor(() => expect(app.sent()).toEqual(ALL))
+  await passPauses()
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The files could not be sent.')
+  expect(bar()).toHaveAttribute('aria-valuenow', '100')
+  expect(screen.getByText('Sent, but not confirmed yet')).toBeInTheDocument()
+  await app.user.click(await retryButton())
+
+  await expectOneEditableUpload(app.user)
+  expect(app.sent()).toEqual([...ALL, ...Array<string>(4).fill('complete')])
+})
+
+test('a large video that expired in the meantime is sent from the beginning without asking', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, backend, sent } = open()
+  server.use(http.put(chunkUrl(3), failing(4, () => HttpResponse.error())))
+  await user.upload(picker(), recording())
+  await waitFor(() => expect(sent()).toHaveLength(4))
+  await passPauses()
+  await screen.findByRole('alert')
+  backend.clock.advance(31 * 60_000)
+
+  await user.click(await retryButton())
+
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  expect(sent().slice(-6)).toEqual(['chunk 3', ...ALL])
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a large video that expired before it was completed is sent from the beginning, too', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user, backend, sent } = open()
+  server.use(http.post(COMPLETE, failing(4, foreign(502))))
+  await user.upload(picker(), recording())
+  await waitFor(() => expect(sent()).toEqual(ALL))
+  await passPauses()
+  await screen.findByRole('alert')
+  backend.clock.advance(31 * 60_000)
+
+  await user.click(await retryButton())
+
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  expect(sent().slice(-6)).toEqual(['complete', ...ALL])
+})
+
+test('a connection that is too slow for the time an upload has does not send a video over and over', async () => {
+  const { user, backend, sent } = open()
+  server.use(
+    http.put(chunkUrl(2), () => {
+      backend.clock.advance(31 * 60_000)
+      return undefined
+    }),
+  )
+  await user.upload(picker(), recording())
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("The server didn't take the files.")
+  const once = ['start', 'chunk 1', 'chunk 2']
+  expect(sent()).toEqual([...once, ...once])
+  expect(screen.getByText('Not sent yet')).toBeInTheDocument()
+  await user.click(await retryButton())
+  await waitFor(() => expect(sent()).toEqual([...once, ...once, ...once, ...once]))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+})
+
+test('after a reload of the page, a large video is sent from the beginning', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const first = open()
+  await stopAfterOneChunk(first)
+  first.unmount()
+
+  const { user, sent } = open('/uploads', first.backend)
+  expect(screen.queryByRole('region', { name: 'Upload progress' })).not.toBeInTheDocument()
+  await user.upload(picker(), recording())
+
+  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
+  expect(sent()).toEqual(ALL)
 })
 
 test('a large file over the size limit is explained, and nothing of it is sent', async () => {
@@ -197,18 +404,19 @@ test('a large video that is not accepted, or uploaded already, is explained like
   expect(await notUploaded('rec.mp4')).toHaveTextContent('Already uploaded')
 })
 
-const LARGE = '/api/v1/uploads/chunked/:uid'
-
-/** Lets an alliance have only one unfinished upload, and stops the sending of a video after its first chunk. */
-async function stopAfterOneChunk({ user, backend }: ReturnType<typeof open>) {
-  backend.state.limits.unfinishedPerAlliance = 1
-  server.use(http.put(`${LARGE}/chunks/2`, () => HttpResponse.error(), { once: true }))
+/** Stops the sending of a video after its first chunk. Needs `startAt()`. */
+async function stopAfterOneChunk({ user, sent }: ReturnType<typeof open>) {
+  server.use(http.put(chunkUrl(2), failing(4, () => HttpResponse.error())))
   await user.upload(picker(), recording())
+  await waitFor(() => expect(sent()).toHaveLength(3))
+  await passPauses()
   expect(await screen.findByRole('alert')).toHaveTextContent('The files could not be sent.')
 }
 
 test('"Discard" frees the place of a large video for another one', async () => {
+  startAt('2026-12-01T12:30:00Z')
   const app = open()
+  app.backend.state.limits.unfinishedPerAlliance = 1
   await stopAfterOneChunk(app)
 
   await app.user.click(screen.getByRole('button', { name: 'Discard' }))
@@ -220,7 +428,9 @@ test('"Discard" frees the place of a large video for another one', async () => {
 })
 
 test('another large video waits until the discarded one has freed its place', async () => {
+  startAt('2026-12-01T12:30:00Z')
   const app = open()
+  app.backend.state.limits.unfinishedPerAlliance = 1
   await stopAfterOneChunk(app)
   const { held, answer } = holdAnswer()
   server.use(http.delete(LARGE, () => held))
@@ -231,7 +441,7 @@ test('another large video waits until the discarded one has freed its place', as
   answer()
 
   expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
-  expect(app.sent()).toEqual(['start', 'chunk 1', 'chunk 2', ...ALL])
+  expect(app.sent().slice(-6)).toEqual(['chunk 2', ...ALL])
 })
 
 test('"Discard" gives up a large video that waits for room in the queue, too', async () => {
@@ -251,6 +461,7 @@ test('"Discard" gives up a large video that waits for room in the queue, too', a
 })
 
 test('nothing is shown when a large video could not be discarded on the server', async () => {
+  startAt('2026-12-01T12:30:00Z')
   const app = open()
   await stopAfterOneChunk(app)
   server.use(http.delete(LARGE, () => HttpResponse.error()))
@@ -260,16 +471,6 @@ test('nothing is shown when a large video could not be discarded on the server',
   await waitFor(() => expect(app.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1))
   expect(screen.queryByRole('region', { name: 'Upload progress' })).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-})
-
-test('"Retry" does not need a second place for a video that is sent again', async () => {
-  const app = open()
-  await stopAfterOneChunk(app)
-
-  await app.user.click(screen.getByRole('button', { name: 'Retry' }))
-
-  expect(await screen.findByText('1 file uploaded.')).toBeInTheDocument()
-  expect(app.sent()).toEqual(['start', 'chunk 1', 'chunk 2', ...ALL])
 })
 
 test('too many unfinished large videos are reported before another one is sent', async () => {

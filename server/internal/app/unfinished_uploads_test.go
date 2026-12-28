@@ -42,7 +42,8 @@ func TestUnfinishedUploadsAreLimitedPerAllianceAndOnTheServer(t *testing.T) {
 	h.mustStartChunked(b.memberToken(), rec)
 	wantServerBusy(t, wantTooManyUnfinished(t, h.startChunked(b.memberToken(), rec)))
 
-	// A finished one makes room.
+	// A finished one makes room, although it can be completed again.
+	h.mustCompleteChunked(a.memberToken(), first)
 	h.mustCompleteChunked(a.memberToken(), first)
 	h.mustStartChunked(b.memberToken(), rec)
 }
@@ -341,6 +342,7 @@ func TestDeletingAnAllianceDeletesItsUnfinishedUploads(t *testing.T) {
 	a := h.createAlliance("Northern Traders")
 	b := h.createAlliance("Southern Traders")
 	rec := recording("rec.mp4")
+	h.mustCompleteChunked(a.memberToken(), h.sendInChunks(a.memberToken(), recording("completed.mp4")))
 	h.sendInChunks(a.memberToken(), rec)
 	theirs := h.sendInChunks(b.memberToken(), rec)
 	wantServerBusy(t, wantTooManyUnfinished(t, h.startChunked(b.memberToken(), rec)))

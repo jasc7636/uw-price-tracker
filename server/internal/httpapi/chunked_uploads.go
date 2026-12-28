@@ -14,6 +14,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"uncharted-waters/server/internal/access"
 	"uncharted-waters/server/internal/api"
 	"uncharted-waters/server/internal/media"
 	"uncharted-waters/server/internal/observations"
@@ -172,9 +173,10 @@ func (s *Server) SendChunk(ctx context.Context, req api.SendChunkRequestObject) 
 }
 
 // CompleteChunkedUpload puts the chunks together and takes the file like one
-// that was sent whole. The upload has ended then, also when the file is
-// refused or a duplicate. When the queue is full it goes on: only this last
-// step has to be repeated.
+// that was sent whole. The upload has ended then when the file is refused or a
+// duplicate. When it is accepted, completing can be repeated until the upload
+// expires, in case the answer got lost. When the queue is full the upload goes
+// on: only this last step has to be repeated.
 func (s *Server) CompleteChunkedUpload(ctx context.Context, req api.CompleteChunkedUploadRequestObject) (api.CompleteChunkedUploadResponseObject, error) {
 	p, ok := principalFrom(ctx)
 	if !ok {
@@ -190,9 +192,7 @@ func (s *Server) CompleteChunkedUpload(ctx context.Context, req api.CompleteChun
 
 	u, err := s.observations.Chunked(ctx, p.AllianceID, req.Uid, s.now())
 	if errors.Is(err, observations.ErrNotFound) {
-		return api.CompleteChunkedUpload404ApplicationProblemPlusJSONResponse{
-			NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
-		}, nil
+		return s.completeAgain(ctx, p.AllianceID, req.Uid)
 	}
 	if err != nil {
 		return nil, err
@@ -209,6 +209,26 @@ func (s *Server) CompleteChunkedUpload(ctx context.Context, req api.CompleteChun
 		s.endChunkedUpload(ctx, p.AllianceID, u.ID)
 	}
 	return completed{answer}, nil
+}
+
+// completeAgain answers the repeated completion of an upload whose file was
+// accepted: with the same observation, and a new edit token in place of the
+// first one, which is stored only as a hash. The file was counted the first
+// time.
+func (s *Server) completeAgain(ctx context.Context, allianceID, id string) (api.CompleteChunkedUploadResponseObject, error) {
+	editToken, editTokenHash := access.NewEditToken()
+	fileName, observation, err := s.observations.CompletedAgain(ctx, allianceID, id, s.now(), editTokenHash)
+	if errors.Is(err, observations.ErrNotFound) {
+		return api.CompleteChunkedUpload404ApplicationProblemPlusJSONResponse{
+			NotFoundApplicationProblemPlusJSONResponse: chunkedUploadNotFound(),
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	file := api.UploadedFile{File: fileName}
+	setObservation(&file, observation)
+	return completed{api.CreateUpload202JSONResponse{EditToken: &editToken, Observations: []api.UploadedFile{file}}}, nil
 }
 
 // DiscardChunkedUpload gives up an unfinished upload. It waits for one that is
@@ -260,19 +280,23 @@ func (s *Server) takeChunks(ctx context.Context, allianceID string, u observatio
 		return s.uploadFailed(err)
 	}
 	up := s.newUpload(allianceID, u.StartedAt)
+	up.chunkedUpload = u.ID
 	defer up.close()
 	chunks := s.media.OpenChunks(allianceID, u.ID, u.Chunks())
 	defer chunks.Close()
 	if err := up.add(ctx, u.FileName, chunks); err != nil {
 		return nil, fmt.Errorf("putting the chunks of %s together: %w", u.ID, err)
 	}
-	return up.commit(ctx)
+	// Also when the client is gone: it can ask for the answer again. Cancelled
+	// while it commits, this could delete the file of a stored observation.
+	return up.commit(context.WithoutCancel(ctx))
 }
 
-// endChunkedUpload removes an upload that was answered for good, and its
-// chunks. The answer has to reach the client, so a failure is only logged. The
-// upload then stays unfinished, with its chunks. Completing it again stores
-// nothing new: the file is a duplicate by then, or is refused again.
+// endChunkedUpload removes the chunks of an upload that was answered for good,
+// and the upload itself unless its file was accepted. The answer has to reach
+// the client, so a failure is only logged. An upload whose file was refused or
+// a duplicate then stays unfinished, and completing it again gives the same
+// answer. The chunks of an accepted one are left to the cleanup.
 func (s *Server) endChunkedUpload(ctx context.Context, allianceID, id string) {
 	ctx = context.WithoutCancel(ctx) // also when the client is gone
 	if err := s.observations.EndChunked(ctx, allianceID, id); err != nil {
@@ -301,7 +325,8 @@ func tooManyUnfinished(e *observations.TooManyUnfinishedError) string {
 }
 
 // chunkedUploadNotFound is the same answer for an unknown ID, an upload that
-// has ended or expired, and one of another alliance.
+// has ended or expired, a completed one that takes no more chunks and can't be
+// discarded, and one of another alliance.
 func chunkedUploadNotFound() api.NotFoundApplicationProblemPlusJSONResponse {
 	return api.NotFoundApplicationProblemPlusJSONResponse(
 		newProblem(http.StatusNotFound, problemNotFound, "The alliance has no such unfinished upload."))

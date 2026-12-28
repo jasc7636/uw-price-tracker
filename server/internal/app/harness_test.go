@@ -157,6 +157,8 @@ type request struct {
 	// httptest (-1, unknown, for a reader of another type than
 	// bytes.Reader, bytes.Buffer or strings.Reader).
 	contentLength int64
+	// ctx is done when the client is gone; nil means that it stays.
+	ctx context.Context
 }
 
 type response struct {
@@ -183,6 +185,9 @@ func (h *harness) do(r request) response {
 		body = r.reader
 	}
 	req := httptest.NewRequest(r.method, "/api/v1"+r.path, body)
+	if r.ctx != nil {
+		req = req.WithContext(r.ctx)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

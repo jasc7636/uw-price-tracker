@@ -138,6 +138,8 @@ type upload struct {
 	s          *Server
 	allianceID string
 	uploadedAt time.Time
+	// chunkedUpload is the ID of the chunked upload its file was sent in, or "".
+	chunkedUpload string
 
 	results     []api.UploadedFile
 	accepted    []observations.New
@@ -193,7 +195,7 @@ func (u *upload) commit(ctx context.Context) (api.CreateUploadResponseObject, er
 		return api.CreateUpload202JSONResponse{Observations: results}, nil
 	}
 	editToken, editTokenHash := access.NewEditToken()
-	queued, err := s.observations.Queue(ctx, u.allianceID, u.uploadedAt, u.accepted, s.queue.Caps, editTokenHash)
+	queued, err := s.observations.Queue(ctx, u.allianceID, u.uploadedAt, u.accepted, s.queue.Caps, editTokenHash, u.chunkedUpload)
 	if err != nil {
 		return s.uploadFailed(err) // close removes the files
 	}

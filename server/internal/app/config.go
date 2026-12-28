@@ -75,8 +75,8 @@ type Config struct {
 	// may have (UPLOAD_UNFINISHED_MAX_TOTAL, default 20).
 	UploadUnfinishedMaxTotal int
 	// UploadUnfinishedMinutes is how long after its last whole chunk an unfinished
-	// upload expires, or after its start when there is none
-	// (UPLOAD_UNFINISHED_MINUTES, default 30).
+	// upload expires, or after its start when there is none. An accepted one
+	// can be completed again for as long (UPLOAD_UNFINISHED_MINUTES, default 30).
 	UploadUnfinishedMinutes int
 	// UploadMaxDimension is the largest width or height in pixels of an
 	// image or video (UPLOAD_MAX_DIMENSION, default 4096), compared against

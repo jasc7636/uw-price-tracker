@@ -51,7 +51,7 @@ export interface StoredObservation {
   added?: number
 }
 
-/** A file that is being sent in chunks. */
+/** A file that is sent in chunks. */
 export interface StoredChunkedUpload {
   id: string
   allianceId: string
@@ -63,6 +63,8 @@ export interface StoredChunkedUpload {
   activeAt: Date
   /** The chunks that have arrived, by their number from 1. */
   chunks: Map<number, ArrayBuffer>
+  /** The observation it became. It isn't unfinished any more, but completing can be repeated until it expires. */
+  observationId?: string
 }
 
 export interface State {
@@ -70,7 +72,7 @@ export interface State {
   /** Every valid token and what it allows. A rotated token is removed. */
   tokens: Map<string, Principal>
   observations: StoredObservation[]
-  /** Not completed yet. Expired ones stay here, but count as gone. */
+  /** Unfinished or accepted. Expired ones stay here, but count as gone. */
   chunkedUploads: StoredChunkedUpload[]
   /** When alliances were created within the last hour, oldest first. */
   creations: number[]

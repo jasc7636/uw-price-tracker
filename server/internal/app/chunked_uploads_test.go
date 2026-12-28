@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -427,29 +428,185 @@ func TestAFileSentInChunksCanBeADuplicate(t *testing.T) {
 	}
 }
 
-func TestAChunkedUploadIsCompletedOnlyOnce(t *testing.T) {
+// wantOneOf checks that there is one observation with one job and one media
+// file, however often the upload was completed.
+func (h *harness) wantOneOf(f uploadFile) {
+	h.t.Helper()
+	if observations, jobs := h.count("SELECT count(*) FROM observations"), h.count("SELECT count(*) FROM jobs"); observations != 1 || jobs != 1 {
+		h.t.Errorf("%d observations and %d jobs of %s, want one of each", observations, jobs, f.name)
+	}
+	if files := h.mediaFiles(); len(files) != 1 {
+		h.t.Errorf("media folder holds %v, want only %s", files, f.name)
+	}
+}
+
+func TestCompletingAgainGivesTheSameObservationWithANewEditToken(t *testing.T) {
+	// The upload itself fills the queue.
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150", "QUEUE_MAX_PER_ALLIANCE", "1")
+	a := h.createAlliance("Northern Traders")
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(a.memberToken(), rec)
+	first, firstToken := h.mustCompleteChunked(a.memberToken(), u)
+
+	again, secondToken := h.mustCompleteChunked(a.adminToken(), u)
+
+	if !reflect.DeepEqual(again, first) {
+		t.Errorf("second answer = %+v, want the first one: %+v", again, first)
+	}
+	if secondToken == "" || secondToken == firstToken {
+		t.Errorf("edit tokens %q and then %q, want a new one", firstToken, secondToken)
+	}
+	h.wantOneOf(rec)
+	if m, _ := find(h.measurements()[uploadedFiles], labels{"outcome": "accepted"}); m.value != 1 {
+		t.Errorf("%v files counted as accepted, want 1", m.value)
+	}
+
+	// The answer has the status of now, and the upload can still be edited.
+	w := h.worker()
+	w.complete(w.mustClaim(), resultDoc())
+	third, thirdToken := h.mustCompleteChunked(a.memberToken(), u)
+	if third.ID != first.ID || third.Status != "done" {
+		t.Errorf("third answer = %+v, want %s, done", third, first.ID)
+	}
+	change := map[string]any{"captured_at": "2026-11-30T12:00:00Z"}
+	for _, old := range []string{firstToken, secondToken} {
+		wantProblem(t, h.do(request{method: "PATCH", path: "/observations/" + first.ID, bearer: old, body: change}), http.StatusUnauthorized)
+	}
+	h.mustPatch(thirdToken, first.ID, change)
+}
+
+func TestACompletedUploadTakesNoMoreChunksAndCantBeDiscarded(t *testing.T) {
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
+	a := h.createAlliance("Northern Traders")
+	b := h.createAlliance("Southern Traders")
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(a.memberToken(), rec)
+	h.mustCompleteChunked(a.memberToken(), u)
+
+	wantProblem(t, h.sendChunk(a.memberToken(), u, 1, u.chunkOf(rec, 1)), http.StatusNotFound)
+	wantProblem(t, h.discardChunked(a.memberToken(), u), http.StatusNotFound)
+	wantProblem(t, h.completeChunked(b.memberToken(), u), http.StatusNotFound)
+
+	h.mustCompleteChunked(a.memberToken(), u)
+	h.wantOneOf(rec)
+}
+
+func TestCompletingCanBeRepeatedUntilTheUploadExpires(t *testing.T) {
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(token, rec)
+	h.after(10 * time.Minute)
+	first, _ := h.mustCompleteChunked(token, u)
+	// Left over when the server stops right after it has accepted the file.
+	h.writeMediaFile(a.ID+"/"+u.ID+"/1.part", h.clock.Now())
+
+	h.after(30*time.Minute - time.Second)
+	h.cleanUp()
+	h.wantOneOf(rec)
+	if again, _ := h.mustCompleteChunked(token, u); again.ID != first.ID {
+		t.Errorf("observation %s, want %s again", again.ID, first.ID)
+	}
+	h.after(30 * time.Minute) // after the last chunk, not after completing
+	h.wantEnded(token, u)
+	h.cleanUp()
+	h.wantEnded(token, u)
+	h.wantOneOf(rec)
+}
+
+func TestCompletingAgainAfterARestartOrADeletion(t *testing.T) {
 	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
 	token := h.createAlliance("Northern Traders").memberToken()
-	u := h.sendInChunks(token, recording("rec.mp4"))
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(token, rec)
+	first, _ := h.mustCompleteChunked(token, u)
 
-	statuses := make([]int, 8)
+	h = startServer(t, h.dbURL, "MEDIA_DIR", h.mediaDir)
+	again, editToken := h.mustCompleteChunked(token, u)
+	if again.ID != first.ID {
+		t.Errorf("observation %s after a restart, want %s", again.ID, first.ID)
+	}
+
+	// A deleted observation doesn't come back.
+	if r := h.do(request{method: "DELETE", path: "/observations/" + first.ID, bearer: editToken}); r.status != http.StatusNoContent {
+		t.Fatalf("deleting with the edit token: status %d, body %s", r.status, r.body)
+	}
+	h.wantEnded(token, u)
+	if files := h.mediaFiles(); len(files) != 0 {
+		t.Errorf("media folder holds %v, want nothing", files)
+	}
+}
+
+func TestAClientThatIsGoneBeforeTheAnswerCanCompleteAgain(t *testing.T) {
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
+	a := h.createAlliance("Northern Traders")
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(a.memberToken(), rec)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conn := connect(t, h.dbURL)
+	// Storing the observation waits for the alliance's row.
+	if _, err := conn.Exec(ctx, "BEGIN; SELECT FROM alliances FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	client, disconnect := context.WithCancel(ctx)
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		h.do(request{method: "POST", path: "/uploads/chunked/" + u.ID + "/complete", bearer: a.memberToken(), ctx: client})
+	}()
+	h.waitForBlockedQuery(ctx)
+	disconnect()
+	if _, err := conn.Exec(ctx, "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	<-answered
+
+	// Stopping in the middle could delete the file of a stored observation.
+	h.wantOneOf(rec)
+	file, editToken := h.mustCompleteChunked(a.memberToken(), u)
+	if file.Editable == nil || !*file.Editable || editToken == "" {
+		t.Errorf("answer = %+v with the edit token %q, want an editable upload", file, editToken)
+	}
+	if m := h.media(a.memberToken(), file.ID, nil); !bytes.Equal(m.body, rec.data) {
+		t.Errorf("media: status %d, %d bytes that aren't those of the recording", m.status, len(m.body))
+	}
+	h.wantOneOf(rec)
+}
+
+func TestCompletingInParallelMakesOneObservation(t *testing.T) {
+	h := newHarness(t, "UPLOAD_CHUNK_BYTES", "150")
+	token := h.createAlliance("Northern Traders").memberToken()
+	rec := recording("rec.mp4")
+	u := h.sendInChunks(token, rec)
+
+	answers := make([]response, 8)
 	var wg sync.WaitGroup
-	for i := range statuses {
-		wg.Go(func() { statuses[i] = h.completeChunked(token, u).status })
+	for i := range answers {
+		wg.Go(func() { answers[i] = h.completeChunked(token, u) })
 	}
 	wg.Wait()
 
-	slices.Sort(statuses)
-	if want := []int{202, 404, 404, 404, 404, 404, 404, 404}; !slices.Equal(statuses, want) {
-		t.Errorf("statuses = %v, want %v", statuses, want)
+	ids, working := map[string]bool{}, 0
+	for _, r := range answers {
+		if r.status != http.StatusAccepted {
+			t.Fatalf("status %d, body %s; want 202", r.status, r.body)
+		}
+		var res uploadResult
+		r.json(t, &res)
+		ids[res.Observations[0].ID] = true
+		// Still in the queue: a working token gets as far as the 409.
+		p := h.do(request{method: "PATCH", path: "/observations/" + res.Observations[0].ID, bearer: *res.EditToken,
+			body: map[string]any{"captured_at": "2026-11-30T12:00:00Z"}})
+		if p.status == http.StatusConflict {
+			working++
+		}
 	}
-	if observations, jobs := h.count("SELECT count(*) FROM observations"), h.count("SELECT count(*) FROM jobs"); observations != 1 || jobs != 1 {
-		t.Errorf("%d observations and %d jobs, want one of each", observations, jobs)
+	if len(ids) != 1 || working != 1 {
+		t.Errorf("observations %v and %d working edit tokens, want one of each", ids, working)
 	}
-	h.wantEnded(token, u)
-	if files := h.mediaFiles(); len(files) != 1 {
-		t.Errorf("media folder holds %v, want only the recording", files)
-	}
+	h.wantOneOf(rec)
 }
 
 func TestAnyTokenOfTheAllianceGoesOnWithAChunkedUpload(t *testing.T) {

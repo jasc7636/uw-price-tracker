@@ -59,7 +59,10 @@ export interface Api {
   startChunkedUpload(file: File): Promise<ChunkedUpload>
   /** Sends the chunk of a started upload with this number, from 1. `onProgress` as in upload(). */
   sendChunk(uploadId: string, number: number, chunk: Blob, onProgress: (sent: number) => void): Promise<void>
-  /** Ends a started upload of `file` once all its chunks were sent. The result is that of upload(). */
+  /**
+   * Ends a started upload of `file` once all its chunks were sent. The result is that of upload(). When it got lost, this can be
+   * called again: the upload is the same, with a new edit token.
+   */
   completeChunkedUpload(uploadId: string, file: File): Promise<UploadResult>
   /** Gives up a started upload with the chunks that were sent. */
   discardChunkedUpload(uploadId: string): Promise<void>
@@ -86,6 +89,11 @@ export class ApiError extends Error {
     this.detail = problem.detail ?? null
     this.errors = problem.errors ?? []
     this.retryAfter = retryAfter
+  }
+
+  /** False when something in between answered in the server's place, for example a proxy with a page of its own. */
+  get fromServer(): boolean {
+    return this.type !== 'about:blank'
   }
 }
 
@@ -174,9 +182,10 @@ interface ApiListeners {
  */
 export function createApi(token: string, { onUnauthorized, onMissing }: ApiListeners = {}): Api {
   async function checked(response: Response): Promise<Response> {
-    if (response.status === 401) onUnauthorized?.()
-    if (!response.ok) throw await errorFrom(response)
-    return response
+    if (response.ok) return response
+    const error = await errorFrom(response)
+    if (error.status === 401 && error.fromServer) onUnauthorized?.()
+    throw error
   }
   const send = (path: string, bearer: string, method = 'GET', body?: unknown) =>
     fetch(addressOf(path), {
@@ -244,7 +253,9 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
       (await (await checked(await send('/uploads/chunked', token, 'POST', { file: name, size }))).json()) as ChunkedUpload,
     sendChunk: async (uploadId, number, chunk, onProgress) => {
       const path = `/uploads/chunked/${encodeURIComponent(uploadId)}/chunks/${number}`
-      await checked(await transmit('PUT', addressOf(path), token, chunk, onProgress))
+      const response = await checked(await transmit('PUT', addressOf(path), token, chunk, onProgress))
+      // Any other success, such as a page to log in to a network, isn't the server's: the chunk didn't arrive.
+      if (response.status !== 204) throw await errorFrom(response)
     },
     completeChunkedUpload: (uploadId, file) =>
       uploadResult([file], request(`/uploads/chunked/${encodeURIComponent(uploadId)}/complete`, 'POST')),

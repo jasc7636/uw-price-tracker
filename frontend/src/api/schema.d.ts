@@ -181,6 +181,8 @@ export interface paths {
          * Discard an unfinished upload
          * @description Deletes the unfinished upload and its chunks. It doesn't count
          *     towards the limits any more, and its ID is unknown from then on.
+         *     An upload whose file was accepted isn't unfinished any more, so it
+         *     gets a `404`; delete its observation instead.
          */
         delete: operations["discardChunkedUpload"];
         options?: never;
@@ -236,10 +238,16 @@ export interface paths {
          *     with one file in it. The upload time of the observation is the time
          *     the upload was started.
          *
-         *     The upload ends once the file is accepted, refused (`400`, `413`
-         *     or `415`) or a duplicate. Its ID is unknown from then on. After any
-         *     other answer, such as `409` or `429`, the chunks are kept and the
-         *     request can be repeated.
+         *     Once the file is accepted, the upload takes no more chunks and
+         *     doesn't count towards the limits. Until it expires, the request can
+         *     be repeated in case the answer got lost. It then gives the same
+         *     observation, still editable, with a new `edit_token` in place of
+         *     the first one, which stops working.
+         *
+         *     The upload ends when the file is refused (`400`, `413` or `415`) or
+         *     a duplicate. Its ID is unknown from then on. After any other
+         *     answer, such as `409` or `429`, the chunks are kept and the request
+         *     can be repeated.
          */
         post: operations["completeChunkedUpload"];
         delete?: never;

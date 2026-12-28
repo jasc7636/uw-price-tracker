@@ -156,13 +156,16 @@ type Queued struct {
 // editTokenHash, which is stored only when there is at least one; Editable
 // tells which results it covers.
 //
+// chunkedUpload is the chunked upload that the only file was sent in, or "".
+// When the file is new, that upload is completed in the same commit.
+//
 // When the new files would take the alliance or the server over its cap,
 // nothing is committed and the error is a *QueueFullError. Duplicates don't
 // count. Commits are serialised (the alliance's row, then a server-wide
 // lock), so that concurrent uploads can't together exceed a cap, and so that
 // of concurrent uploads of the same file the later one sees the earlier one's
 // observation.
-func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New, caps Caps, editTokenHash []byte) ([]Queued, error) {
+func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Time, files []New, caps Caps, editTokenHash []byte, chunkedUpload string) ([]Queued, error) {
 	queued := make([]Queued, len(files))
 	traceContext := telemetry.TraceContext(ctx)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -227,6 +230,14 @@ func (s *Store) Queue(ctx context.Context, allianceID string, uploadedAt time.Ti
 			"UPDATE observations SET edit_token_id = $1 WHERE id = ANY($2)", tokenID, newIDs,
 		); err != nil {
 			return fmt.Errorf("linking the edit token: %w", err)
+		}
+		if chunkedUpload != "" {
+			if _, err := tx.Exec(ctx,
+				"UPDATE chunked_uploads SET observation_id = $3 WHERE id = $1 AND alliance_id = $2",
+				chunkedUpload, allianceID, newIDs[0],
+			); err != nil {
+				return fmt.Errorf("completing a chunked upload: %w", err)
+			}
 		}
 		// Delivered when the transaction commits.
 		_, err = tx.Exec(ctx, "SELECT pg_notify($1, '')", JobsChannel)

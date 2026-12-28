@@ -4,13 +4,13 @@
 
 **Blocked by:** 04 — Unfinished uploads are limited and expire
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A chunk that fails because of the connection or a `5xx` answer is retried three times, with growing pauses. The same goes for completing. An answer that isn't from the server itself, such as an error page of a proxy, is handled like any `5xx`.
-- [ ] After that, the queue stops with the existing message and "Retry". The file stays selected.
-- [ ] "Retry" goes on with the first chunk that wasn't confirmed. The progress bar doesn't go back to zero.
-- [ ] When the upload has expired in the meantime, it starts again from the first chunk without asking.
-- [ ] Completing can be repeated until the upload expires, in case the answer got lost. It gives the same observation, still editable, with a new edit token. The first edit token stops working.
-- [ ] No repetition creates a second observation or a second job.
-- [ ] After a reload of the page, a video starts from the beginning.
-- [ ] Tests in the web app cover: a failure that a retry solves, one that needs "Retry", an expired upload, and a lost answer to completing.
+- [x] A chunk that fails because of the connection or a `5xx` answer is retried three times, with growing pauses. The same goes for completing. An answer that isn't from the server itself, such as an error page of a proxy, is handled like any `5xx`.
+- [x] After that, the queue stops with the existing message and "Retry". The file stays selected.
+- [x] "Retry" goes on with the first chunk that wasn't confirmed. The progress bar doesn't go back to zero.
+- [x] When the upload has expired in the meantime, it starts again from the first chunk without asking.
+- [x] Completing can be repeated until the upload expires, in case the answer got lost. It gives the same observation, still editable, with a new edit token. The first edit token stops working.
+- [x] No repetition creates a second observation or a second job.
+- [x] After a reload of the page, a video starts from the beginning.
+- [x] Tests in the web app cover: a failure that a retry solves, one that needs "Retry", an expired upload, and a lost answer to completing.

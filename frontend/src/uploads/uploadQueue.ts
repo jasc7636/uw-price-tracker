@@ -1,25 +1,34 @@
 import { createAllianceApi } from '../access/allianceApi'
 import type { TokenStore } from '../access/tokenStore'
-import { ApiError } from '../api/client'
-import type { UploadedFile } from '../api/types'
+import { ApiError, type Api } from '../api/client'
+import type { ChunkedUpload, UploadedFile, UploadResult } from '../api/types'
 import { askBeforeClosing } from '../lib/askBeforeClosing'
 import { MAX_BATCH_BYTES, MAX_FILES, SPLIT_ABOVE_BYTES } from './sizes'
 
 /** Waited after a full queue when the server doesn't say how long. */
 const DEFAULT_WAIT_S = 30
+/** The pauses before a chunk, or completing, is tried again after an interruption. When the last try fails too, the sending stops. */
+const RETRY_PAUSES_S = [2, 5, 15]
+
+/** An upload on the server that is sent in chunks. */
+interface SentInChunks extends ChunkedUpload {
+  /** How many chunks the server has confirmed. They are sent in their order. */
+  confirmed: number
+}
 
 export interface UploadRequest {
   id: number
   files: File[]
   /** The share sent so far, from 0 to 1. Null while it waits for the requests before it. */
   sent: number | null
-  /** The unfinished upload on the server, when the file is sent in chunks. */
-  chunkedUpload?: string
-  /** That upload has all of the file already: only completing it is left. Kept over a hold when the queue was full. */
-  arrived?: boolean
+  /**
+   * The upload on the server, once a file that is sent in chunks was started. Kept over a hold, so that the sending goes on
+   * with the first chunk that wasn't confirmed.
+   */
+  chunked?: SentInChunks
 }
 
-/** Why sending stopped. No file of the first request was accepted, and everything is kept until the user decides. */
+/** Why sending stopped. As far as is known, no file of the first request was accepted, and everything is kept until the user decides. */
 export interface Hold {
   reason: 'queue-full' | 'unreachable' | 'refused'
   /** The server's own words, if it gave any. */
@@ -42,7 +51,7 @@ export interface UploadQueue {
   add(files: File[]): void
   /** Goes on after a hold. */
   retry(): void
-  /** Gives up the files that a hold keeps, also what the server has of them. */
+  /** Gives up the files that a hold keeps, also their unfinished uploads on the server. One that was accepted, although the answer got lost, stays. */
   discard(): void
   dismissResults(): void
 }
@@ -78,9 +87,19 @@ const isLarge = (files: File[]) => files.length === 1 && files[0]!.size > SPLIT_
 const isTooLarge = (error: ApiError, files: File[]) =>
   error.status === 413 && (!isLarge(files) || error.type === '/problems/payload-too-large')
 
+/** The share of a request's file that the server has confirmed; null for none. */
+const confirmedShare = ({ files, chunked }: UploadRequest) =>
+  chunked && chunked.confirmed > 0 ? Math.min((chunked.confirmed * chunked.chunk_size) / files[0]!.size, 1) : null
+
+/** Whether another try may help: the connection broke, the server failed, or something in between answered in its place. */
+const isInterruption = (error: unknown) => !(error instanceof ApiError) || error.status >= 500 || !error.fromServer
+
+/** Whether the server doesn't know a chunked upload any more, usually because it has expired. */
+const isGone = (error: unknown) => error instanceof ApiError && error.status === 404 && error.fromServer
+
 function holdFor(error: unknown): Hold {
   if (!(error instanceof ApiError)) return { reason: 'unreachable', detail: null, retryAt: 0 }
-  const full = error.status === 429
+  const full = error.status === 429 && error.fromServer
   const wait = error.retryAfter ?? (full ? DEFAULT_WAIT_S : 0)
   return { reason: full ? 'queue-full' : 'refused', detail: error.detail, retryAt: Date.now() + wait * 1000 }
 }
@@ -113,39 +132,82 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
     change({ requests: state.requests.map((r) => (r.id === id ? { ...r, ...changed } : r)) })
 
   /** Gives up an unfinished upload on the server. When that fails, it expires there. */
-  function giveUp(chunkedUpload: string) {
-    const discard = async () => api().discardChunkedUpload(chunkedUpload)
+  function giveUp(uploadId: string) {
+    const discard = async () => api().discardChunkedUpload(uploadId)
     // Nothing the user has to know or do.
     givenUp = Promise.all([givenUp, discard().catch(() => {})])
   }
 
-  async function send({ id, files, chunkedUpload, arrived }: UploadRequest) {
-    const progress = (sent: number) => update(id, { sent })
-    if (!arrived) progress(0)
-    if (!isLarge(files)) return api().upload(files, progress)
-    const file = files[0]!
-    if (chunkedUpload && arrived) return api().completeChunkedUpload(chunkedUpload, file)
-    // It is sent from the beginning.
-    if (chunkedUpload) giveUp(chunkedUpload)
-    // Their number is limited: those given up must have freed their places.
-    await givenUp
-    const uploadId = await sendChunks(file, progress, (started) => update(id, { chunkedUpload: started }))
-    update(id, { sent: 1, arrived: true })
-    return api().completeChunkedUpload(uploadId, file)
+  /** Makes a request, and again after each pause while it is interrupted. */
+  async function persistently<T>(request: (api: Api) => Promise<T>): Promise<T> {
+    for (const pause of RETRY_PAUSES_S) {
+      const current = api()
+      try {
+        return await request(current)
+      } catch (error) {
+        if (!isInterruption(error)) throw error
+      }
+      await new Promise((resolve) => setTimeout(resolve, pause * 1000))
+    }
+    return request(api())
   }
 
-  /** Sends all of a file in chunks, and returns the ID of the upload, which is still to be completed. `onStart` gets it before the first chunk. */
-  async function sendChunks(file: File, progress: (sent: number) => void, onStart: (id: string) => void): Promise<string> {
-    const { id, chunk_size, chunks } = await api().startChunkedUpload(file)
-    onStart(id)
-    for (let i = 0; i < chunks; i++) {
-      const start = i * chunk_size
-      const chunk = file.slice(start, start + chunk_size, 'application/octet-stream')
-      const report = (share: number) => progress((start + share * chunk.size) / file.size)
-      await api().sendChunk(id, i + 1, chunk, report)
-      report(1)
+  async function send(request: UploadRequest): Promise<UploadResult> {
+    const { id, files } = request
+    if (isLarge(files)) return sendInChunks(request)
+    const progress = (sent: number) => update(id, { sent })
+    progress(0)
+    return api().upload(files, progress)
+  }
+
+  /** Sends the chunks of a large file that the server hasn't confirmed yet, and completes the upload. */
+  async function sendInChunks(request: UploadRequest): Promise<UploadResult> {
+    const { id, files } = request
+    const file = files[0]!
+    let { chunked } = request
+    const keep = (changed: SentInChunks | undefined) => {
+      chunked = changed
+      update(id, { chunked, sent: confirmedShare({ ...request, chunked }) ?? 0 })
     }
-    return id
+    keep(chunked)
+    for (let again = false; ; again = true) {
+      try {
+        // The number of unfinished ones is limited: those given up must have freed their places.
+        if (!chunked) await givenUp
+        const upload = chunked ?? { ...(await api().startChunkedUpload(file)), confirmed: 0 }
+        keep(upload)
+        return await sendRest(upload, file, (sent) => update(id, { sent }), keep)
+      } catch (error) {
+        if (!isGone(error)) throw error
+        keep(undefined)
+        // It starts again by itself only once: on a connection too slow for the time an upload has, it would never end.
+        if (again) throw error
+      }
+    }
+  }
+
+  /** `keep` gets the upload after each chunk: with one more confirmed, or as it was when the chunk failed. */
+  async function sendRest(
+    upload: SentInChunks,
+    file: File,
+    progress: (sent: number) => void,
+    keep: (upload: SentInChunks) => void,
+  ): Promise<UploadResult> {
+    const { id, chunk_size, chunks } = upload
+    for (let { confirmed } = upload; confirmed < chunks; confirmed++) {
+      const start = confirmed * chunk_size
+      const chunk = file.slice(start, start + chunk_size, 'application/octet-stream')
+      await persistently(async (api) => {
+        try {
+          await api.sendChunk(id, confirmed + 1, chunk, (share) => progress((start + share * chunk.size) / file.size))
+        } catch (error) {
+          keep({ ...upload, confirmed })
+          throw error
+        }
+      })
+      keep({ ...upload, confirmed: confirmed + 1 })
+    }
+    return persistently((api) => api.completeChunkedUpload(id, file))
   }
 
   async function run() {
@@ -168,13 +230,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
           else change({ requests: rest, results: [...state.results, { file: files[0]!.name, error: { type: 'file_too_large' } }] })
           continue
         }
-        const held = holdFor(error)
-        // Only with a full queue does the server surely keep the chunks. Otherwise the file is sent again.
-        const requests = state.requests.map((r) => {
-          const arrived = held.reason === 'queue-full' && r.arrived
-          return { ...r, sent: arrived ? 1 : null, arrived }
-        })
-        change({ held, requests })
+        change({ held: holdFor(error), requests: state.requests.map((r) => ({ ...r, sent: confirmedShare(r) })) })
       }
     }
     stopAsking()
@@ -196,7 +252,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
       void run()
     },
     discard() {
-      for (const { chunkedUpload } of state.requests) if (chunkedUpload) giveUp(chunkedUpload)
+      for (const { chunked } of state.requests) if (chunked) giveUp(chunked.id)
       change({ held: null, requests: [] })
     },
     dismissResults: () => change({ results: [] }),

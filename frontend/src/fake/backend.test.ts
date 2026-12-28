@@ -554,7 +554,44 @@ describe('uploads in chunks', () => {
     const path = `/observations/${observations[0]!.id}`
     expect(await (await get(path)).json()).toMatchObject({ uploaded_at: expect.stringMatching(/^2026-12-01T12:30:/) })
     expect(new Uint8Array(await (await get(`${path}/media`)).arrayBuffer())).toEqual(new Uint8Array(await file.arrayBuffer()))
-    expect((await complete(upload.id)).status).toBe(404)
+  })
+
+  test('completing can be repeated until the upload expires, each time with a new edit token', async () => {
+    Object.assign(backend.state.limits, { unfinishedPerAlliance: 1, queuePerAlliance: 1 })
+    const file = mp4File('a.mp4')
+    const { id } = await started(file)
+    await send(id, 1, file, 0, 40)
+    await send(id, 2, file, 40)
+    const completed = async () => (await (await complete(id)).json()) as UploadResult
+    const first = await completed()
+
+    const again = await completed()
+
+    expect(again.observations).toEqual(first.observations)
+    const path = `/observations/${first.observations[0]!.id}`
+    const remove = async (token: string) => (await get(path, token, { method: 'DELETE' })).status
+    expect(await remove(first.edit_token!)).toBe(401)
+    // It isn't unfinished any more.
+    expect((await send(id, 1, file, 0, 40)).status).toBe(404)
+    expect((await discard(id)).status).toBe(404)
+    backend.state.limits.queuePerAlliance = 30
+    expect((await start({ file: 'a', size: 5 })).status).toBe(201)
+
+    backend.clock.advance(29 * 60_000)
+    const last = await completed()
+    expect(last.observations).toEqual([{ ...first.observations[0], status: 'done' }])
+    backend.clock.advance(60_000)
+    expect((await complete(id)).status).toBe(404)
+    expect(await remove(last.edit_token!)).toBe(204)
+  })
+
+  test('completing gets a 404 once the observation was deleted', async () => {
+    const file = pngFile('a')
+    const { id } = await started(file)
+    await send(id, 1, file, 0)
+    const { edit_token, observations } = (await (await complete(id)).json()) as UploadResult
+    expect((await get(`/observations/${observations[0]!.id}`, edit_token, { method: 'DELETE' })).status).toBe(204)
+    expect((await complete(id)).status).toBe(404)
   })
 
   test('a chunk of another size or number is a 400, another alliance gets a 404, an edit token a 403', async () => {

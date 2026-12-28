@@ -165,9 +165,15 @@ export async function takeFiles(state: State, allianceId: string, files: File[],
     observation.job = { startsAt: Math.max(now.getTime() + WAIT_MS, free) }
     state.observations.push(observation)
   }
-  const editToken = `uwe_fake${ulid(now)}`
-  state.tokens.set(editToken, { allianceId, role: 'edit', covers: added.map((o) => o.id) })
+  const editToken = newEditToken(state, allianceId, added.map((o) => o.id), now)
   return { status: 202, result: { edit_token: editToken, observations: results } }
+}
+
+/** A new token that may change the observations with these IDs. */
+export function newEditToken(state: State, allianceId: string, covers: string[], now: Date): string {
+  const token = `uwe_fake${ulid(now)}`
+  state.tokens.set(token, { allianceId, role: 'edit', covers })
+  return token
 }
 
 /**

@@ -12,13 +12,14 @@ import styles from './UploadProgress.module.scss'
 const countFiles = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 
 /** One request: the files it carries, and how much of them was sent. */
-function RequestProgress({ files, sent, held }: UploadRequest & { held: boolean }) {
+function RequestProgress({ files, sent, held }: UploadRequest & { held: Hold | null }) {
   const name = files.length > 1 ? `${files[0]!.name} and ${files.length - 1} more` : files[0]!.name
   const percent = Math.floor((sent ?? 0) * 100)
   const step = () => {
     if (sent === null) return 'Not sent yet'
     if (percent < 100) return `${percent}% sent`
-    return held ? 'Sent, waiting for room in the queue' : 'Sent, checking the files…'
+    if (!held) return 'Sent, checking the files…'
+    return held.reason === 'queue-full' ? 'Sent, waiting for room in the queue' : 'Sent, but not confirmed yet'
   }
   return (
     <li className={styles.request}>
@@ -121,7 +122,7 @@ export function UploadProgress() {
       {requests.length > 0 && (
         <ul className={styles.list}>
           {requests.map((request) => (
-            <RequestProgress key={request.id} {...request} held={held !== null} />
+            <RequestProgress key={request.id} {...request} held={held} />
           ))}
         </ul>
       )}

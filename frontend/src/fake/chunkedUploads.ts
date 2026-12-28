@@ -3,15 +3,16 @@
 import type { ChunkedUpload } from '../api/types'
 import { ulid } from './ids'
 import type { State, StoredChunkedUpload } from './state'
-import { queueFull, takeFiles, type Refusal, type UploadAnswer } from './uploads'
+import { newEditToken, queueFull, takeFiles, type Refusal, type UploadAnswer } from './uploads'
 
 const badRequest = (detail: string): Refusal => ({ status: 400, type: 'bad-request', detail })
 const NOT_FOUND: Refusal = { status: 404, type: 'not-found', detail: 'The alliance has no such unfinished upload.' }
 
 const chunksOf = ({ size, chunkSize }: StoredChunkedUpload) => Math.ceil(size / chunkSize)
 /** Those that haven't expired. */
-const unfinished = ({ chunkedUploads, limits }: State, now: Date) =>
+const known = ({ chunkedUploads, limits }: State, now: Date) =>
   chunkedUploads.filter((u) => now.getTime() < u.activeAt.getTime() + limits.unfinishedMinutes * 60_000)
+const unfinished = (state: State, now: Date) => known(state, now).filter((u) => !u.observationId)
 const find = (state: State, allianceId: string, id: unknown, now: Date) =>
   unfinished(state, now).find((u) => u.id === id && u.allianceId === allianceId)
 const end = (state: State, upload: StoredChunkedUpload) => {
@@ -87,9 +88,25 @@ export function discardChunkedUpload(state: State, allianceId: string, id: unkno
   return { status: 204 }
 }
 
+/** The answer to completing an accepted upload again: the same observation, with a new edit token in place of the old one. */
+function completeAgain(state: State, allianceId: string, id: unknown, now: Date): UploadAnswer {
+  const upload = known(state, now).find((u) => u.id === id && u.allianceId === allianceId)
+  const observation = state.observations.find((o) => o.id === upload?.observationId)
+  if (!observation) return NOT_FOUND
+  for (const [token, { covers }] of state.tokens) if (covers?.includes(observation.id)) state.tokens.delete(token)
+  const { file_name: file, kind, status } = observation
+  return {
+    status: 202,
+    result: {
+      edit_token: newEditToken(state, allianceId, [observation.id], now),
+      observations: [{ file, id: observation.id, kind, status, duplicate: false, editable: true }],
+    },
+  }
+}
+
 export async function completeChunkedUpload(state: State, allianceId: string, id: unknown, now: Date): Promise<UploadAnswer> {
   const upload = find(state, allianceId, id, now)
-  if (!upload) return NOT_FOUND
+  if (!upload) return completeAgain(state, allianceId, id, now)
   const numbers = Array.from({ length: chunksOf(upload) }, (_, i) => i + 1)
   const missing = numbers.filter((number) => !upload.chunks.has(number))
   if (missing.length > 0) {
@@ -102,7 +119,13 @@ export async function completeChunkedUpload(state: State, allianceId: string, id
   }
   const file = new File(numbers.map((number) => upload.chunks.get(number)!), upload.file)
   const answer = await takeFiles(state, allianceId, [file], now, upload.startedAt)
-  // With a full queue, only this last step has to be repeated.
-  if (answer.status !== 429) end(state, upload)
+  const accepted = answer.status === 202 ? answer.result.observations.find((o) => o.editable) : undefined
+  if (accepted) {
+    upload.observationId = accepted.id
+    upload.chunks.clear()
+  } else if (answer.status !== 429) {
+    // With a full queue, only this last step has to be repeated.
+    end(state, upload)
+  }
   return answer
 }

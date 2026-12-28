@@ -57,8 +57,8 @@ type UnfinishedLimits struct {
 	Expiry time.Duration
 }
 
-// activeSince is the time after which an upload must have been active to be
-// unfinished at now.
+// activeSince is the time after which an upload must have been active not to
+// have expired at now.
 func (l UnfinishedLimits) activeSince(now time.Time) time.Time {
 	return now.Add(-l.Expiry)
 }
@@ -93,8 +93,9 @@ func (s *Store) StartChunked(ctx context.Context, allianceID string, u ChunkedUp
 			return fmt.Errorf("locking the chunked uploads: %w", err)
 		}
 		var own, total int
-		if err := tx.QueryRow(ctx,
-			"SELECT count(*) FILTER (WHERE alliance_id = $1), count(*) FROM chunked_uploads WHERE active_at > $2",
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*) FILTER (WHERE alliance_id = $1), count(*) FROM chunked_uploads
+			WHERE active_at > $2 AND observation_id IS NULL`,
 			allianceID, s.unfinished.activeSince(u.StartedAt),
 		).Scan(&own, &total); err != nil {
 			return fmt.Errorf("counting chunked uploads: %w", err)
@@ -122,7 +123,7 @@ func (s *Store) Chunked(ctx context.Context, allianceID, id string, now time.Tim
 	u := ChunkedUpload{ID: id}
 	err := s.pool.QueryRow(ctx, `
 		SELECT file_name, size, chunk_size, started_at, received
-		FROM chunked_uploads WHERE id = $1 AND alliance_id = $2 AND active_at > $3`,
+		FROM chunked_uploads WHERE id = $1 AND alliance_id = $2 AND active_at > $3 AND observation_id IS NULL`,
 		id, allianceID, s.unfinished.activeSince(now),
 	).Scan(&u.FileName, &u.Size, &u.ChunkSize, &u.StartedAt, &u.Received)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -136,11 +137,11 @@ func (s *Store) Chunked(ctx context.Context, allianceID, id string, now time.Tim
 
 // ChunkReceived records that a chunk of the alliance's unfinished upload id
 // arrived whole at now and is in place. It may have arrived before. ErrNotFound
-// means that the upload has ended or expired.
+// means that the upload was completed, has ended or expired.
 func (s *Store) ChunkReceived(ctx context.Context, allianceID, id string, number int, now time.Time) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE chunked_uploads SET received = array_append(array_remove(received, $3), $3), active_at = $4
-		WHERE id = $1 AND alliance_id = $2 AND active_at > $5`,
+		WHERE id = $1 AND alliance_id = $2 AND active_at > $5 AND observation_id IS NULL`,
 		id, allianceID, number, now, s.unfinished.activeSince(now))
 	if err != nil {
 		return fmt.Errorf("recording a chunk: %w", err)
@@ -151,10 +152,32 @@ func (s *Store) ChunkReceived(ctx context.Context, allianceID, id string, number
 	return nil
 }
 
+// CompletedAgain returns the observation that the alliance's upload id became,
+// with the status it has now. The edit token with the SHA-256 editTokenHash
+// replaces the one that covered it. ErrNotFound means that the upload isn't
+// completed, that it has expired at now, or that its observation was deleted.
+func (s *Store) CompletedAgain(ctx context.Context, allianceID, id string, now time.Time, editTokenHash []byte) (fileName string, q Queued, err error) {
+	q.Editable = true
+	err = s.pool.QueryRow(ctx, `
+		UPDATE edit_tokens t SET token_hash = $4
+		FROM chunked_uploads u JOIN observations o ON o.id = u.observation_id
+		WHERE u.id = $1 AND u.alliance_id = $2 AND u.active_at > $3 AND t.id = o.edit_token_id
+		RETURNING o.file_name, o.id, o.kind, o.status`,
+		id, allianceID, s.unfinished.activeSince(now), editTokenHash,
+	).Scan(&fileName, &q.ID, &q.Kind, &q.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", Queued{}, ErrNotFound
+	}
+	if err != nil {
+		return "", Queued{}, fmt.Errorf("completing an upload again: %w", err)
+	}
+	return fileName, q, nil
+}
+
 // Unfinished returns which of the chunked upload ids are unfinished, of any
 // alliance. Expired ones are among them until EndExpired removes them.
 func (s *Store) Unfinished(ctx context.Context, ids []string) (map[string]bool, error) {
-	return s.existing(ctx, "SELECT id FROM chunked_uploads WHERE id = ANY($1)", ids)
+	return s.existing(ctx, "SELECT id FROM chunked_uploads WHERE id = ANY($1) AND observation_id IS NULL", ids)
 }
 
 // EndExpired removes the uploads that have expired at now, of all alliances.
@@ -171,11 +194,12 @@ func (s *Store) EndExpired(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// EndChunked removes the alliance's unfinished upload id. The caller deletes
-// its chunks.
+// EndChunked removes the alliance's upload id if it is unfinished. A completed
+// one stays until it expires, for CompletedAgain. The caller deletes the chunks
+// of either.
 func (s *Store) EndChunked(ctx context.Context, allianceID, id string) error {
 	if _, err := s.pool.Exec(ctx,
-		"DELETE FROM chunked_uploads WHERE id = $1 AND alliance_id = $2", id, allianceID,
+		"DELETE FROM chunked_uploads WHERE id = $1 AND alliance_id = $2 AND observation_id IS NULL", id, allianceID,
 	); err != nil {
 		return fmt.Errorf("ending a chunked upload: %w", err)
 	}

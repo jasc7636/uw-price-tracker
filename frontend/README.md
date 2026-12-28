@@ -21,7 +21,8 @@ There are no accounts: an alliance's link carries its token in the fragment
   this device with their edit tokens (`uw.editTokens`). Only
   `src/access/tokenStore.ts` touches them. Other tabs follow through the
   `storage` event.
-- **A 401** marks the alliance invalid. It stays stored, and the landing page
+- **A 401** of the server marks the alliance invalid; one of something in front of it
+  doesn't. The alliance stays stored, and the landing page
   tells the user to ask for the new link. A 401 to an edit token doesn't: it
   means that every upload the token covered was deleted.
 - **Without an alliance whose link works**, every page except `/new` leads to
@@ -108,16 +109,24 @@ the user navigates. Pages use it through `useUploads()`.
   requests well under the server's limit of 100 MB. The sizes are in `sizes.ts`.
 - **A file over 80 MB is sent in chunks,** whatever its type: a request to start,
   one for each chunk of the size that the server says, and one to complete it. It
-  is one entry with one progress bar over all chunks. When the queue is full at
-  the end, "Retry" only completes it, because the server keeps the chunks. After
-  any other failure it sends the file from the beginning. A `413` to a chunk is
-  such a failure: it comes from something in front of the server. "Discard" gives
-  up the unfinished upload on the server too, and so does "Retry" when it starts
-  again, because their number is limited. If that call fails, nothing is shown: the
-  upload expires.
+  is one entry with one progress bar over all chunks. "Discard" gives
+  up the unfinished upload on the server too, because their number is limited. If
+  that call fails, nothing is shown: the upload expires.
+- **When a large file is interrupted:** a chunk, or completing, is tried again by itself
+  after 2, 5 and 15 seconds when the connection broke or the server answered with a
+  `5xx`. The same goes for any answer that isn't from the server but from something in
+  front of it, whatever its status. After the last try the sending
+  stops, and "Retry" goes on with the first chunk that the server hasn't confirmed, or
+  only completes the upload. When the upload has expired (`404`), the file is sent
+  from the beginning without asking, but only once until the next "Retry". The upload
+  is kept in memory only, so after a reload a file starts from the beginning.
+- **When the answer to completing got lost,** completing again gives the same upload with
+  a new edit token, so the uploader can still edit it. "Discard" after a lost answer
+  can't take back an upload that the server has accepted: it stays in the alliance's
+  uploads, and only an admin can change or delete it.
 - **When a request fails:** files that are too large together (`413`) are sent
   again in halves. A full queue (`429`) or a failed request stops the sending and keeps the files until
-  the user retries or discards them. Nothing is retried by itself.
+  the user retries or discards them. Only chunks and completing are retried by themselves.
 - **Edit tokens:** each answer adds an entry to `uw.editTokens`: the alliance,
   the token, and the request's uploads with `editable`. Duplicates are not
   editable; a file this device uploaded before keeps its first entry. Uploads

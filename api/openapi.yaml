@@ -29,7 +29,8 @@ info:
       `403`: valid token without permission for the operation.
     - Edit tokens never expire and are not affected by
       `POST /alliances/links:rotate`. They stop working only when all
-      observations they cover are deleted.
+      observations they cover are deleted, or when completing a chunked
+      upload is repeated: the new edit token replaces the first one.
     - Admin tokens are stored as SHA-256 hashes only. Member tokens are
       stored encrypted (key from an environment variable) so that
       `GET /alliances` can show the member link again. Edit tokens are
@@ -358,6 +359,8 @@ paths:
       description: |
         Deletes the unfinished upload and its chunks. It doesn't count
         towards the limits any more, and its ID is unknown from then on.
+        An upload whose file was accepted isn't unfinished any more, so it
+        gets a `404`; delete its observation instead.
       x-roles: [member, admin]
       responses:
         '204':
@@ -424,10 +427,16 @@ paths:
         with one file in it. The upload time of the observation is the time
         the upload was started.
 
-        The upload ends once the file is accepted, refused (`400`, `413`
-        or `415`) or a duplicate. Its ID is unknown from then on. After any
-        other answer, such as `409` or `429`, the chunks are kept and the
-        request can be repeated.
+        Once the file is accepted, the upload takes no more chunks and
+        doesn't count towards the limits. Until it expires, the request can
+        be repeated in case the answer got lost. It then gives the same
+        observation, still editable, with a new `edit_token` in place of
+        the first one, which stops working.
+
+        The upload ends when the file is refused (`400`, `413` or `415`) or
+        a duplicate. Its ID is unknown from then on. After any other
+        answer, such as `409` or `429`, the chunks are kept and the request
+        can be repeated.
       x-roles: [member, admin]
       responses:
         '202':
