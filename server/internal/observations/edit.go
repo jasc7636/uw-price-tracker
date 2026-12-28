@@ -306,6 +306,11 @@ func loadValues(ctx context.Context, tx pgx.Tx, observationID string) (map[strin
 func (s *Store) Delete(ctx context.Context, allianceID, id string, editToken int64) (string, error) {
 	var mediaPath *string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The queue functions lock a job before its observation. The other way
+		// round would be a deadlock with a worker.
+		if _, err := tx.Exec(ctx, "SELECT FROM jobs WHERE observation_id = $1 AND alliance_id = $2 FOR UPDATE", id, allianceID); err != nil {
+			return fmt.Errorf("locking the job of %s: %w", id, err)
+		}
 		o, err := lockCovered(ctx, tx, allianceID, id, editToken)
 		if err != nil {
 			return err

@@ -186,12 +186,28 @@ func (s *Store) ReplaceAdminToken(ctx context.Context, allianceID string) (strin
 // observations with their readings and jobs, its edit tokens and its turn in
 // the queue. Its media files are the caller's to remove, after this returns.
 func (s *Store) DeleteAlliance(ctx context.Context, allianceID string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM alliances WHERE id = $1", allianceID)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Keeps uploads from adding jobs. NO KEY, because a worker that holds a
+		// job may still have to store the alliance's turn, which refers to this row.
+		if _, err := tx.Exec(ctx, "SELECT FROM alliances WHERE id = $1 FOR NO KEY UPDATE", allianceID); err != nil {
+			return fmt.Errorf("locking the alliance: %w", err)
+		}
+		// The queue functions lock a job before its observation. Deleting the
+		// alliance alone would lock them the other way round: a deadlock.
+		if _, err := tx.Exec(ctx, "SELECT FROM jobs WHERE alliance_id = $1 ORDER BY id FOR UPDATE", allianceID); err != nil {
+			return fmt.Errorf("locking its jobs: %w", err)
+		}
+		tag, err := tx.Exec(ctx, "DELETE FROM alliances WHERE id = $1", allianceID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrUnknownAlliance
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("deleting alliance %s: %w", allianceID, err)
-	}
-	if tag.RowsAffected() != 1 {
-		return fmt.Errorf("deleting alliance %s: %w", allianceID, ErrUnknownAlliance)
 	}
 	return nil
 }

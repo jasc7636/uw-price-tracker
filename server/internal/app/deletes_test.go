@@ -1,10 +1,14 @@
 package app_test
 
 import (
+	"context"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestDeletingAnObservationRemovesItsReadingsAndFile(t *testing.T) {
@@ -71,5 +75,64 @@ func TestAnObservationCanBeDeletedWhileItIsProcessed(t *testing.T) {
 	}
 	if l := h.prices(a.memberToken(), ""); len(l.Prices) != 0 {
 		t.Errorf("prices = %+v, want none", l.Prices)
+	}
+}
+
+// The queue functions lock a job before its observation. A deletion that locks
+// them the other way round ends in a deadlock with a worker.
+func TestDeletingWhileAWorkerSavesItsResult(t *testing.T) {
+	for name, path := range map[string]func(id string) string{
+		"the observation": func(id string) string { return "/observations/" + id },
+		"the alliance":    func(string) string { return "/alliances" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			h := newHarness(t)
+			a := h.createAlliance("Northern Traders")
+			id := h.uploadOne(a.memberToken(), pngFile("shot.png"))
+			w := h.worker()
+			job := w.mustClaim()
+
+			// The worker's transaction has locked the job, as complete_job does
+			// first, when the deletion starts.
+			if _, err := w.conn.Exec(ctx, "BEGIN"); err != nil {
+				t.Fatal(err)
+			}
+			w.extend(job, time.Minute)
+			deleted := make(chan response, 1)
+			go func() { deleted <- h.do(request{method: "DELETE", path: path(id), bearer: a.adminToken()}) }()
+			h.waitForBlockedQuery(ctx)
+			done, err := w.completeUnchecked(job, resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 120, 0.95)))
+			if err != nil || !done {
+				t.Errorf("complete_job = %v, %v; want true", done, err)
+			}
+			if _, err := w.conn.Exec(ctx, "COMMIT"); err != nil {
+				t.Errorf("committing the worker's result: %v", err)
+			}
+
+			if r := <-deleted; r.status != http.StatusNoContent {
+				t.Errorf("DELETE: status %d, body %s; want 204", r.status, r.body)
+			}
+		})
+	}
+}
+
+// waitForBlockedQuery returns once a query on the test's database waits for a
+// lock that another transaction holds.
+func (h *harness) waitForBlockedQuery(ctx context.Context) {
+	h.t.Helper()
+	conn, err := pgx.Connect(ctx, h.dbURL)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	for blocked := false; !blocked; time.Sleep(5 * time.Millisecond) {
+		if err := conn.QueryRow(ctx, `
+			SELECT EXISTS (SELECT FROM pg_stat_activity
+			               WHERE datname = current_database() AND wait_event_type = 'Lock')`,
+		).Scan(&blocked); err != nil {
+			h.t.Fatalf("waiting for a blocked query: %v", err)
+		}
 	}
 }
