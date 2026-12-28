@@ -6,6 +6,10 @@ import { askBeforeClosing } from '../lib/askBeforeClosing'
 
 /** The most files the server takes in one request. */
 const MAX_FILES = 20
+/** Files added together that have more bytes than this in total are split by size too, not only by number. */
+const SPLIT_ABOVE_BYTES = 80_000_000
+/** The most bytes in one batch when they are split by size. A larger file is sent alone. */
+const MAX_BATCH_BYTES = 50_000_000
 /** Waited after a full queue when the server doesn't say how long. */
 const DEFAULT_WAIT_S = 30
 
@@ -47,6 +51,25 @@ export interface UploadQueue {
 let lastId = 0
 const requestOf = (files: File[]): UploadRequest => ({ id: ++lastId, files, sent: null })
 
+/** Groups files that were added together into those of each request, in their order. */
+function batchesOf(files: File[]): File[][] {
+  const total = files.reduce((sum, { size }) => sum + size, 0)
+  const maxBytes = total > SPLIT_ABOVE_BYTES ? MAX_BATCH_BYTES : Infinity
+  const batches: File[][] = []
+  let bytes = 0
+  for (const file of files) {
+    const batch = batches.at(-1)
+    if (batch && batch.length < MAX_FILES && bytes + file.size <= maxBytes) {
+      batch.push(file)
+      bytes += file.size
+    } else {
+      batches.push([file])
+      bytes = file.size
+    }
+  }
+  return batches
+}
+
 function holdFor(error: unknown): Hold {
   if (!(error instanceof ApiError)) return { reason: 'unreachable', detail: null, retryAt: 0 }
   const full = error.status === 429
@@ -55,8 +78,8 @@ function holdFor(error: unknown): Hold {
 }
 
 /**
- * Sends files to an alliance, 20 per request and one request after another,
- * and records the edit tokens. It belongs to no page: it goes on while the
+ * Sends files to an alliance, in batches and one request after another, and
+ * records the edit tokens. It belongs to no page: it goes on while the
  * user navigates, and closing the tab meanwhile asks first.
  */
 export function createUploadQueue(allianceId: string, tokenStore: TokenStore): UploadQueue {
@@ -112,9 +135,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
       return () => listeners.delete(listener)
     },
     add(files) {
-      const added: UploadRequest[] = []
-      for (let i = 0; i < files.length; i += MAX_FILES) added.push(requestOf(files.slice(i, i + MAX_FILES)))
-      change({ requests: [...state.requests, ...added] })
+      change({ requests: [...state.requests, ...batchesOf(files).map(requestOf)] })
       void run()
     },
     retry() {

@@ -275,6 +275,78 @@ test.each(REJECTED)('%s is explained, also when no other file was sent', async (
   expect(editTokens()).toEqual([])
 })
 
+const MB = 1_000_000
+
+/** Files that say they have these sizes in bytes. What is really sent stays small. */
+const filesOfSizes = (...sizes: number[]) =>
+  files(sizes.length).map((file, i) => Object.defineProperty(file, 'size', { value: sizes[i] }))
+
+/** Uploads files of these sizes together, and returns the numbers of the files in each request. */
+async function requestsFor(sizes: number[]) {
+  const { user, backend } = openAsMember('/uploads')
+  backend.state.limits.queuePerAlliance = 100
+  const sent: number[][] = []
+  holdUploads(async (request) => {
+    const parts = (await request.formData()).getAll('files') as File[]
+    sent.push(parts.map((file) => Number(file.name.match(/\d+/)![0])))
+  })
+  await user.upload(picker(), filesOfSizes(...sizes))
+  await screen.findByText(sizes.length === 1 ? '1 file uploaded.' : `${sizes.length} files uploaded.`)
+  return sent
+}
+
+/** The numbers from `first` to `last`. */
+const range = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i)
+
+test.each<[string, number[], number[][]]>([
+  ['80 MB in total go in one request', [30 * MB, 30 * MB, 20 * MB], [[1, 2, 3]]],
+  ['a byte more than 80 MB is split', [30 * MB, 30 * MB, 20 * MB + 1], [[1], [2], [3]]],
+  ['a batch has up to 50 MB', [20 * MB, 30 * MB, 25 * MB, 25 * MB], [[1, 2], [3, 4]]],
+  ['a batch never has a byte more than 50 MB', [20 * MB, 30 * MB + 1, 25 * MB, 25 * MB], [[1], [2], [3, 4]]],
+  ['a file over 50 MB goes alone, and the order stays', [10 * MB, 50 * MB + 1, 10 * MB, 20 * MB], [[1], [2], [3, 4]]],
+  ['a single file over 80 MB goes alone', [150 * MB], [[1]]],
+  ['a batch has up to 20 files', [...Array<number>(21).fill(MB), 45 * MB, 45 * MB], [range(1, 20), [21, 22], [23]]],
+  ['up to 80 MB, more than 20 files are split by their number only', Array<number>(21).fill(3.8 * MB), [range(1, 20), [21]]],
+])('%s', async (_, sizes, expected) => {
+  expect(await requestsFor(sizes)).toEqual(expected)
+})
+
+test('batches are sent one after another, and each upload can be cancelled, whichever batch it was in', async () => {
+  const { user, requests } = openAsMember('/uploads')
+  const { held, answer } = holdAnswer()
+  holdUploads(() => held)
+
+  await user.upload(picker(), filesOfSizes(45 * MB, 45 * MB))
+
+  expect(await screen.findAllByRole('progressbar')).toHaveLength(2)
+  await waitFor(() => expect(sentUploads(requests)).toHaveLength(1))
+  // Long enough for a second request, if it didn't wait for the first.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  expect(sentUploads(requests)).toHaveLength(1)
+  answer()
+  expect(await screen.findByText('2 files uploaded.')).toBeInTheDocument()
+  expect(sentUploads(requests)).toHaveLength(2)
+
+  for (const file of ['shot-1.png', 'shot-2.png']) {
+    await user.click(within(await row(file)).getByRole('button', { name: `Cancel ${file}` }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel the upload' }))
+    await waitFor(async () => expect(within(await myUploads()).queryByRole('listitem', { name: file })).not.toBeInTheDocument())
+  }
+  expect(editTokens()).toEqual([])
+})
+
+test('a batch that is still too large is sent in halves', async () => {
+  const { user, backend, requests } = openAsMember('/uploads')
+  // Each file really has some 40 bytes: two fit, four don't.
+  backend.state.limits.maxRequestBytes = 100
+
+  await user.upload(picker(), filesOfSizes(10 * MB, 10 * MB, 10 * MB, 10 * MB, 45 * MB))
+
+  expect(await screen.findByText('5 files uploaded.')).toBeInTheDocument()
+  // The four together, their halves, and the fifth.
+  expect(sentUploads(requests)).toHaveLength(4)
+})
+
 test('files that are too large together are sent in smaller requests', async () => {
   const { user, backend, requests } = openAsMember('/uploads')
   backend.state.limits.maxRequestBytes = 100

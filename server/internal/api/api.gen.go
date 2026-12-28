@@ -1315,7 +1315,8 @@ type ListRoutesParamsStock string
 type CreateUploadMultipartBody struct {
 	// Files Images (`png`, `jpg`, `webp`) and/or videos (`mp4`, `mov`).
 	// Per-file size, video length and total request size are
-	// limited by server configuration.
+	// limited by server configuration: by default 200 MB,
+	// 180 seconds and 100 MB (1 MB is 1,000,000 bytes).
 	Files []openapi_types.File `json:"files"`
 }
 
@@ -4076,10 +4077,11 @@ var swaggerSpec = []string{
 	"qjKlLDsY3SUv8cHoXuaDUEDpu+LShYhxbQDbGzcyYnbOsQh2q7ibryoxUXT4HtUnubGihHWlrF5C0CGx",
 	"kV8OR34NSwkc18CZXb8ikIoeZt7xvQv2nmyiqPYmGmTOdbFk/s4wOHGhB8J7AOuU1q2rsvAyVJgFL632",
 	"Q6HKSt69NaOScqwo4gmGxgwbEZcXWp/PSwVPbwxqmVelkwtuHNw0Od8FQtVmle2inDh2TzYo3ozFdrKF",
-	"ugA0+H6B/wPna4Z2lb3gjoJG88UBvJ3rS4wyOhZmFzHNyr+L1G9xiZf64+JJHA0QhkZUpygS1vrKBnVq",
-	"Vm/0ZbbTQ24szN9TyrKv4uw2ETP7v5nc0ipV3CO60EFs2Kw20Rn8JxdlRlt8ccyXAIBTrZ9jsVf87t42",
-	"06uLx2LUxOlyQR9vk4/9FZzUp1VZdmQn2gx/Y1z7AERSVJCMNglR7STvTqXR7/AekLjg53d4bQedCbIr",
-	"VKZMxskeX8i9yxG6FP0UfgyieZOQe53WD2snTv0kzDh61InLb3oMIuL1m+v/MwA=",
+	"ugA0+H6B/wPna4Z2lb3gjoJG88UBvJ3rS4wyOhZmFzHNyr+L1G9xiZf64+JJHA0QhkZUpygS1vrKBo3h",
+	"hZcv2P5wyF48Tidq9GDoVUPK3hrhC7Yzgn+lZaMUfAPD4RB9l/ZOp/L1Ro9oO8nkxvL+PQUx++rWbhN3",
+	"s/+bST+tgsc9AhAd54ZZaxOd5H9ygWi0xRfHfAkAONX6OZaMxe/ubTO9ugQtxl6cLhf08TZZ3V/BeX9a",
+	"lWVHAqPN8PfOtY9RJIsF+WqTKNZOFe/UK/0ObxOJy4Z+h5d/0Mki60RlymSc7PGF3LscoWPST+HHIOA3",
+	"ab3Xaf2wdgXVT8KMo0ed6P6mxyBoXr+5/j8DAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -337,13 +337,16 @@ func TestARequestOverTheTotalSizeLimitIsRefusedWithoutReadingItAll(t *testing.T)
 	// Up to the limit is fine.
 	h.uploadOne(a.memberToken(), pngFile("small.png"))
 
-	// By default the limit is 500 MB.
+	// By default the limit is 100 MB.
 	h = newHarness(t)
 	a = h.createAlliance("Northern Traders")
 	declared = &countingReader{r: bytes.NewReader(body)}
 	r = h.do(request{method: "POST", path: "/uploads", bearer: a.memberToken(),
-		reader: declared, contentLength: 500_000_001, header: header})
-	wantProblem(t, r, http.StatusRequestEntityTooLarge)
+		reader: declared, contentLength: 100_000_001, header: header})
+	p = wantProblem(t, r, http.StatusRequestEntityTooLarge)
+	if !strings.Contains(p.Detail, " 100000000 ") {
+		t.Errorf("detail = %q, want the default limit", p.Detail)
+	}
 	if declared.n != 0 {
 		t.Errorf("read %d bytes of a request declared too large, want none", declared.n)
 	}

@@ -60,7 +60,7 @@ type Config struct {
 	// default 200 MB).
 	UploadMaxFileBytes int64
 	// UploadMaxRequestBytes is the largest upload request body accepted, all
-	// files together (UPLOAD_MAX_REQUEST_BYTES, default 500 MB); a larger
+	// files together (UPLOAD_MAX_REQUEST_BYTES, default 100 MB); a larger
 	// request gets 413.
 	UploadMaxRequestBytes int64
 	// UploadMaxDimension is the largest width or height in pixels of an
@@ -165,7 +165,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.UploadMaxFileBytes = int64(maxFile)
-	maxRequest, err := intVar(getenv, "UPLOAD_MAX_REQUEST_BYTES", 500_000_000, 1, 1<<40)
+	maxRequest, err := intVar(getenv, "UPLOAD_MAX_REQUEST_BYTES", 100_000_000, 1, 1<<40)
 	if err != nil {
 		errs = append(errs, err)
 	}

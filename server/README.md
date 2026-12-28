@@ -289,7 +289,7 @@ Environment variables:
 | `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |
 | `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
-| `UPLOAD_MAX_REQUEST_BYTES` | `500000000` | Largest upload request body, all files together; a larger request gets `413`. |
+| `UPLOAD_MAX_REQUEST_BYTES` | `100000000` | Largest upload request body, all files together; a larger request gets `413`. |
 | `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_VIDEO_SECONDS` | `180` | Longest video accepted; longer ones are rejected as `video_too_long`. |
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |

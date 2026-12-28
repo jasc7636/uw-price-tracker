@@ -101,8 +101,12 @@ The alliance page has more for an alliance whose stored role is admin.
 `UploadsProvider` (`src/uploads/`) sits above the pages, so uploads go on while
 the user navigates. Pages use it through `useUploads()`.
 
-- **Sending** (`uploadQueue.ts`, one per alliance): at most 20 files per
-  request, one request after another, over `XMLHttpRequest` for the progress.
+- **Sending** (`uploadQueue.ts`, one per alliance): one request after another,
+  over `XMLHttpRequest` for the progress, each with at most 20 files. Files
+  added together that are over 80 MB in total are sent in batches of at most
+  50 MB, in their order; a file over 50 MB gets a request of its own. This keeps
+  requests well under the server's limit of 100 MB, except for a single file
+  that is larger by itself: it is refused as too large.
   Files that are too large together (`413`) are sent again in halves. A full
   queue (`429`) or a failed request stops the sending and keeps the files until
   the user retries or discards them. Nothing is retried by itself.

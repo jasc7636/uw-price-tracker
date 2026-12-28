@@ -137,7 +137,7 @@ export function seed(now: Date): State {
     creations: [],
     limits: {
       maxFileBytes: 200_000_000,
-      maxRequestBytes: 500_000_000,
+      maxRequestBytes: 100_000_000,
       maxVideoSeconds: 180,
       queuePerAlliance: 30,
       queueTotal: 150,

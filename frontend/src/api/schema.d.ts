@@ -1109,7 +1109,8 @@ export interface operations {
                     /**
                      * @description Images (`png`, `jpg`, `webp`) and/or videos (`mp4`, `mov`).
                      *     Per-file size, video length and total request size are
-                     *     limited by server configuration.
+                     *     limited by server configuration: by default 200 MB,
+                     *     180 seconds and 100 MB (1 MB is 1,000,000 bytes).
                      */
                     files: string[];
                 };
