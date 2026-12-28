@@ -2,6 +2,7 @@ import type {
   Alliance,
   AllianceCreated,
   AllianceLinks,
+  ChunkedUpload,
   City,
   Coverage,
   Item,
@@ -54,6 +55,12 @@ export interface Api {
    * result, also when none is.
    */
   upload(files: File[], onProgress: (sent: number) => void): Promise<UploadResult>
+  /** Starts to upload a file that is too large for one request. Its chunks follow, then the completion. */
+  startChunkedUpload(file: File): Promise<ChunkedUpload>
+  /** Sends the chunk of a started upload with this number, from 1. `onProgress` as in upload(). */
+  sendChunk(uploadId: string, number: number, chunk: Blob, onProgress: (sent: number) => void): Promise<void>
+  /** Ends a started upload of `file` once all its chunks were sent. The result is that of upload(). */
+  completeChunkedUpload(uploadId: string, file: File): Promise<UploadResult>
   /** The address `<img>` and `<video>` load an observation's `media_url` from. The only place a token is in a URL. */
   mediaUrl(path: string): string
 }
@@ -88,6 +95,17 @@ async function errorFrom(response: Response): Promise<ApiError> {
   return new ApiError(problem ?? { type: 'about:blank', title: response.statusText || 'Error', status: response.status }, retryAfter)
 }
 
+/** The result of an upload of `files`, also when none was accepted: then it comes from the reasons in the error. */
+async function uploadResult(files: File[], answer: Promise<Response>): Promise<UploadResult> {
+  try {
+    return (await (await answer).json()) as UploadResult
+  } catch (error) {
+    const result = error instanceof ApiError && rejectedFiles(error, files)
+    if (result) return result
+    throw error
+  }
+}
+
 /** The result of an upload none of whose files was accepted, from the reasons in its error; null for any other error. */
 function rejectedFiles(error: ApiError, files: File[]): UploadResult | null {
   const observations = files.map((file, i): UploadedFile | null => {
@@ -118,11 +136,11 @@ export async function createAlliance(name: string): Promise<AllianceCreated> {
   return (await response.json()) as AllianceCreated
 }
 
-/** A POST over XMLHttpRequest: unlike fetch, it tells how much of the body was sent. */
-function post(url: URL, token: string, body: FormData, onProgress: (sent: number) => void): Promise<Response> {
+/** A request over XMLHttpRequest: unlike fetch, it tells how much of the body was sent. */
+function transmit(method: 'POST' | 'PUT', url: URL, token: string, body: FormData | Blob, onProgress: (sent: number) => void): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', url)
+    xhr.open(method, url)
     xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     xhr.upload.onprogress = ({ lengthComputable, loaded, total }) => {
       if (lengthComputable && total > 0) onProgress(loaded / total)
@@ -133,7 +151,8 @@ function post(url: URL, token: string, body: FormData, onProgress: (sent: number
         const value = xhr.getResponseHeader(name)
         if (value !== null) headers.set(name, value)
       }
-      resolve(new Response(xhr.responseText, { status: xhr.status, statusText: xhr.statusText, headers }))
+      // A 204 must not have a body, not even an empty one.
+      resolve(new Response(xhr.responseText || null, { status: xhr.status, statusText: xhr.statusText, headers }))
     }
     xhr.onerror = xhr.onabort = () => reject(new TypeError('The upload could not be sent.'))
     xhr.send(body)
@@ -217,14 +236,16 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     upload: async (files, onProgress) => {
       const body = new FormData()
       for (const file of files) body.append('files', file)
-      try {
-        return (await (await checked(await post(addressOf('/uploads'), token, body, onProgress))).json()) as UploadResult
-      } catch (error) {
-        const result = error instanceof ApiError && rejectedFiles(error, files)
-        if (result) return result
-        throw error
-      }
+      return uploadResult(files, transmit('POST', addressOf('/uploads'), token, body, onProgress).then(checked))
     },
+    startChunkedUpload: async ({ name, size }) =>
+      (await (await checked(await send('/uploads/chunked', token, 'POST', { file: name, size }))).json()) as ChunkedUpload,
+    sendChunk: async (uploadId, number, chunk, onProgress) => {
+      const path = `/uploads/chunked/${encodeURIComponent(uploadId)}/chunks/${number}`
+      await checked(await transmit('PUT', addressOf(path), token, chunk, onProgress))
+    },
+    completeChunkedUpload: (uploadId, file) =>
+      uploadResult([file], request(`/uploads/chunked/${encodeURIComponent(uploadId)}/complete`, 'POST')),
     mediaUrl: (path) => {
       const url = new URL(path, location.origin)
       url.searchParams.set('token', token)

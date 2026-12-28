@@ -255,13 +255,18 @@ func (s *Store) FindFile(ctx context.Context, allianceID string, hash []byte) (Q
 
 // Existing returns which of the observation ids exist, of any alliance.
 func (s *Store) Existing(ctx context.Context, ids []string) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, "SELECT id FROM observations WHERE id = ANY($1)", ids)
+	return s.existing(ctx, "SELECT id FROM observations WHERE id = ANY($1)", ids)
+}
+
+// existing returns which of the ids sql finds.
+func (s *Store) existing(ctx context.Context, sql string, ids []string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, sql, ids)
 	if err != nil {
-		return nil, fmt.Errorf("looking up observations: %w", err)
+		return nil, fmt.Errorf("looking up ids: %w", err)
 	}
 	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, fmt.Errorf("looking up observations: %w", err)
+		return nil, fmt.Errorf("looking up ids: %w", err)
 	}
 	exist := make(map[string]bool, len(found))
 	for _, id := range found {

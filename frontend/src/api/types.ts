@@ -39,6 +39,8 @@ type UploadQuery = NonNullable<operations['listObservations']['parameters']['que
 /** Narrows the list of uploads. Null and missing are the same: not by this. */
 export type UploadFilter = { [K in 'city' | 'status' | 'cycle' | 'needs_review']?: UploadQuery[K] | null }
 export type UploadResult = S['UploadResult']
+/** A file that is being sent in chunks. */
+export type ChunkedUpload = S['ChunkedUpload']
 export type UploadedFile = S['UploadedFile']
 /** Why an uploaded file wasn't accepted. */
 export type Rejection = NonNullable<UploadedFile['error']>

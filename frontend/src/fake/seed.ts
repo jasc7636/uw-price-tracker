@@ -134,10 +134,12 @@ export function seed(now: Date): State {
       [SEED.secondAdminToken, { allianceId: SEED.secondAlliance.id, role: 'admin' }],
     ]),
     observations,
+    chunkedUploads: [],
     creations: [],
     limits: {
       maxFileBytes: 200_000_000,
       maxRequestBytes: 100_000_000,
+      chunkBytes: 50_000_000,
       maxVideoSeconds: 180,
       queuePerAlliance: 30,
       queueTotal: 150,

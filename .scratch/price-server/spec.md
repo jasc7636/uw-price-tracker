@@ -200,6 +200,7 @@ All limits are environment variables, with these defaults:
 | --- | --- | --- |
 | `UPLOAD_MAX_FILE_BYTES` | 200 MB | Per file; a larger file is rejected as `file_too_large` |
 | `UPLOAD_MAX_REQUEST_BYTES` | 100 MB | All files together; a larger request gets 413 |
+| `UPLOAD_CHUNK_BYTES` | 50 MB | Each chunk of a file sent in chunks; not over the largest request |
 | `UPLOAD_MAX_DIMENSION` | 4096 | Maximum width and height in pixels, for images and videos |
 | `UPLOAD_MAX_VIDEO_SECONDS` | 180 | A longer video is rejected as `video_too_long` |
 | `ALLIANCE_CREATE_MAX_PER_HOUR` | 5 | Alliances one IP address (IPv6: /64 network) may create within an hour |

@@ -300,7 +300,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 
 func TestARequestOverTheTotalSizeLimitIsRefusedWithoutReadingItAll(t *testing.T) {
 	const limit = 64 << 10
-	h := newHarness(t, "UPLOAD_MAX_REQUEST_BYTES", "65536")
+	h := newHarness(t, "UPLOAD_MAX_REQUEST_BYTES", "65536", "UPLOAD_CHUNK_BYTES", "65536")
 	a := h.createAlliance("Northern Traders")
 	big := pngFile("big.png")
 	big.data = append(big.data, make([]byte, 4<<20)...) // within the per-file limit

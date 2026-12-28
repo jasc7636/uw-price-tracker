@@ -15,7 +15,7 @@ const DebugRole = "uw_debug"
 // as hidden. The two tables that hold tokens are granted by column, so a new
 // column of theirs is hidden too.
 const debugGrants = `
-	GRANT SELECT ON observations, readings, jobs, queue_turns, workers, json_schemas, schema_migrations TO ` + DebugRole + `;
+	GRANT SELECT ON observations, readings, jobs, queue_turns, workers, json_schemas, schema_migrations, chunked_uploads TO ` + DebugRole + `;
 	GRANT SELECT (id, name, created_at) ON alliances TO ` + DebugRole + `;
 	GRANT SELECT (id, alliance_id, created_at) ON edit_tokens TO ` + DebugRole
 

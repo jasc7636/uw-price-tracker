@@ -117,6 +117,7 @@ func TestDeletingAnAllianceRemovesAllItsData(t *testing.T) {
 	queued := h.uploadOne(a.memberToken(), pngFile("waiting.png")) // still has its job
 	kept, _ := h.processEditable(other.memberToken(), resultDoc(ocrReading("Lisbon", "Tobacco", 450, 90, 80, 0.95)))
 	keptQueued := h.uploadOne(other.memberToken(), pngFile("waiting.png"))
+	unfinished := h.sendInChunks(a.memberToken(), pngFile("unfinished.png"))
 	if _, err := os.Stat(filepath.Join(h.mediaDir, a.ID)); err != nil {
 		t.Fatalf("the alliance has no media folder before the deletion: %v", err)
 	}
@@ -133,7 +134,7 @@ func TestDeletingAnAllianceRemovesAllItsData(t *testing.T) {
 	})
 	t.Run("the database holds nothing of it", func(t *testing.T) {
 		dump := h.dumpDatabase()
-		for _, s := range []string{a.ID, done, queued} {
+		for _, s := range []string{a.ID, done, queued, unfinished.ID} {
 			if strings.Contains(dump, s) {
 				t.Errorf("the database still mentions %s:\n%s", s, dump)
 			}

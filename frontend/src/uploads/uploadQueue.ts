@@ -3,13 +3,8 @@ import type { TokenStore } from '../access/tokenStore'
 import { ApiError } from '../api/client'
 import type { UploadedFile } from '../api/types'
 import { askBeforeClosing } from '../lib/askBeforeClosing'
+import { MAX_BATCH_BYTES, MAX_FILES, SPLIT_ABOVE_BYTES } from './sizes'
 
-/** The most files the server takes in one request. */
-const MAX_FILES = 20
-/** Files added together that have more bytes than this in total are split by size too, not only by number. */
-const SPLIT_ABOVE_BYTES = 80_000_000
-/** The most bytes in one batch when they are split by size. A larger file is sent alone. */
-const MAX_BATCH_BYTES = 50_000_000
 /** Waited after a full queue when the server doesn't say how long. */
 const DEFAULT_WAIT_S = 30
 
@@ -18,9 +13,14 @@ export interface UploadRequest {
   files: File[]
   /** The share sent so far, from 0 to 1. Null while it waits for the requests before it. */
   sent: number | null
+  /**
+   * The chunked upload on the server that has all of the file already: only
+   * completing it is left, because the queue was full.
+   */
+  arrived?: string
 }
 
-/** Why sending stopped. Nothing of the first request was stored, and everything is kept until the user decides. */
+/** Why sending stopped. No file of the first request was accepted, and everything is kept until the user decides. */
 export interface Hold {
   reason: 'queue-full' | 'unreachable' | 'refused'
   /** The server's own words, if it gave any. */
@@ -70,6 +70,15 @@ function batchesOf(files: File[]): File[][] {
   return batches
 }
 
+const isLarge = (files: File[]) => files.length === 1 && files[0]!.size > SPLIT_ABOVE_BYTES
+
+/**
+ * Whether the files are too large, together or by themselves. The server never
+ * says so about a chunk: then it is something in between that has a lower limit.
+ */
+const isTooLarge = (error: ApiError, files: File[]) =>
+  error.status === 413 && (!isLarge(files) || error.type === '/problems/payload-too-large')
+
 function holdFor(error: unknown): Hold {
   if (!(error instanceof ApiError)) return { reason: 'unreachable', detail: null, retryAt: 0 }
   const full = error.status === 429
@@ -78,8 +87,8 @@ function holdFor(error: unknown): Hold {
 }
 
 /**
- * Sends files to an alliance, in batches and one request after another, and
- * records the edit tokens. It belongs to no page: it goes on while the
+ * Sends files to an alliance, in batches or a large one in chunks, one request
+ * after another, and records the edit tokens. It belongs to no page: it goes on while the
  * user navigates, and closing the tab meanwhile asks first.
  */
 export function createUploadQueue(allianceId: string, tokenStore: TokenStore): UploadQueue {
@@ -92,13 +101,37 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
     listeners.forEach((listener) => listener())
   }
 
-  function send({ id, files }: UploadRequest) {
-    const progress = (sent: number) => change({ requests: state.requests.map((r) => (r.id === id ? { ...r, sent } : r)) })
-    progress(0)
-    // Read for every request: the link may be replaced while the files are sent.
+  /** The API. Asked for before every request: the link may be replaced while the files are sent. */
+  function api() {
     const alliance = tokenStore.read().alliances.find((a) => a.allianceId === allianceId)
     if (!alliance) throw new Error('The alliance was forgotten.')
-    return createAllianceApi(alliance.token, tokenStore).upload(files, progress)
+    return createAllianceApi(alliance.token, tokenStore)
+  }
+
+  const update = (id: number, changed: Partial<UploadRequest>) =>
+    change({ requests: state.requests.map((r) => (r.id === id ? { ...r, ...changed } : r)) })
+
+  async function send({ id, files, arrived }: UploadRequest) {
+    const progress = (sent: number) => update(id, { sent })
+    if (!arrived) progress(0)
+    if (!isLarge(files)) return api().upload(files, progress)
+    const file = files[0]!
+    const uploadId = arrived ?? (await sendChunks(file, progress))
+    update(id, { sent: 1, arrived: uploadId })
+    return api().completeChunkedUpload(uploadId, file)
+  }
+
+  /** Sends all of a file in chunks, and returns the ID of the upload, which is still to be completed. */
+  async function sendChunks(file: File, progress: (sent: number) => void): Promise<string> {
+    const { id, chunk_size, chunks } = await api().startChunkedUpload(file)
+    for (let i = 0; i < chunks; i++) {
+      const start = i * chunk_size
+      const chunk = file.slice(start, start + chunk_size, 'application/octet-stream')
+      const report = (share: number) => progress((start + share * chunk.size) / file.size)
+      await api().sendChunk(id, i + 1, chunk, report)
+      report(1)
+    }
+    return id
   }
 
   async function run() {
@@ -113,7 +146,7 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
         change({ requests: state.requests.slice(1), results: [...state.results, ...result.observations] })
       } catch (error) {
         const { files } = request
-        if (error instanceof ApiError && error.status === 413) {
+        if (error instanceof ApiError && isTooLarge(error, files)) {
           // Too large together: sent in halves, down to a single file that is too large by itself.
           const half = Math.ceil(files.length / 2)
           const rest = state.requests.slice(1)
@@ -121,7 +154,13 @@ export function createUploadQueue(allianceId: string, tokenStore: TokenStore): U
           else change({ requests: rest, results: [...state.results, { file: files[0]!.name, error: { type: 'file_too_large' } }] })
           continue
         }
-        change({ held: holdFor(error), requests: state.requests.map((r) => ({ ...r, sent: null })) })
+        const held = holdFor(error)
+        // Only with a full queue does the server surely keep the chunks. Otherwise the file is sent again.
+        const requests = state.requests.map((r) => {
+          const arrived = held.reason === 'queue-full' ? r.arrived : undefined
+          return { ...r, sent: arrived ? 1 : null, arrived }
+        })
+        change({ held, requests })
       }
     }
     stopAsking()

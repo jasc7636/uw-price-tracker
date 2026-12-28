@@ -1,7 +1,7 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
 import { beforeEach, describe, expect, test } from 'vitest'
-import type { Alliance, AllianceCreated, AllianceLinks, Coverage, Observation, ObservationList, PriceList, RouteList, UploadResult } from '../api/types'
+import type { Alliance, AllianceCreated, AllianceLinks, ChunkedUpload, Coverage, Observation, ObservationList, PriceList, Problem, RouteList, UploadResult } from '../api/types'
 import { cutOffPngFile, mp4File, pngFile } from '../test/files'
 import { setMarket } from '../test/market'
 import { server } from '../test/server'
@@ -516,6 +516,84 @@ describe('uploads', () => {
     const response = await get(`/observations/${id}/media`)
     expect(response.headers.get('Content-Type')).toBe('image/png')
     expect((await response.arrayBuffer()).byteLength).toBe(file.size)
+  })
+})
+
+describe('uploads in chunks', () => {
+  const start = (body: unknown, token?: string) => get('/uploads/chunked', token, { method: 'POST', body: JSON.stringify(body) })
+  const started = async (file: File) => (await (await start({ file: file.name, size: file.size })).json()) as ChunkedUpload
+  const complete = (id: string, token?: string) => get(`/uploads/chunked/${id}/complete`, token, { method: 'POST' })
+  /** Sends the bytes of a file from `from` to `to` as a chunk. */
+  const send = async (id: string, number: number, file: File, from: number, to?: number, token?: string) =>
+    get(`/uploads/chunked/${id}/chunks/${number}`, token, { method: 'PUT', body: (await file.arrayBuffer()).slice(from, to) })
+
+  beforeEach(() => {
+    backend.state.limits.chunkBytes = 40
+  })
+
+  test('a file becomes one observation, uploaded when it was started', async () => {
+    const file = mp4File('a.mp4') // 57 bytes
+    const upload = await started(file)
+    expect(upload).toEqual({ id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{26}$/), chunk_size: 40, chunks: 2 })
+    backend.clock.advance(60_000)
+
+    expect((await send(upload.id, 2, file, 40)).status).toBe(204)
+    const early = await complete(upload.id)
+    expect(early.status).toBe(409)
+    expect(((await early.json()) as Problem).errors).toEqual([{ pointer: '/chunks/1', detail: expect.any(String) }])
+    // Again and by another token of the alliance.
+    expect((await send(upload.id, 1, file, 0, 40)).status).toBe(204)
+    expect((await send(upload.id, 1, file, 0, 40, SEED.adminToken)).status).toBe(204)
+
+    const answer = await complete(upload.id)
+    expect(answer.status).toBe(202)
+    const { edit_token, observations } = (await answer.json()) as UploadResult
+    expect(edit_token).toMatch(/^uwe_/)
+    expect(observations).toEqual([{ file: 'a.mp4', id: expect.any(String), kind: 'video', status: 'queued', duplicate: false, editable: true }])
+    const path = `/observations/${observations[0]!.id}`
+    expect(await (await get(path)).json()).toMatchObject({ uploaded_at: expect.stringMatching(/^2026-12-01T12:30:/) })
+    expect(new Uint8Array(await (await get(`${path}/media`)).arrayBuffer())).toEqual(new Uint8Array(await file.arrayBuffer()))
+    expect((await complete(upload.id)).status).toBe(404)
+  })
+
+  test('a chunk of another size or number is a 400, another alliance gets a 404, an edit token a 403', async () => {
+    const file = mp4File('a.mp4')
+    const { id } = await started(file)
+    expect((await send(id, 1, file, 0, 39)).status).toBe(400)
+    expect((await send(id, 2, file, 0, 40)).status).toBe(400)
+    expect((await send(id, 3, file, 40)).status).toBe(400)
+    expect((await send(id, 1, file, 0, 40, SEED.secondMemberToken)).status).toBe(404)
+    expect((await complete(id, SEED.secondMemberToken)).status).toBe(404)
+    expect((await complete('01JF0000000000000000000000')).status).toBe(404)
+    backend.state.tokens.set('uwe_x', { allianceId: SEED.alliance.id, role: 'edit', covers: [] })
+    expect((await complete(id, 'uwe_x')).status).toBe(403)
+  })
+
+  test('is refused at the start when the file is too large, or the queue is full', async () => {
+    backend.state.limits.maxFileBytes = 100
+    expect((await start({ file: 'a.mp4', size: 101 })).status).toBe(413)
+    expect((await start({ file: 'a.mp4' })).status).toBe(400)
+    backend.state.limits.queuePerAlliance = 0
+    const full = await start({ file: 'a.mp4', size: 100 })
+    expect([full.status, full.headers.get('Retry-After')]).toEqual([429, '30'])
+  })
+
+  test('keeps the chunks when the queue is full at the end, and not when the file is refused', async () => {
+    const send1 = async (file: File) => {
+      const { id } = await started(file)
+      await send(id, 1, file, 0)
+      return id
+    }
+    const png = await send1(pngFile('a')) // 34 bytes
+    const text = await send1(new File(['hello'], 'a.mp4'))
+    backend.state.limits.queuePerAlliance = 0
+    expect((await complete(png)).status).toBe(429)
+    backend.state.limits.queuePerAlliance = 30
+    expect((await complete(png)).status).toBe(202)
+    const refused = await complete(text)
+    expect(refused.status).toBe(415)
+    expect(((await refused.json()) as Problem).errors).toEqual([{ pointer: '/files/0', detail: expect.stringMatching(/^unsupported_media_type: ./) }])
+    expect((await complete(text)).status).toBe(404)
   })
 })
 

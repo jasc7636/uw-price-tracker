@@ -14,7 +14,7 @@ info:
     |----------|----------------------------------------------|---------------------------------------------------------------|
     | `uwm_…`  | Member link `https://uw.example/#uwm_…`      | Read everything, upload                                       |
     | `uwa_…`  | Admin link `https://uw.example/#uwa_…`       | Everything                                                    |
-    | `uwe_…`  | Returned once by `POST /uploads`             | `PATCH` / `DELETE` on the observations created by that upload |
+    | `uwe_…`  | Returned once by each upload                 | `PATCH` / `DELETE` on the observations created by that upload |
 
     - A token identifies its alliance, so paths contain no alliance id.
     - Send the token as `Authorization: Bearer <token>` (preferred) or as
@@ -253,6 +253,9 @@ paths:
         before its body is read. A request whose new files would exceed a
         cap also fails as a whole with `429` `queue-full`, and none of its
         files are stored.
+
+        A file that is too large for one request is sent in chunks: see
+        `POST /uploads/chunked`.
       x-roles: [member, admin]
       requestBody:
         required: true
@@ -287,6 +290,138 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/QueueFull'
+
+  /uploads/chunked:
+    post:
+      operationId: startChunkedUpload
+      tags: [uploads]
+      summary: Start uploading one file in chunks
+      description: |
+        For a file that is too large for one request. Start the upload,
+        send every chunk with
+        `PUT /uploads/chunked/{uid}/chunks/{number}`, then complete it
+        with `POST /uploads/chunked/{uid}/complete`. The file becomes one
+        observation, the same as when it is sent whole.
+
+        The server sets the chunk size, by default 50 MB (1 MB is
+        1,000,000 bytes). An unfinished upload belongs to the alliance:
+        any of its member and admin tokens may go on with it.
+
+        A file over the size limit is refused with `413`, and with a full
+        queue the request fails with `429` `queue-full`, before anything is
+        sent.
+      x-roles: [member, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChunkedUploadStart'
+      responses:
+        '201':
+          description: The upload is started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChunkedUpload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/QueueFull'
+
+  /uploads/chunked/{uid}/chunks/{number}:
+    parameters:
+      - $ref: '#/components/parameters/ChunkedUploadId'
+      - name: number
+        in: path
+        required: true
+        description: The chunk's place in the file, from 1 to `chunks`.
+        schema:
+          type: integer
+          minimum: 1
+    put:
+      operationId: sendChunk
+      tags: [uploads]
+      summary: Send one chunk
+      description: |
+        The body is the chunk's bytes. Every chunk has exactly `chunk_size`
+        bytes, except for the last one, which has the rest of the file. Any
+        other size is a `400`, and so is a number the upload doesn't have.
+
+        Chunks may come in any order, and again. A chunk counts only once
+        it has arrived whole: one that breaks off changes nothing.
+      x-roles: [member, admin]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: The chunk has arrived
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /uploads/chunked/{uid}/complete:
+    parameters:
+      - $ref: '#/components/parameters/ChunkedUploadId'
+    post:
+      operationId: completeChunkedUpload
+      tags: [uploads]
+      summary: Complete a chunked upload
+      description: |
+        Runs the same checks as `POST /uploads` and gives the same answer,
+        with one file in it. The upload time of the observation is the time
+        the upload was started.
+
+        The upload ends once the file is accepted, refused (`400`, `413`
+        or `415`) or a duplicate. Its ID is unknown from then on. After any
+        other answer, such as `409` or `429`, the chunks are kept and the
+        request can be repeated.
+      x-roles: [member, admin]
+      responses:
+        '202':
+          description: The file is accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Chunks are missing. `errors` has one entry for each, with the
+            pointer `/chunks/<number>`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
@@ -704,6 +839,13 @@ components:
       name: oid
       in: path
       required: true
+      schema:
+        $ref: '#/components/schemas/Ulid'
+    ChunkedUploadId:
+      name: uid
+      in: path
+      required: true
+      description: The `id` that `POST /uploads/chunked` answered with.
       schema:
         $ref: '#/components/schemas/Ulid'
     Cursor:
@@ -1154,6 +1296,41 @@ components:
         kind: video
         status: queued
         editable: true
+
+    ChunkedUploadStart:
+      type: object
+      required: [file, size]
+      properties:
+        file:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The file's name.
+          example: rec_0412.mp4
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The file's size in bytes.
+          example: 134217728
+
+    ChunkedUpload:
+      type: object
+      required: [id, chunk_size, chunks]
+      properties:
+        id:
+          allOf:
+            - $ref: '#/components/schemas/Ulid'
+          description: Names the unfinished upload. It isn't the ID of the observation.
+        chunk_size:
+          type: integer
+          format: int64
+          description: Bytes in each chunk, except for the last one.
+          example: 50000000
+        chunks:
+          type: integer
+          description: How many chunks the file has.
+          example: 3
 
     # ---------- Observations ----------
 
@@ -1714,7 +1891,10 @@ components:
           type: string
         errors:
           type: array
-          description: Field-level validation errors (400 / 422).
+          description: |
+            Field-level validation errors (400 / 422), the reason for each
+            file when an upload has no accepted one, or the missing chunks
+            of a chunked upload (409).
           items:
             type: object
             required: [pointer, detail]

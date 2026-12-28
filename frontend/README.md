@@ -105,10 +105,15 @@ the user navigates. Pages use it through `useUploads()`.
   over `XMLHttpRequest` for the progress, each with at most 20 files. Files
   added together that are over 80 MB in total are sent in batches of at most
   50 MB, in their order; a file over 50 MB gets a request of its own. This keeps
-  requests well under the server's limit of 100 MB, except for a single file
-  that is larger by itself: it is refused as too large.
-  Files that are too large together (`413`) are sent again in halves. A full
-  queue (`429`) or a failed request stops the sending and keeps the files until
+  requests well under the server's limit of 100 MB. The sizes are in `sizes.ts`.
+- **A file over 80 MB is sent in chunks,** whatever its type: a request to start,
+  one for each chunk of the size that the server says, and one to complete it. It
+  is one entry with one progress bar over all chunks. When the queue is full at
+  the end, "Retry" only completes it, because the server keeps the chunks. After
+  any other failure it sends the file from the beginning. A `413` to a chunk is
+  such a failure: it comes from something in front of the server.
+- **When a request fails:** files that are too large together (`413`) are sent
+  again in halves. A full queue (`429`) or a failed request stops the sending and keeps the files until
   the user retries or discards them. Nothing is retried by itself.
 - **Edit tokens:** each answer adds an entry to `uw.editTokens`: the alliance,
   the token, and the request's uploads with `editable`. Duplicates are not
@@ -374,7 +379,8 @@ Tests drive the whole app the way a user does. Each renders the app at a URL
 in jsdom with `renderApp(url)`, and checks only what a user or the server
 could see: the page, local storage, and the HTTP requests that went out. They
 never reach into component state, hooks or module internals, so they survive
-refactoring. There is one exception, because jsdom has no layout:
+refactoring. There are two exceptions. `src/chunkedUploads.test.tsx` replaces the sizes in
+`src/uploads/sizes.ts`, so that no test needs a large file. And because jsdom has no layout,
 `src/lib/mapNames.test.ts` works out where the names on the map are. For the same reason,
 the map's tests give its frame a size (`src/test/mapFrame.ts`) and read which detail it chose from `data-detail`.
 The drawing is hidden from screen readers, so the route preview's tests read from the SVG which part of the map is in
@@ -403,7 +409,7 @@ errors, cycles and consensus. A request no handler answers fails the test.
   routes whose prices are gone, a test puts its own handler in front of `backend.handlers`.
 - It has the endpoints the pages use so far: alliance (reading, creating with
   the limit per hour in `backend.state.limits`, rotating the links, and deleting), prices (also as CSV),
-  uploads, the observations list (filters `id`, `city`, `item`, `status`,
+  uploads (also in chunks), the observations list (filters `id`, `city`, `item`, `status`,
   `cycle` and `needs_review`, and paging), one observation, changing and deleting
   one, media, routes, and coverage (only as JSON). Each new page extends it.
 - Its routes (`src/fake/routes.ts`) follow the rules of the contract, but come from
@@ -418,6 +424,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   makes files that pass the checks.
 - jsdom loads no images and no videos. `loadImages()` and `loadVideos()` in
   `src/test/` let them load, so that a test can see the picture or the frame.
+- No test needs a large file. `src/chunkedUploads.test.tsx` replaces `src/uploads/sizes.ts`
+  with sizes a million times smaller, and lowers `backend.state.limits.chunkBytes`.
 - `src/fake/backend.test.ts` checks the fake itself against the contract, over
   `fetch` and XHR only, so that app tests can trust its answers. Extend it
   with each new endpoint.

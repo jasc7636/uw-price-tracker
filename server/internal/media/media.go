@@ -7,6 +7,9 @@
 // (from interrupted uploads), never observations without their file: a file
 // is renamed into place before its observation is committed. CleanUp
 // removes the leftovers.
+//
+// A file that is sent in chunks has them at <alliance id>/<upload id>/<number>.part
+// until the upload is completed.
 package media
 
 import (
@@ -15,6 +18,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,8 +34,9 @@ type Store struct {
 	dir string
 
 	// inUse holds the temporary files being written and the files put in
-	// place whose observations aren't committed yet (by full path); CleanUp
-	// leaves them alone however old they are.
+	// place whose observations aren't committed yet, or chunks that are just
+	// being put in place (by full path); CleanUp leaves them alone however old
+	// they are.
 	mu    sync.Mutex
 	inUse map[string]bool
 }
@@ -116,7 +122,8 @@ func (s *Store) full(path string) string {
 	return filepath.Join(s.dir, filepath.FromSlash(path))
 }
 
-// Put closes the temporary file and renames it to path (from Path). The file
+// Put closes the temporary file and renames it to path (from Path or
+// ChunkPath), in place of a file that is already there. The new file
 // counts as in use, safe from CleanUp, until Release or Delete.
 func (s *Store) Put(t *TempFile, path string) error {
 	if err := t.Sync(); err != nil {
@@ -143,12 +150,79 @@ func (s *Store) Put(t *TempFile, path string) error {
 }
 
 // Release ends the protection of a file put in place, once its observation
-// is committed.
+// is committed. A chunk needs none: its unfinished upload protects it.
 func (s *Store) Release(path string) {
 	s.release(s.full(path))
 }
 
-// Open opens the file at path (from Path) for reading. A missing file is
+// ChunkPath is where a chunk of an unfinished chunked upload lives, relative
+// to the folder, with forward slashes.
+func ChunkPath(allianceID, uploadID string, number int) (string, error) {
+	if !idPattern.MatchString(allianceID) || !idPattern.MatchString(uploadID) || number < 1 {
+		return "", errors.New("chunk path: invalid id or number")
+	}
+	return fmt.Sprintf("%s/%s/%d%s", allianceID, uploadID, number, tmpExt), nil
+}
+
+// OpenChunks reads the chunks of an unfinished upload, from 1 to count, as
+// one file.
+func (s *Store) OpenChunks(allianceID, uploadID string, count int) io.ReadCloser {
+	return &chunkReader{store: s, allianceID: allianceID, uploadID: uploadID, count: count}
+}
+
+// chunkReader has only one chunk open at a time.
+type chunkReader struct {
+	store                *Store
+	allianceID, uploadID string
+	count                int
+	opened               int // how many chunks were opened so far
+	file                 *os.File
+}
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	for {
+		if r.file == nil {
+			if r.opened == r.count {
+				return 0, io.EOF
+			}
+			path, err := ChunkPath(r.allianceID, r.uploadID, r.opened+1)
+			if err != nil {
+				return 0, err
+			}
+			if r.file, err = r.store.Open(path); err != nil {
+				return 0, err
+			}
+			r.opened++
+		}
+		n, err := r.file.Read(p)
+		if !errors.Is(err, io.EOF) {
+			return n, err
+		}
+		_ = r.Close()
+		if n > 0 {
+			return n, nil
+		}
+	}
+}
+
+func (r *chunkReader) Close() error {
+	if r.file == nil {
+		return nil
+	}
+	err := r.file.Close()
+	r.file = nil
+	return err
+}
+
+// DeleteChunks removes all chunks of an upload. None isn't an error.
+func (s *Store) DeleteChunks(allianceID, uploadID string) error {
+	if !idPattern.MatchString(allianceID) || !idPattern.MatchString(uploadID) {
+		return errors.New("media: invalid id of a chunked upload")
+	}
+	return os.RemoveAll(filepath.Join(s.dir, allianceID, uploadID))
+}
+
+// Open opens the file at path (from Path or ChunkPath) for reading. A missing file is
 // an error that matches os.ErrNotExist.
 func (s *Store) Open(path string) (*os.File, error) {
 	return os.Open(s.full(path))
@@ -177,15 +251,15 @@ func (s *Store) DeleteAlliance(allianceID string) error {
 	return nil
 }
 
-// ObservationsFunc returns which of the observation ids exist.
-type ObservationsFunc func(ctx context.Context, ids []string) (map[string]bool, error)
+// ExistingFunc returns which of the ids exist.
+type ExistingFunc func(ctx context.Context, ids []string) (map[string]bool, error)
 
 // CleanUp removes the files last modified before cutoff that no upload is
-// still writing or committing: temporary files, and files in place whose
-// observation doesn't exist (as exists tells). Other files in the folder
-// aren't the store's and are left alone. It returns how many files it
-// removed.
-func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, exists ObservationsFunc) (int, error) {
+// still writing or committing: temporary files, files in place whose
+// observation doesn't exist, and chunks whose upload isn't unfinished any
+// more. Other files in the folder aren't the store's and are left alone. It
+// returns how many files it removed.
+func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, observations, unfinished ExistingFunc) (int, error) {
 	stale := func(full string, e os.DirEntry) bool {
 		if e.IsDir() || s.used(full) {
 			return false
@@ -206,7 +280,9 @@ func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, exists Observatio
 		}
 	}
 
-	byID := map[string]string{} // observation id → full path of a candidate
+	// The full paths of the candidates, by the id of their observation or
+	// chunked upload.
+	media, chunks := map[string][]string{}, map[string][]string{}
 	dirs, err := os.ReadDir(s.dir)
 	if err != nil {
 		return 0, fmt.Errorf("listing the media folder: %w", err)
@@ -220,25 +296,41 @@ func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, exists Observatio
 			return 0, fmt.Errorf("listing media files: %w", err)
 		}
 		for _, f := range files {
-			m := fileNamePattern.FindStringSubmatch(f.Name())
 			full := filepath.Join(s.dir, d.Name(), f.Name())
-			if m != nil && stale(full, f) {
-				byID[m[1]] = full
+			if m := fileNamePattern.FindStringSubmatch(f.Name()); m != nil && stale(full, f) {
+				media[m[1]] = append(media[m[1]], full)
+			}
+			if !f.IsDir() || !idPattern.MatchString(f.Name()) {
+				continue
+			}
+			parts, err := os.ReadDir(full)
+			if errors.Is(err, os.ErrNotExist) {
+				continue // the upload ended just now
+			}
+			if err != nil {
+				return 0, fmt.Errorf("listing chunks: %w", err)
+			}
+			for _, part := range parts {
+				chunk := filepath.Join(full, part.Name())
+				if strings.HasSuffix(part.Name(), tmpExt) && stale(chunk, part) {
+					chunks[f.Name()] = append(chunks[f.Name()], chunk)
+				}
 			}
 		}
 	}
-	ids := make([]string, 0, len(byID))
-	for id := range byID {
-		ids = append(ids, id)
-	}
-	for batch := range slices.Chunk(ids, 1000) {
-		found, err := exists(ctx, batch)
-		if err != nil {
-			return 0, err
-		}
-		for _, id := range batch {
-			if !found[id] {
-				remove = append(remove, byID[id])
+	for _, c := range []struct {
+		files  map[string][]string
+		exists ExistingFunc
+	}{{media, observations}, {chunks, unfinished}} {
+		for ids := range slices.Chunk(slices.Collect(maps.Keys(c.files)), 1000) {
+			found, err := c.exists(ctx, ids)
+			if err != nil {
+				return 0, err
+			}
+			for _, id := range ids {
+				if !found[id] {
+					remove = append(remove, c.files[id]...)
+				}
 			}
 		}
 	}
@@ -251,6 +343,9 @@ func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, exists Observatio
 			continue
 		}
 		removed++
+	}
+	for _, files := range chunks {
+		_ = os.Remove(filepath.Dir(files[0])) // fails unless it is empty now
 	}
 	return removed, errors.Join(errs...)
 }

@@ -36,8 +36,9 @@ type App struct {
 }
 
 const (
-	// leftoverAge is how old a media file without an observation, or a
-	// temporary file, must be before the cleanup removes it.
+	// leftoverAge is how old a media file without an observation, a chunk
+	// without an unfinished upload, or a temporary file, must be before the
+	// cleanup removes it.
 	leftoverAge = time.Hour
 	// cleanupInterval is how often RunMaintenance cleans up.
 	cleanupInterval = 15 * time.Minute
@@ -110,6 +111,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		Limits: httpapi.UploadLimits{
 			MaxFileBytes:    cfg.UploadMaxFileBytes,
 			MaxRequestBytes: cfg.UploadMaxRequestBytes,
+			ChunkBytes:      cfg.UploadChunkBytes,
 			MaxDimension:    cfg.UploadMaxDimension,
 			MaxVideo:        time.Duration(cfg.UploadMaxVideoSeconds) * time.Second,
 		},
@@ -165,10 +167,11 @@ func withHealthCheck(check, next http.Handler) http.Handler {
 }
 
 // CleanUpMedia removes media files left over by interrupted uploads and
-// deletions: temporary files, and files without an observation, once they
-// are over an hour old. Files of uploads in progress are left alone.
+// deletions: temporary files, files without an observation, and chunks without
+// an unfinished upload, once they are over an hour old. Files of uploads in
+// progress are left alone.
 func (a *App) CleanUpMedia(ctx context.Context) error {
-	removed, err := a.media.CleanUp(ctx, a.now().Add(-leftoverAge), a.observations.Existing)
+	removed, err := a.media.CleanUp(ctx, a.now().Add(-leftoverAge), a.observations.Existing, a.observations.Unfinished)
 	if removed > 0 {
 		a.logger.InfoContext(ctx, "removed leftover media files", "count", removed)
 	}

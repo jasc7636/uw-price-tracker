@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
+Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`, and in chunks with `POST /uploads/chunked`) with all upload rules and the queue caps, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
 
 ## Layout
 
@@ -21,8 +21,8 @@ Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-lim
 | `internal/api`      | Types, router and strict server interface generated from the contract. Don't edit `api.gen.go`; change the contract and run `go generate ./...`. CI checks that it was run, and so does the pre-commit hook; see "Commands" in the [frontend README](../frontend/README.md) for switching it on. |
 | `internal/httpapi`  | Implements the strict server interface, plus authentication, problem+json errors, the access log, and the trace and metrics of each request. |
 | `internal/access`   | Creates, stores and looks up capability tokens. |
-| `internal/observations` | Stores observations with their jobs; lists and reads them back with reading statuses calculated against the current prices. Also measures the queue and the stored files. |
-| `internal/media`    | The media folder: temporary files, id-based paths, opening files, removing leftovers. |
+| `internal/observations` | Stores observations with their jobs, and the unfinished uploads that are sent in chunks; lists and reads them back with reading statuses calculated against the current prices. Also measures the queue and the stored files. |
+| `internal/media`    | The media folder: temporary files, chunks, id-based paths, opening files, removing leftovers. |
 | `internal/mediainfo` | Reads type, size in pixels, video duration and capture time from file headers, without decoding. |
 | `internal/prices`   | Price cycles from the reset schedule, and the consensus of a cycle's readings. |
 | `internal/coverage` | Which cities and goods have no price yet, from the prices. |
@@ -73,7 +73,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, every API request is recorded as an Open
 - **A request's span** is named after its method and route pattern, for example `GET /api/v1/prices`. It has the method, the route and the status, and is an error when the status is a 5xx.
 - **Each database query is a span below it,** named after its first word, with the statement's text. It lasts until the last row is read. A failed one is an error with Postgres's error code. `BEGIN` and `COMMIT` are queries too.
 - **Not traced:** the health check, the web app's files, the media cleanup, the migrations and the query for the queue's metrics.
-- **An upload's trace goes on in the worker.** The server stores the request's trace context with each job, in the column `jobs.trace_context`, in the W3C's `traceparent` format. It is null when no trace is recorded. `claim_job` returns it, and the worker adds its spans to the trace (see the [worker README](../worker/README.md), "Traces").
+- **An upload's trace goes on in the worker.** The server stores the trace context of the request (for a file sent in chunks: the one that completed it) with each job, in the column `jobs.trace_context`, in the W3C's `traceparent` format. It is null when no trace is recorded. `claim_job` returns it, and the worker adds its spans to the trace (see the [worker README](../worker/README.md), "Traces").
 - **Never recorded:** the URL, the query string, headers, the client's address, the arguments of a query, and the text of an error, which can quote values. The log has the error's text.
 - **Trace headers sent by a client are ignored:** every request starts a new trace.
 - **The app doesn't wait for the collector.** Spans are sent in the background, at most 5 seconds later, from a buffer for 2,048 of them, and dropped when it is full. What the collector doesn't accept is dropped too and not sent again. That is logged as `sending traces failed`, at most once a minute together with failures to send metrics. Stopping the server waits up to 3 seconds for the last ones.
@@ -100,7 +100,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the col
 - **No label tells who a request came from:** no alliance, observation, job, address or token. A path that matches no operation is counted without a route, and a method that isn't known as `_OTHER`.
 - **Requests** are the same ones that are traced: not the health check and not the web app's files. One bucket ends at 2 seconds, which is when a request for prices or routes counts as slow.
 - **The counters of failures, problems and files start at zero** for each value of their labels, so that the first one shows as an increase. One within the first minute after a start can still be missed, because that is when the first values are sent. Requests by status don't start at zero: an operation's first request with a new status doesn't show in a rate. To count failed requests, use `api_failures_total`.
-- **Files are counted when the answer lists them,** also when every one of them was rejected. An upload that was turned away, for example because the queue was full, or that broke off counts only as a problem.
+- **Files are counted when the answer lists them,** also when every one of them was rejected. A file too large to be sent in chunks counts when the start is refused. An upload that was turned away, for example because the queue was full, or that broke off counts only as a problem.
 - **The four figures from `queue.jobs` to `workers.configured`** are taken when metrics are sent: the first three with one query, `workers.configured` from the setting. A job whose lease has run out counts as `waiting`, and its age is still the time since the upload. When the database doesn't answer within 2 seconds, all four are left out, which is logged as `measuring the queue failed`. Prometheus shows the last value for up to five more minutes.
 - **The app doesn't wait for the collector here either.** Failures are logged as `sending metrics failed`. Each value is the total since the server's start, so a failure only leaves a gap. What was counted since the last successful time is lost if the server stops before the next one.
 
@@ -138,9 +138,21 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server also sends metrics to the col
   The detail names the alliance's cap, or says only "Server busy" for the server's cap, without anything about other alliances. `Retry-After` is ⌈jobs ahead × 2 s ÷ `WORKER_COUNT`⌉, between 30 s and 10 min; the jobs ahead are the alliance's own for its cap, so other alliances' load doesn't show, and every job on the server for the server's cap.
 - Videos are stored and queued like images; the worker doesn't process them yet.
 
+### In chunks
+
+A file that is too large for one request is sent in chunks: `POST /uploads/chunked` starts the upload, `PUT /uploads/chunked/{uid}/chunks/{number}` sends each chunk, and `POST /uploads/chunked/{uid}/complete` ends it. The file becomes one observation with one job, the same as when it is sent whole.
+
+- **Start:** a file over `UPLOAD_MAX_FILE_BYTES` gets `413`, and a full queue `429`, before anything is sent. The answer has the chunk size, `UPLOAD_CHUNK_BYTES`. It stays the same for this upload, also when the setting changes.
+- **Chunks** may come in any order, and again; the last one sent counts. Each goes to a temporary file first and is renamed to `<MEDIA_DIR>/<alliance id>/<upload id>/<number>.part` once it is whole, so one that breaks off changes nothing. A wrong size or an unknown number is a `400`.
+- **Completing** copies the chunks into one file and then does the same as `POST /uploads`: the same checks, the same answer with one file in it, and its own edit token. With chunks missing it is a `409` that names them. With a full queue it is a `429`, the chunks are kept, and only this step has to be repeated. Uploads are completed one after another, so the disk needs room for one more copy of a file at most.
+- **The upload has ended** once its file is accepted, refused or a duplicate. Its chunks are deleted, and its ID gets `404`. A client that lost the answer has to send the file again, which then is a duplicate.
+- **The upload time is the start,** also for `captured_at` when the file has no time of its own.
+- **Unfinished uploads** are in the table `chunked_uploads`, with the chunks that have arrived, so a restarted server goes on with them. They belong to the alliance: any of its member and admin tokens may go on, also after the links were replaced. Tokens of other alliances get the same `404` as for an unknown ID.
+- They don't count towards the queue caps, and aren't limited in number or time yet.
+
 ## Media cleanup
 
-Every 15 minutes (and at startup) the server removes files over an hour old from the media folder that are left over: temporary files in `.tmp`, and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash). Files of uploads still in progress are never removed, however long the upload takes, and files with an observation never are. Other files in the folder aren't the server's and are left alone.
+Every 15 minutes (and at startup) the server removes files over an hour old from the media folder that are left over: temporary files in `.tmp`, chunks at `<alliance id>/<upload id>/<number>.part` whose upload isn't unfinished any more, and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash). Files of uploads still in progress, also the chunks of an unfinished one, are never removed, however long the upload takes, and files with an observation never are. Other files in the folder aren't the server's and are left alone.
 
 ## Queue
 
@@ -290,6 +302,7 @@ Environment variables:
 | `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |
 | `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_REQUEST_BYTES` | `100000000` | Largest upload request body, all files together; a larger request gets `413`. |
+| `UPLOAD_CHUNK_BYTES` | `50000000` | Size of each chunk of a file that is sent in chunks. The server doesn't start when it is over `UPLOAD_MAX_REQUEST_BYTES`. |
 | `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_VIDEO_SECONDS` | `180` | Longest video accepted; longer ones are rejected as `video_too_long`. |
 | `PRICE_RESET_TIMES_UTC` | `08:00,11:00,14:00,17:00,20:00` | Daily price resets, UTC. |

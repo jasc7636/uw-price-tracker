@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"slices"
 	"time"
@@ -24,6 +23,7 @@ import (
 type UploadLimits struct {
 	MaxFileBytes    int64 // per file
 	MaxRequestBytes int64 // the whole request body
+	ChunkBytes      int64 // of a file sent in chunks, at most MaxRequestBytes
 	MaxDimension    int   // width and height in pixels, on the longer side
 	MaxVideo        time.Duration
 }
@@ -48,8 +48,9 @@ const (
 // maxFilesPerUpload is the contract's limit of files per request.
 const maxFilesPerUpload = 20
 
-// errBrokenUpload means the request body couldn't be read to its end.
-var errBrokenUpload = errors.New("the upload was interrupted or isn't valid multipart/form-data")
+// errBrokenUpload means that a file couldn't be read to its end, from the
+// request or from its chunks.
+var errBrokenUpload = errors.New("the file couldn't be read to its end")
 
 // limitUploads refuses an upload whose declared length is over the request
 // limit before reading it, and stops reading one without a declared length
@@ -82,7 +83,7 @@ func brokenUpload(err error) api.CreateUploadResponseObject {
 				requestTooLarge(tooLarge.Limit)),
 		}
 	}
-	return uploadBadRequest(errBrokenUpload.Error())
+	return uploadBadRequest("the upload was interrupted or isn't valid multipart/form-data")
 }
 
 // CreateUpload stores each file of the request and queues one job per
@@ -94,29 +95,13 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 	if !ok {
 		return nil, errors.New("CreateUpload without a principal")
 	}
-	uploadedAt := s.now().UTC().Truncate(time.Microsecond) // as Postgres stores it
+	up := s.newUpload(p.AllianceID, s.now())
+	defer up.close()
 
 	// Before the body is read: a full queue gets 429 at once.
-	if resp, err := s.queueFullResponse(s.observations.CheckRoom(ctx, p.AllianceID, s.queue.Caps)); resp != nil || err != nil {
-		return resp, err
+	if err := s.observations.CheckRoom(ctx, p.AllianceID, s.queue.Caps); err != nil {
+		return s.uploadFailed(err)
 	}
-
-	var results []api.UploadedFile
-	var accepted []observations.New
-	var resultIndex []int // of each accepted file
-	// On any failure the files already in place are removed again; the
-	// folder may keep extra files but never an observation without its file.
-	// Until then they are safe from the media cleanup.
-	committed := false
-	defer func() {
-		for _, n := range accepted {
-			if committed {
-				s.media.Release(n.MediaPath)
-			} else {
-				_ = s.media.Delete(n.MediaPath)
-			}
-		}
-	}()
 
 	for {
 		part, err := req.Body.NextPart()
@@ -129,71 +114,131 @@ func (s *Server) CreateUpload(ctx context.Context, req api.CreateUploadRequestOb
 		if part.FormName() != "files" {
 			continue // NextPart skips the rest of it
 		}
-		if len(results) == maxFilesPerUpload {
+		if len(up.results) == maxFilesPerUpload {
 			return uploadBadRequest(fmt.Sprintf("An upload may hold at most %d files.", maxFilesPerUpload)), nil
 		}
-		result, obs, err := s.storeFile(ctx, part, p.AllianceID, uploadedAt)
+		err = up.add(ctx, part.FileName(), part)
 		if errors.Is(err, errBrokenUpload) {
 			return brokenUpload(err), nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if obs != nil {
-			accepted = append(accepted, *obs)
-			resultIndex = append(resultIndex, len(results))
-		}
-		results = append(results, result)
 	}
 
-	if len(results) == 0 {
+	if len(up.results) == 0 {
 		return uploadBadRequest("The request has no files; send them as multipart/form-data parts named files."), nil
 	}
+	return up.commit(ctx)
+}
+
+// upload is an upload being received: its files so far. Call close when done
+// with it.
+type upload struct {
+	s          *Server
+	allianceID string
+	uploadedAt time.Time
+
+	results     []api.UploadedFile
+	accepted    []observations.New
+	resultIndex []int // of each accepted file
+	committed   bool
+}
+
+func (s *Server) newUpload(allianceID string, uploadedAt time.Time) *upload {
+	return &upload{
+		s: s, allianceID: allianceID,
+		uploadedAt: uploadedAt.UTC().Truncate(time.Microsecond), // as Postgres stores it
+	}
+}
+
+// close removes the files already in place again, unless they were
+// committed: the folder may keep extra files but never an observation without
+// its file. Until then they are safe from the media cleanup.
+func (u *upload) close() {
+	for _, n := range u.accepted {
+		if u.committed {
+			u.s.media.Release(n.MediaPath)
+		} else {
+			_ = u.s.media.Delete(n.MediaPath)
+		}
+	}
+}
+
+// add stores one file of the upload, read from body, if it is accepted.
+// errBrokenUpload means that body couldn't be read to its end.
+func (u *upload) add(ctx context.Context, name string, body io.Reader) error {
+	result, obs, err := u.s.storeFile(ctx, name, body, u.allianceID, u.uploadedAt)
+	if err != nil {
+		return err
+	}
+	if obs != nil {
+		u.accepted = append(u.accepted, *obs)
+		u.resultIndex = append(u.resultIndex, len(u.results))
+	}
+	u.results = append(u.results, result)
+	return nil
+}
+
+// commit queues the accepted files, all or none, and returns the answer to
+// the upload.
+func (u *upload) commit(ctx context.Context) (api.CreateUploadResponseObject, error) {
+	s, results := u.s, u.results
 	if !slices.ContainsFunc(results, func(r api.UploadedFile) bool { return r.Error == nil }) {
 		s.metrics.countFiles(ctx, results)
 		return allRejected(results), nil
 	}
-	if len(accepted) == 0 { // only duplicates
+	if len(u.accepted) == 0 { // only duplicates
 		s.metrics.countFiles(ctx, results)
 		return api.CreateUpload202JSONResponse{Observations: results}, nil
 	}
 	editToken, editTokenHash := access.NewEditToken()
-	queued, err := s.observations.Queue(ctx, p.AllianceID, uploadedAt, accepted, s.queue.Caps, editTokenHash)
+	queued, err := s.observations.Queue(ctx, u.allianceID, u.uploadedAt, u.accepted, s.queue.Caps, editTokenHash)
 	if err != nil {
-		return s.queueFullResponse(err) // the deferred cleanup removes the files
+		return s.uploadFailed(err) // close removes the files
 	}
-	committed = true
+	u.committed = true
 	out := api.CreateUpload202JSONResponse{Observations: results}
 	for i, q := range queued {
 		if q.Editable {
 			out.EditToken = &editToken
 		}
-		setObservation(&results[resultIndex[i]], q)
+		setObservation(&results[u.resultIndex[i]], q)
 		if q.Duplicate {
 			// A copy earlier in this request, or uploaded at the same time:
 			// stored only for the commit. A failure leaves an orphan for the
 			// cleanup.
-			_ = s.media.Delete(accepted[i].MediaPath)
+			_ = s.media.Delete(u.accepted[i].MediaPath)
 		} else {
-			s.metrics.measureFile(ctx, accepted[i])
+			s.metrics.measureFile(ctx, u.accepted[i])
 		}
 	}
 	s.metrics.countFiles(ctx, results)
 	return out, nil
 }
 
-// queueFullResponse turns a *observations.QueueFullError into its 429
-// answer. Other errors are returned as they are; nil gives nil, nil.
+// uploadFailed is the answer to an upload that failed with err: 429 when a
+// queue is full. Other errors are returned as they are.
+func (s *Server) uploadFailed(err error) (api.CreateUploadResponseObject, error) {
+	full, ok := s.queueFull(err)
+	if !ok {
+		return nil, err
+	}
+	return api.CreateUpload429ApplicationProblemPlusJSONResponse{QueueFullApplicationProblemPlusJSONResponse: full}, nil
+}
+
+// queueFull turns a *observations.QueueFullError into its 429 answer. It
+// returns false for any other error.
 //
 // Neither the detail nor Retry-After tell anything about other alliances:
 // the detail names the alliance's own cap, or says only that the server is
 // busy. Retry-After allows 2 s for each job ahead (the alliance's own for its
 // cap, every job on the server for the server's), shared by the workers,
 // between 30 s and 10 min.
-func (s *Server) queueFullResponse(err error) (api.CreateUploadResponseObject, error) {
+func (s *Server) queueFull(err error) (api.QueueFullApplicationProblemPlusJSONResponse, bool) {
 	full, ok := errors.AsType[*observations.QueueFullError](err)
 	if !ok {
-		return nil, err
+		return api.QueueFullApplicationProblemPlusJSONResponse{}, false
 	}
 	detail := fmt.Sprintf("Your alliance can have at most %d files waiting for or in processing. "+
 		"Try again once some of them are processed.", full.Cap)
@@ -202,12 +247,10 @@ func (s *Server) queueFullResponse(err error) (api.CreateUploadResponseObject, e
 	}
 	workers := max(s.queue.WorkerCount, 1)
 	retry := min(max((full.JobsAhead*secondsPerJob+workers-1)/workers, minRetryAfter), maxRetryAfter)
-	return api.CreateUpload429ApplicationProblemPlusJSONResponse{
-		QueueFullApplicationProblemPlusJSONResponse: api.QueueFullApplicationProblemPlusJSONResponse{
-			Body:    newProblem(http.StatusTooManyRequests, problemQueueFull, detail),
-			Headers: api.QueueFullResponseHeaders{RetryAfter: &retry},
-		},
-	}, nil
+	return api.QueueFullApplicationProblemPlusJSONResponse{
+		Body:    newProblem(http.StatusTooManyRequests, problemQueueFull, detail),
+		Headers: api.QueueFullResponseHeaders{RetryAfter: &retry},
+	}, true
 }
 
 // setObservation fills in the observation an uploaded file ended up with.
@@ -217,15 +260,15 @@ func setObservation(r *api.UploadedFile, q observations.Queued) {
 	r.Id, r.Kind, r.Status, r.Duplicate, r.Editable = &id, &kind, &status, &duplicate, &editable
 }
 
-// storeFile streams one uploaded file into the media folder. It returns the
+// storeFile streams one uploaded file from body into the media folder. It returns the
 // file's entry of the response and, when the file is accepted as new, its
 // observation; the file is then in place. A file the alliance already has
 // isn't put in place; its entry is the existing observation. errBrokenUpload
-// means the body ended early.
-func (s *Server) storeFile(ctx context.Context, part *multipart.Part, allianceID string, uploadedAt time.Time) (api.UploadedFile, *observations.New, error) {
-	result := api.UploadedFile{File: part.FileName()}
+// means that body ended early.
+func (s *Server) storeFile(ctx context.Context, name string, body io.Reader, allianceID string, uploadedAt time.Time) (api.UploadedFile, *observations.New, error) {
+	result := api.UploadedFile{File: name}
 
-	src := &readRecorder{r: part}
+	src := &readRecorder{r: body}
 	head := make([]byte, mediainfo.SniffLen)
 	n, err := io.ReadFull(src, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -262,7 +305,7 @@ func (s *Server) storeFile(ctx context.Context, part *multipart.Part, allianceID
 	if size > maxBytes {
 		tmp.Remove()
 		return rejected(result, api.UploadedFileErrorTypeFileTooLarge,
-			fmt.Sprintf("A file may be at most %d bytes.", maxBytes)), nil, nil
+			fileTooLarge(maxBytes)), nil, nil
 	}
 
 	info, err := mediainfo.Read(tmp, size, typ)
@@ -339,8 +382,8 @@ func captureTime(info mediainfo.Info, uploadedAt time.Time) time.Time {
 	return t.UTC().Truncate(time.Microsecond)
 }
 
-// readRecorder remembers the error of reading the request, to tell it from
-// an error writing the temporary file.
+// readRecorder remembers the error of reading the source, usually the
+// request, to tell it from an error writing the temporary file.
 type readRecorder struct {
 	r   io.Reader
 	err error
@@ -352,6 +395,10 @@ func (r *readRecorder) Read(p []byte) (int, error) {
 		r.err = err
 	}
 	return n, err
+}
+
+func fileTooLarge(maxBytes int64) string {
+	return fmt.Sprintf("A file may be at most %d bytes.", maxBytes)
 }
 
 func rejected(result api.UploadedFile, typ api.UploadedFileErrorType, detail string) api.UploadedFile {

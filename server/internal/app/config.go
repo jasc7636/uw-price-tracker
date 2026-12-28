@@ -63,6 +63,10 @@ type Config struct {
 	// files together (UPLOAD_MAX_REQUEST_BYTES, default 100 MB); a larger
 	// request gets 413.
 	UploadMaxRequestBytes int64
+	// UploadChunkBytes is the size of each chunk of a file that is sent in
+	// chunks (UPLOAD_CHUNK_BYTES, default 50 MB). A chunk is one request, so
+	// it must not be over UploadMaxRequestBytes.
+	UploadChunkBytes int64
 	// UploadMaxDimension is the largest width or height in pixels of an
 	// image or video (UPLOAD_MAX_DIMENSION, default 4096), compared against
 	// the longer side.
@@ -170,6 +174,15 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.UploadMaxRequestBytes = int64(maxRequest)
+	chunk, err := intVar(getenv, "UPLOAD_CHUNK_BYTES", 50_000_000, 1, 1<<40)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.UploadChunkBytes = int64(chunk)
+	if maxRequest > 0 && chunk > maxRequest { // 0: not a valid number, reported already
+		errs = append(errs, fmt.Errorf(
+			"UPLOAD_CHUNK_BYTES (%d) must not be over UPLOAD_MAX_REQUEST_BYTES (%d): a chunk is one request", chunk, maxRequest))
+	}
 	if cfg.UploadMaxDimension, err = intVar(getenv, "UPLOAD_MAX_DIMENSION", 4096, 1, 1<<16); err != nil {
 		errs = append(errs, err)
 	}

@@ -114,8 +114,103 @@ export interface paths {
          *     before its body is read. A request whose new files would exceed a
          *     cap also fails as a whole with `429` `queue-full`, and none of its
          *     files are stored.
+         *
+         *     A file that is too large for one request is sent in chunks: see
+         *     `POST /uploads/chunked`.
          */
         post: operations["createUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/chunked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start uploading one file in chunks
+         * @description For a file that is too large for one request. Start the upload,
+         *     send every chunk with
+         *     `PUT /uploads/chunked/{uid}/chunks/{number}`, then complete it
+         *     with `POST /uploads/chunked/{uid}/complete`. The file becomes one
+         *     observation, the same as when it is sent whole.
+         *
+         *     The server sets the chunk size, by default 50 MB (1 MB is
+         *     1,000,000 bytes). An unfinished upload belongs to the alliance:
+         *     any of its member and admin tokens may go on with it.
+         *
+         *     A file over the size limit is refused with `413`, and with a full
+         *     queue the request fails with `429` `queue-full`, before anything is
+         *     sent.
+         */
+        post: operations["startChunkedUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/chunked/{uid}/chunks/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` that `POST /uploads/chunked` answered with. */
+                uid: components["parameters"]["ChunkedUploadId"];
+                /** @description The chunk's place in the file, from 1 to `chunks`. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send one chunk
+         * @description The body is the chunk's bytes. Every chunk has exactly `chunk_size`
+         *     bytes, except for the last one, which has the rest of the file. Any
+         *     other size is a `400`, and so is a number the upload doesn't have.
+         *
+         *     Chunks may come in any order, and again. A chunk counts only once
+         *     it has arrived whole: one that breaks off changes nothing.
+         */
+        put: operations["sendChunk"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/chunked/{uid}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` that `POST /uploads/chunked` answered with. */
+                uid: components["parameters"]["ChunkedUploadId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a chunked upload
+         * @description Runs the same checks as `POST /uploads` and gives the same answer,
+         *     with one file in it. The upload time of the observation is the time
+         *     the upload was started.
+         *
+         *     The upload ends once the file is accepted, refused (`400`, `413`
+         *     or `415`) or a duplicate. Its ID is unknown from then on. After any
+         *     other answer, such as `409` or `429`, the chunks are kept and the
+         *     request can be repeated.
+         */
+        post: operations["completeChunkedUpload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -482,6 +577,34 @@ export interface components {
                 detail?: string;
             };
         };
+        ChunkedUploadStart: {
+            /**
+             * @description The file's name.
+             * @example rec_0412.mp4
+             */
+            file: string;
+            /**
+             * Format: int64
+             * @description The file's size in bytes.
+             * @example 134217728
+             */
+            size: number;
+        };
+        ChunkedUpload: {
+            /** @description Names the unfinished upload. It isn't the ID of the observation. */
+            id: components["schemas"]["Ulid"];
+            /**
+             * Format: int64
+             * @description Bytes in each chunk, except for the last one.
+             * @example 50000000
+             */
+            chunk_size: number;
+            /**
+             * @description How many chunks the file has.
+             * @example 3
+             */
+            chunks: number;
+        };
         /** @enum {string} */
         ObservationStatus: "queued" | "processing" | "done" | "failed";
         ObservationList: {
@@ -843,7 +966,11 @@ export interface components {
             status: number;
             detail?: string;
             instance?: string;
-            /** @description Field-level validation errors (400 / 422). */
+            /**
+             * @description Field-level validation errors (400 / 422), the reason for each
+             *     file when an upload has no accepted one, or the missing chunks
+             *     of a chunked upload (409).
+             */
             errors?: {
                 /**
                  * @description JSON pointer into the request, or the parameter name.
@@ -958,6 +1085,8 @@ export interface components {
     };
     parameters: {
         ObservationId: components["schemas"]["Ulid"];
+        /** @description The `id` that `POST /uploads/chunked` answered with. */
+        ChunkedUploadId: components["schemas"]["Ulid"];
         Cursor: string;
         Limit: number;
         /** @description Alternative to the `Accept` header. */
@@ -1129,6 +1258,108 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["QueueFull"];
+        };
+    };
+    startChunkedUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChunkedUploadStart"];
+            };
+        };
+        responses: {
+            /** @description The upload is started */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkedUpload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["QueueFull"];
+        };
+    };
+    sendChunk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` that `POST /uploads/chunked` answered with. */
+                uid: components["parameters"]["ChunkedUploadId"];
+                /** @description The chunk's place in the file, from 1 to `chunks`. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The chunk has arrived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    completeChunkedUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `id` that `POST /uploads/chunked` answered with. */
+                uid: components["parameters"]["ChunkedUploadId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file is accepted for processing */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description Chunks are missing. `errors` has one entry for each, with the
+             *     pointer `/chunks/<number>`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["QueueFull"];

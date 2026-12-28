@@ -60,5 +60,6 @@ export function rotateLinks(state: State, allianceId: string, origin: string): A
 export function deleteAlliance(state: State, allianceId: string) {
   state.alliances = state.alliances.filter((a) => a.id !== allianceId)
   state.observations = state.observations.filter((o) => o.allianceId !== allianceId)
+  state.chunkedUploads = state.chunkedUploads.filter((u) => u.allianceId !== allianceId)
   for (const [token, principal] of state.tokens) if (principal.allianceId === allianceId) state.tokens.delete(token)
 }

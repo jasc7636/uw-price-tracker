@@ -6,6 +6,7 @@ import { http, HttpResponse, type HttpHandler } from 'msw'
 import rules from '../../../rules/rules.json'
 import type { Coverage, ObservationList, PriceList, Problem, RouteList } from '../api/types'
 import { createAlliance, deleteAlliance, rotateLinks } from './alliances'
+import { completeChunkedUpload, receiveChunk, startChunkedUpload } from './chunkedUploads'
 import { createClock, cycleAt, type Clock } from './clock'
 import { editObservation } from './edits'
 import { findRoutes } from './routes'
@@ -298,6 +299,34 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
       allow(readers, async ({ request, principal }) => {
         const files = (await request.formData()).getAll('files').filter((part) => typeof part !== 'string')
         const answer = await receiveUpload(state, principal.allianceId, files, clock.now())
+        if (answer.status === 202) return HttpResponse.json(answer.result, { status: 202 })
+        return refusal(answer)
+      }),
+    ),
+
+    http.post(
+      `${API}/uploads/chunked`,
+      allow(readers, async ({ request, principal }) => {
+        const body: unknown = await request.json().catch(() => null)
+        const answer = startChunkedUpload(state, principal.allianceId, body, clock.now())
+        if (answer.status === 201) return HttpResponse.json(answer.upload, { status: 201 })
+        return refusal(answer)
+      }),
+    ),
+
+    http.put(
+      `${API}/uploads/chunked/:uid/chunks/:number`,
+      allow(readers, async ({ request, params, principal }) => {
+        const answer = receiveChunk(state, principal.allianceId, params.uid, Number(params.number), await request.arrayBuffer())
+        if (answer.status === 204) return new HttpResponse(null, { status: 204 })
+        return refusal(answer)
+      }),
+    ),
+
+    http.post(
+      `${API}/uploads/chunked/:uid/complete`,
+      allow(readers, async ({ params, principal }) => {
+        const answer = await completeChunkedUpload(state, principal.allianceId, params.uid, clock.now())
         if (answer.status === 202) return HttpResponse.json(answer.result, { status: 202 })
         return refusal(answer)
       }),

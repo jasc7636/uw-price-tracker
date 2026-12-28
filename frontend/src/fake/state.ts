@@ -51,17 +51,33 @@ export interface StoredObservation {
   added?: number
 }
 
+/** A file that is being sent in chunks. */
+export interface StoredChunkedUpload {
+  id: string
+  allianceId: string
+  file: string
+  size: number
+  chunkSize: number
+  startedAt: Date
+  /** The chunks that have arrived, by their number from 1. */
+  chunks: Map<number, ArrayBuffer>
+}
+
 export interface State {
   alliances: StoredAlliance[]
   /** Every valid token and what it allows. A rotated token is removed. */
   tokens: Map<string, Principal>
   observations: StoredObservation[]
+  /** Not completed yet. */
+  chunkedUploads: StoredChunkedUpload[]
   /** When alliances were created within the last hour, oldest first. */
   creations: number[]
   /** The server's configured limits, with its defaults. */
   limits: {
     maxFileBytes: number
     maxRequestBytes: number
+    /** The size of each chunk of a file sent in chunks. */
+    chunkBytes: number
     maxVideoSeconds: number
     /** Files waiting for or in processing, of one alliance and of all. */
     queuePerAlliance: number

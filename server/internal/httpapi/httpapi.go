@@ -76,6 +76,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 		now:               opts.Now,
 		logger:            opts.Logger,
 		metrics:           m,
+		completing:        make(chan struct{}, 1),
 	}
 
 	strict := api.NewStrictHandlerWithOptions(srv, []api.StrictMiddlewareFunc{withRequest}, api.StrictHTTPServerOptions{

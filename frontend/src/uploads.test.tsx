@@ -14,43 +14,20 @@ import { storeAlliances } from './test/storedAlliances'
 import { listRequests, storeUploads } from './test/storedUploads'
 import { asksBeforeClosing, broadcast, setVisible } from './test/tabs'
 import { passSeconds, startAt } from './test/time'
+import { holdAnswer, myUploads, notUploaded, picker, recordUploads, row } from './test/uploading'
 import { appUrl } from './test/url'
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
-const picker = () => screen.getByLabelText<HTMLInputElement>('Screenshots and recordings to upload')
-const myUploads = () => screen.findByRole('tabpanel', { name: 'My uploads' })
-/** The row of an upload in "My uploads". */
-const row = async (file: string) => within(await myUploads()).findByRole('listitem', { name: file })
-
 const files = (count: number) => Array.from({ length: count }, (_, i) => pngFile(`shot-${i + 1}.png`))
 const sentUploads = (requests: Request[]) => requests.filter((r) => r.method === 'POST')
 const editTokens = () => JSON.parse(localStorage.getItem('uw.editTokens') ?? '[]') as { allianceId: string; token: string | null; observations: { id: string; editable: boolean }[] }[]
 
-/** A promise to wait for, and the function that ends the wait. */
-function holdAnswer() {
-  let answer = () => {}
-  const held = new Promise<void>((resolve) => {
-    answer = resolve
-  })
-  return { held, answer }
-}
-
 /** Runs `before` on every upload request before the fake backend answers it. */
 const holdUploads = (before: (request: Request) => Promise<void> | void) =>
   server.use(http.post('/api/v1/uploads', async ({ request }) => before(request.clone())))
-
-/** Reports the progress of the app's newest upload request: the mock network does that only once it answers. */
-function recordUploads() {
-  const send = vi.spyOn(XMLHttpRequest.prototype, 'send')
-  return (loaded: number, total: number) =>
-    act(() => {
-      const { upload } = send.mock.contexts.at(-1) as XMLHttpRequest
-      upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded, total }))
-    })
-}
 
 // ---- Sending ----
 
@@ -201,11 +178,6 @@ test('closing the tab asks first as long as any alliance has an upload on its wa
 
 // ---- What became of each file ----
 
-const notUploaded = async (file: string) => {
-  const list = await screen.findByRole('list', { name: 'Files that were not uploaded' })
-  return within(list).getByText(file).closest('li')!
-}
-
 test('a file the alliance has already says so and links to the existing upload, which is not editable', async () => {
   const { user } = openAsMember('/uploads')
   await user.upload(picker(), pngFile('first.png', 'same'))
@@ -304,11 +276,41 @@ test.each<[string, number[], number[][]]>([
   ['a batch has up to 50 MB', [20 * MB, 30 * MB, 25 * MB, 25 * MB], [[1, 2], [3, 4]]],
   ['a batch never has a byte more than 50 MB', [20 * MB, 30 * MB + 1, 25 * MB, 25 * MB], [[1], [2], [3, 4]]],
   ['a file over 50 MB goes alone, and the order stays', [10 * MB, 50 * MB + 1, 10 * MB, 20 * MB], [[1], [2], [3, 4]]],
-  ['a single file over 80 MB goes alone', [150 * MB], [[1]]],
+  ['a single file of 80 MB is sent whole', [80 * MB], [[1]]],
   ['a batch has up to 20 files', [...Array<number>(21).fill(MB), 45 * MB, 45 * MB], [range(1, 20), [21, 22], [23]]],
   ['up to 80 MB, more than 20 files are split by their number only', Array<number>(21).fill(3.8 * MB), [range(1, 20), [21]]],
 ])('%s', async (_, sizes, expected) => {
   expect(await requestsFor(sizes)).toEqual(expected)
+})
+
+test('a file over 80 MB is sent in chunks of the size that the server says, in its turn', async () => {
+  const { user, requests } = openAsMember('/uploads')
+  let start: unknown
+  // Stands in for the backend: what is really sent is too small for these chunks.
+  server.use(
+    http.post('/api/v1/uploads/chunked', async ({ request }) => {
+      start = await request.json()
+      return HttpResponse.json({ id: '01JF0000000000000000000000', chunk_size: 50 * MB, chunks: 2 }, { status: 201 })
+    }),
+    http.put('/api/v1/uploads/chunked/:uid/chunks/:number', () => new HttpResponse(null, { status: 204 })),
+    http.post('/api/v1/uploads/chunked/:uid/complete', () =>
+      HttpResponse.json({ observations: [{ file: 'shot-2.png', error: { type: 'unreadable' } }] }, { status: 202 }),
+    ),
+  )
+
+  await user.upload(picker(), filesOfSizes(30 * MB, 80 * MB + 1, 30 * MB))
+
+  expect(await screen.findByText('2 files uploaded.')).toBeInTheDocument()
+  expect(start).toEqual({ file: 'shot-2.png', size: 80 * MB + 1 })
+  const chunked = '/api/v1/uploads/chunked/01JF0000000000000000000000'
+  expect(requests.filter((r) => r.method !== 'GET').map((r) => new URL(r.url).pathname)).toEqual([
+    '/api/v1/uploads',
+    '/api/v1/uploads/chunked',
+    `${chunked}/chunks/1`,
+    `${chunked}/chunks/2`,
+    `${chunked}/complete`,
+    '/api/v1/uploads',
+  ])
 })
 
 test('batches are sent one after another, and each upload can be cancelled, whichever batch it was in', async () => {

@@ -62,17 +62,18 @@ async function hashOf(bytes: ArrayBuffer): Promise<string> {
 
 const isPending = (o: StoredObservation) => o.status === 'queued' || o.status === 'processing'
 
-export type UploadAnswer =
-  | { status: 202; result: UploadResult }
-  | { status: 400 | 413 | 415; type: string; detail: string; errors?: { pointer: string; detail: string }[] }
+/** Why an upload was refused. */
+export type Refusal =
+  | { status: 400 | 404 | 409 | 413 | 415; type: string; detail: string; errors?: { pointer: string; detail: string }[] }
   | { status: 429; type: 'queue-full'; detail: string; retryAfter: number }
+export type UploadAnswer = { status: 202; result: UploadResult } | Refusal
 
 /** The 429 when `files` more files would exceed a cap. */
-function queueFull(state: State, allianceId: string, files: number): UploadAnswer | null {
+export function queueFull(state: State, allianceId: string, files: number): Refusal | null {
   const { queuePerAlliance, queueTotal } = state.limits
   const pending = state.observations.filter(isPending)
   const own = pending.filter((o) => o.allianceId === allianceId).length
-  const refuse = (detail: string, jobsAhead: number): UploadAnswer => ({
+  const refuse = (detail: string, jobsAhead: number): Refusal => ({
     status: 429,
     type: 'queue-full',
     detail,
@@ -99,7 +100,7 @@ function allRejected(reasons: Rejection[]): UploadAnswer {
   return { status: 400, type: 'bad-request', detail: 'No file was accepted.', errors }
 }
 
-/** Takes the files of one upload request into the queue: all that are accepted, or none when the queue is full. */
+/** Takes the files of one upload request. */
 export async function receiveUpload(state: State, allianceId: string, files: File[], now: Date): Promise<UploadAnswer> {
   const { maxRequestBytes } = state.limits
   const full = queueFull(state, allianceId, 1)
@@ -109,7 +110,11 @@ export async function receiveUpload(state: State, allianceId: string, files: Fil
   }
   if (files.length === 0) return { status: 400, type: 'bad-request', detail: 'The request has no files.' }
   if (files.length > MAX_FILES) return { status: 400, type: 'bad-request', detail: `An upload may hold at most ${MAX_FILES} files.` }
+  return takeFiles(state, allianceId, files, now, now)
+}
 
+/** Takes files into the queue: all that are accepted, or none when the queue is full. They count as uploaded at `uploadedAt`. */
+export async function takeFiles(state: State, allianceId: string, files: File[], now: Date, uploadedAt: Date): Promise<UploadAnswer> {
   const added: StoredObservation[] = []
   const results: UploadedFile[] = []
   for (const file of files) {
@@ -130,8 +135,8 @@ export async function receiveUpload(state: State, allianceId: string, files: Fil
       file_name: file.name,
       media: { file: file.name, contentType: type.contentType, bytes },
       hash,
-      uploaded_at: now.toISOString(),
-      captured_at: now.toISOString(),
+      uploaded_at: uploadedAt.toISOString(),
+      captured_at: uploadedAt.toISOString(),
       screens: [],
       cities: [],
       error: null,

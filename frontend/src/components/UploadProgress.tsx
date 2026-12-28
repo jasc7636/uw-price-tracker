@@ -12,13 +12,18 @@ import styles from './UploadProgress.module.scss'
 const countFiles = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 
 /** One request: the files it carries, and how much of them was sent. */
-function RequestProgress({ files, sent }: UploadRequest) {
+function RequestProgress({ files, sent, held }: UploadRequest & { held: boolean }) {
   const name = files.length > 1 ? `${files[0]!.name} and ${files.length - 1} more` : files[0]!.name
   const percent = Math.floor((sent ?? 0) * 100)
+  const step = () => {
+    if (sent === null) return 'Not sent yet'
+    if (percent < 100) return `${percent}% sent`
+    return held ? 'Sent, waiting for room in the queue' : 'Sent, checking the files…'
+  }
   return (
     <li className={styles.request}>
       <span className={styles.name}>{name}</span>
-      <span className={styles.step}>{sent === null ? 'Not sent yet' : percent < 100 ? `${percent}% sent` : 'Sent, checking the files…'}</span>
+      <span className={styles.step}>{step()}</span>
       <span className={styles.track} role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <span className={styles.fill} style={{ width: `${percent}%` }} />
       </span>
@@ -116,7 +121,7 @@ export function UploadProgress() {
       {requests.length > 0 && (
         <ul className={styles.list}>
           {requests.map((request) => (
-            <RequestProgress key={request.id} {...request} />
+            <RequestProgress key={request.id} {...request} held={held !== null} />
           ))}
         </ul>
       )}
