@@ -117,9 +117,9 @@ jobs:
       - run: python -m pytest tests/test_worker_loop.py -rs
 
   # Upload a screenshot and a screen recording to the whole Compose stack and see their prices. Then
-  # check the health endpoint, the log limits, the workers' log format and that Caddy's output has no
-  # personal data. It runs twice: as the stack is by default, and with observability, where a stand-in
-  # for Grafana Cloud records what the collector sends.
+  # check the health endpoint, the log limits, the workers' log format, that Caddy's output has no
+  # personal data, and clients over IPv4 and IPv6. It runs twice: as the stack is by default, and with
+  # observability, where a stand-in for Grafana Cloud records what the collector sends.
   compose-smoke:
     name: compose-smoke${{ matrix.observability && ' (observability)' || '' }}
     runs-on: ubuntu-latest
@@ -127,6 +127,10 @@ jobs:
       fail-fast: false
       matrix:
         observability: [false, true]
+    env:
+      # Given to the runner, so that the smoke test can be a client with an address of its own. Two
+      # of them are in one IPv6 /64 network. All are reserved for documentation.
+      CLIENT_ADDRESSES: 192.0.2.1 2001:db8:1::1 2001:db8:1::2 2001:db8:2::1
     steps:
       - uses: actions/checkout@v4
       - name: Environment file with throwaway secrets
@@ -160,7 +164,11 @@ jobs:
           docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/out" worker
           python tests/videos.py /out/recording.mp4
           tests/imgs/Screenshot_20250403-212831.png tests/imgs/Screenshot_20250403-212847.png
-      - run: python3 deploy/smoke_test.py https://localhost --insecure --video recording.mp4 --logs ${{ matrix.observability && '--observability' || '' }}
+      - name: Addresses for the smoke test's clients
+        run: for address in $CLIENT_ADDRESSES; do sudo ip address add "$address" dev lo; done
+      - run: >-
+          python3 deploy/smoke_test.py https://localhost --insecure --video recording.mp4 --logs
+          --addresses $CLIENT_ADDRESSES ${{ matrix.observability && '--observability' || '' }}
       - if: always()
         run: docker compose logs
       - if: always()

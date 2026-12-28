@@ -211,9 +211,14 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [docker_api]
 
+# The two networks with a route to the outside have IPv6, so that the stack also
+# runs on a host with only IPv6, and Caddy sees the own address of a client that
+# connects over IPv6. Docker chooses their private IPv6 addresses itself, since
+# version 27.0.1.
 networks:
-  # Caddy ↔ server.
+  # Caddy ↔ server. Caddy's ports are published on it.
   edge:
+    enable_ipv6: true
   # Server, workers and collector → Postgres; no route to the outside.
   db:
     internal: true
@@ -225,6 +230,7 @@ networks:
     internal: true
   # The collector's way to Grafana Cloud.
   telemetry:
+    enable_ipv6: true
 
 volumes:
   # Caddy's full log, with IP addresses (deploy/Caddyfile).

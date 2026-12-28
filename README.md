@@ -42,7 +42,7 @@ use per container               (read-only)       ▲ ▲ ▲
 
 ## Running it
 
-On a host with Docker, with DNS for your domain pointing to it and ports 80 and 443 open:
+On a host with Docker Engine 27.0.1 or newer (Docker Desktop 4.32 or newer), with DNS for your domain pointing to it and ports 80 and 443 open:
 
 ```sh
 cp .env.example .env     # fill in DOMAIN, POSTGRES_PASSWORD, MEMBER_TOKEN_KEY, WORKER_DB_PASSWORD
@@ -52,6 +52,13 @@ docker compose up -d --build
 ```
 
 `compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files go to `./media` on the host, which the server mounts read-write and the workers read-only; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
+
+**It runs over IPv4, IPv6 or both.** Give the domain an `A` record for IPv4 and an `AAAA` record for IPv6, but only for what the host can be reached over. Caddy's and the collector's networks to the outside have IPv6, so on a host with only IPv6, Caddy can get its certificate and the collector can reach Grafana Cloud. Caddy sees each client's own address over both. The other networks are internal and have no IPv6. Before version 27.0.1, Docker doesn't choose IPv6 addresses for these networks by itself, and `docker compose up` stops with `could not find an available, non-overlapping IPv6 address pool`.
+
+Two things to check on a Linux host:
+
+- **IPv6 may be unused, but not removed from the kernel** (`ipv6.disable=1` at boot). Docker may then be unable to create the networks. Switching it off with `sysctl` is fine.
+- **Docker makes the host forward IPv6.** The kernel then ignores router advertisements, unless `net.ipv6.conf.<interface>.accept_ra` is `2`. If the host gets its IPv6 route from them, and the kernel handles them, set this before Docker runs. Otherwise the host can lose its IPv6 connection after a while. A route from a fixed configuration isn't affected, and systemd-networkd handles the advertisements itself.
 
 **Each worker has a low CPU weight** (`cpu_shares` in `compose.yaml`). One worker keeps about one core busy, so with as many workers as cores, the server would have to share every core with one. That matters for the route search, which stops adding sailings after one second: members could get shorter routes than they asked for. With the low weight, the workers give way whenever another container needs the CPU. It isn't a limit: when nothing else needs the CPU, they use all of it, and the queue empties as fast as without the weight.
 
@@ -65,11 +72,28 @@ python worker/tests/videos.py recording.mp4 worker/tests/imgs/Screenshot_2025040
 python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
 # on the stack's own host: also check the log limits, the workers' log format, and Caddy's logs for personal data and tokens
 python deploy/smoke_test.py https://localhost --insecure --logs
+# on a Linux host: also check that clients over IPv4 and IPv6 are seen with their own address. The host gets
+# these addresses first. They are reserved for documentation, and gone after a restart (or with `del` for `add`)
+addresses="192.0.2.1 2001:db8:1::1 2001:db8:1::2 2001:db8:2::1"
+for address in $addresses; do sudo ip address add "$address" dev lo; done
+python deploy/smoke_test.py https://localhost --insecure --logs --addresses $addresses
 ```
+
+The check with `--addresses` creates alliances until the limit refuses more. After a few runs within an hour it fails, until the server is restarted.
 
 With `--observability`, it also checks what is sent to Grafana Cloud, against a stand-in. See "Testing it" in [`deploy/grafana/README.md`](deploy/grafana/README.md).
 
 **Updating from a version without query statistics restarts Postgres once.** `compose.yaml` now has Postgres load an extension that counts and times queries, for the Database dashboard, whether or not observability is on. The next `docker compose up -d` therefore creates its container anew. The data is in a volume and stays. For a few seconds, requests that need the database fail.
+
+**Updating from a version without IPv6 needs new networks.** Docker can't change an existing network. Docker Compose before version 2.31 keeps the old one without a message, and clients over IPv6 then still all have the same address. So remove the containers and networks once, and create them anew:
+
+```sh
+docker compose --profile observability down   # without -v, which would delete the database
+docker compose up -d --build
+docker network inspect uncharted-waters_edge --format '{{.EnableIPv6}}'   # true
+```
+
+The database, the certificates, Caddy's full log and the uploaded files are in volumes and in `./media`, and stay. The app is down until the second command is done. The profile is named so that the collector's containers are removed too, even if observability has been switched off since. Docker's own logs of the old containers (`docker compose logs`) are deleted.
 
 ### Health
 

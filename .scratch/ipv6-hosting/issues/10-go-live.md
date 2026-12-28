@@ -27,3 +27,14 @@
 **If the web hosting or the VPS doesn't work out:** switch to direct access on a host that also has IPv4, as the README describes.
 
 Grafana Cloud for production is a ticket of its own: `.scratch/observability/issues/14-go-live.md`.
+
+## Comments
+
+**Checked on the VPS on 2026-12-28 and 29, before the stack runs there:**
+
+- It has Debian, Docker 29.10.2 and Docker Compose 5.8.1.
+- Its IPv6 route is a fixed one and not from router advertisements, so `accept_ra` needs no change. The route is still there with Docker running.
+- Docker downloads images from Docker Hub.
+- A container in a network with IPv6 reaches Let's Encrypt (`200`) and Grafana Cloud's OTLP endpoint (`404`, without credentials), both over IPv6.
+
+**Still open:** everything incoming (ports 80 and 443, the `AAAA` record, the certificate), and whether real data arrives in Grafana Cloud.

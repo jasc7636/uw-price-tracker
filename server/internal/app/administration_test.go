@@ -249,6 +249,23 @@ func TestTheRateLimitCountsAnIPv6NetworkAsOneClient(t *testing.T) {
 	}
 }
 
+// Caddy's network has IPv6 too, so Caddy may reach the server from an address
+// that Docker chose for it.
+func TestTheRateLimitUsesTheForwardedClientFromAProxyOverIPv6(t *testing.T) {
+	h := newHarness(t, "ALLIANCE_CREATE_MAX_PER_HOUR", "1")
+	const proxy = "[fdb5:cdc7:7c0d::3]:51234"
+
+	if r := h.createFrom(proxy, "2001:db8:1:2::1"); r.status != http.StatusCreated {
+		t.Fatalf("first client through the proxy: status %d, want 201; body %s", r.status, r.body)
+	}
+	wantRateLimited(t, h.createFrom(proxy, "2001:db8:1:2:ffff::9"))
+	for _, other := range []string{"2001:db8:1:3::1", "203.0.113.7"} {
+		if r := h.createFrom(proxy, other); r.status != http.StatusCreated {
+			t.Errorf("%s through the proxy: status %d, want 201; body %s", other, r.status, r.body)
+		}
+	}
+}
+
 // Behind Caddy, the client is the address Caddy forwards. A client talking
 // to the server directly can't choose its address with the header.
 func TestTheRateLimitUsesTheForwardedClientOnlyFromAProxy(t *testing.T) {

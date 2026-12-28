@@ -4,6 +4,7 @@
     python deploy/smoke_test.py https://localhost --insecure   # DOMAIN=localhost: Caddy's local CA
     python deploy/smoke_test.py https://localhost --insecure --video recording.mp4
     python deploy/smoke_test.py https://localhost --insecure --logs   # on the stack's host
+    python deploy/smoke_test.py https://localhost --insecure --logs --addresses 192.0.2.1 2001:db8:1::1 ...
     python deploy/smoke_test.py https://localhost --insecure --observability   # with compose.smoke.yaml
 
 It creates a throwaway alliance, uploads a tracked screenshot with the member token (without
@@ -18,6 +19,12 @@ With ``--logs``, it also checks the logs of the stack through ``docker compose``
 container's log files are limited, every line of the workers is a JSON object, Caddy's output
 has no personal data, and Caddy's full log has it, but no token. It breaks off some uploads
 for that.
+
+With ``--addresses``, which needs ``--logs``, it also reaches the stack over these addresses of its host, each time with
+the same address as the client: Caddy's full log has the client's own address and not one of
+Docker's, and the limit on new alliances counts IPv6 clients by their /64 network. It needs an
+IPv4 address, two IPv6 addresses of one /64 network and one of another. The README says how to
+give them to the host. This works on Linux only: Docker Desktop passes connections on itself.
 
 With ``--observability``, it checks what the collector sends, in a stack that runs with
 observability on and ``compose.smoke.yaml``, whose stand-in for Grafana Cloud records what it
@@ -36,6 +43,8 @@ Exits 0 on success, 1 on failure. Standard library only.
 
 import argparse
 import functools
+import http.client
+import ipaddress
 import json
 import re
 import socket
@@ -52,7 +61,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPSHandler, Request, build_opener, urlopen
 
 SCREENSHOT = Path(__file__).resolve().parents[1] / "worker" / "tests" / "imgs" / "Screenshot_20251103-174706.png"
 
@@ -88,35 +97,81 @@ COLLECTOR_MOUNTS = {
     "/var/lib/alloy/data": True,
 }
 
+NEW_ALLIANCE = json.dumps({"name": "Smoke test"}).encode()
+
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+
 LOG_LIMIT = {"Type": "json-file", "Config": {"max-size": "10m", "max-file": "5"}}
 
 
 class Client:
-    def __init__(self, base: str, insecure: bool) -> None:
+    """A client of the stack. With ``address``, one of this host's own, it connects to this address and from it."""
+
+    def __init__(self, base: str, insecure: bool, address: IPAddress | None = None) -> None:
         self.origin = base
         self.insecure = insecure
+        self.address = address
         self.base = base.rstrip("/") + "/api/v1"
-        self.context = ssl._create_unverified_context() if insecure else None
+        self.context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
+        self.opener = build_opener(AddressHandler(self) if address else HTTPSHandler(context=self.context))
         self.token = ""
 
-    def call(self, method: str, path: str, body: bytes | None = None, content_type: str = "") -> Any:
-        headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    def open(self, request: Request) -> Any:
+        request.add_header("User-Agent", USER_AGENT)
+        return self.opener.open(request, timeout=60)
+
+    def connect(self) -> ssl.SSLSocket:
+        url = urlsplit(self.base)
+        assert url.hostname
+        own = str(self.address) if self.address else None
+        raw = socket.create_connection(
+            (own or url.hostname, url.port or 443), timeout=60, source_address=(own, 0) if own else None
+        )
+        return self.context.wrap_socket(raw, server_hostname=url.hostname)
+
+    def url(self, path: str, query: str = "") -> str:
+        """A URL outside the API."""
+        return urlsplit(self.base)._replace(path=path, query=query).geturl()
+
+    def call(
+        self, method: str, path: str, body: bytes | None = None, content_type: str = "", refusal: int = 0
+    ) -> Any:
+        """The answer. None if its status is ``refusal``; any other error ends the test."""
+        headers = {"Accept": "application/json"}
         if content_type:
             headers["Content-Type"] = content_type
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         request = Request(self.base + path, data=body, method=method, headers=headers)
         try:
-            with urlopen(request, context=self.context, timeout=60) as response:
+            with self.open(request) as response:
                 return json.load(response)
         except HTTPError as exc:
+            if exc.code == refusal:
+                return None
             raise SystemExit(f"FAIL {method} {path}: {exc.code} {exc.read().decode(errors='replace')}") from exc
 
     def create_alliance(self) -> None:
-        body = json.dumps({"name": "Smoke test"}).encode()
-        alliance = self.call("POST", "/alliances", body, "application/json")
+        alliance = self.call("POST", "/alliances", NEW_ALLIANCE, "application/json")
         self.token = alliance["member_url"].split("#", 1)[1]
         print(f"created alliance {alliance['id']}")
+
+
+class AddressHandler(HTTPSHandler):
+    """Has urllib use the client's own way to connect."""
+
+    def __init__(self, client: Client) -> None:
+        super().__init__()
+        self.client = client
+
+    def https_open(self, req: Request) -> http.client.HTTPResponse:
+        return self.do_open(self.connection, req)
+
+    def connection(self, host: str, **options: Any) -> http.client.HTTPConnection:
+        # Not an HTTPSConnection: what the client connects with is already encrypted.
+        connection = http.client.HTTPConnection(host, **options)
+        connection.sock = self.client.connect()
+        return connection
 
 
 def multipart(field: str, name: str, data: bytes) -> tuple[bytes, str]:
@@ -148,9 +203,15 @@ def main() -> int:
     parser.add_argument("--video", type=Path, help="also upload this screen recording (MP4 or MOV)")
     parser.add_argument("--logs", action="store_true", help="also check the logs, with docker compose")
     parser.add_argument(
+        "--addresses", nargs="+", default=[], metavar="ADDRESS", type=ipaddress.ip_address,
+        help="also connect over these addresses of this host (needs --logs)",
+    )  # fmt: skip
+    parser.add_argument(
         "--observability", action="store_true", help="also check what the collector sends (needs compose.smoke.yaml)"
     )
     args = parser.parse_args()
+    if args.addresses and not args.logs:
+        parser.error("--addresses needs --logs")
     client = Client(args.base_url, args.insecure)
     client.create_alliance()
 
@@ -165,7 +226,10 @@ def main() -> int:
         observations.append(observation)
     if not check_health(client):
         return 1
-    if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client)):
+    addressed = [Client(args.base_url, args.insecure, address) for address in args.addresses]
+    if addressed and not (check_own_addresses(addressed) and check_creation_limit(addressed)):
+        return 1
+    if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client, addressed)):
         return 1
     # The screenshot's observation: check_upload_trace expects the spans of an image.
     if args.observability and not check_observability(client, observations[0], args.timeout):
@@ -218,9 +282,8 @@ def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> 
 
 def check_health(client: Client) -> bool:
     """The health check, outside the API and without a token, says that everything is up."""
-    url = urlsplit(client.base)._replace(path="/healthz").geturl()
     try:
-        with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), context=client.context, timeout=60) as response:
+        with client.open(Request(client.url("/healthz"))) as response:
             body = response.read().decode(errors="replace")
     except HTTPError as exc:
         print(f"FAIL GET /healthz: {exc.code} {exc.read().decode(errors='replace')}")
@@ -234,6 +297,66 @@ def check_health(client: Client) -> bool:
         return False
     print("the database and the workers are up")
     return True
+
+
+def check_own_addresses(clients: list[Client]) -> bool:
+    """The app can be reached over each address, and Caddy sees the client's own address."""
+    if not any(client.address and client.address.version == 4 for client in clients):
+        print("FAIL --addresses needs an IPv4 address")
+        return False
+    for client in clients:
+        # A page of its own, to find the request in the log. The server answers with the web app.
+        page = f"/{uuid.uuid4().hex}"
+        try:
+            with client.open(Request(client.url(page))):
+                pass
+        except OSError as exc:
+            print(f"FAIL can't reach the app over {client.address}: {exc}")
+            return False
+        seen: set[str] = set()
+        # Caddy may write the line only after the client has the answer.
+        for _ in range(10):
+            requests = [json.loads(line)["request"] for line in caddy_full_log().splitlines() if page in line]
+            seen = {request[field] for request in requests for field in ("remote_ip", "client_ip")}
+            if seen:
+                break
+            time.sleep(0.5)
+        if seen != {str(client.address)}:
+            print(f"FAIL the client {client.address} has the address {sorted(seen)} in Caddy's full log")
+            return False
+    print(f"the app can be reached over {', '.join(str(c.address) for c in clients)}, with the client's own address")
+    return True
+
+
+def check_creation_limit(clients: list[Client]) -> bool:
+    """IPv6 clients of one /64 network share the limit on new alliances. Those of another have their own."""
+    networks: dict[ipaddress.IPv6Network, list[Client]] = {}
+    for client in clients:
+        if isinstance(client.address, ipaddress.IPv6Address):
+            networks.setdefault(ipaddress.IPv6Network((client.address, 64), strict=False), []).append(client)
+    shared = next((network for network in networks if len(networks[network]) > 1), None)
+    other = next((network for network in networks if network != shared), None)
+    if not shared or not other:
+        print("FAIL --addresses needs two IPv6 addresses of one /64 network and one of another")
+        return False
+    first, second = networks[shared][:2]
+    # The limit is a setting, so this doesn't expect a number.
+    if all(may_create_alliance(first) for _ in range(50)):
+        print(f"FAIL {first.address} could create 50 alliances")
+        return False
+    if may_create_alliance(second):
+        print(f"FAIL {second.address} isn't limited, although {first.address} of its network is")
+        return False
+    if not may_create_alliance(networks[other][0]):
+        print(f"FAIL {networks[other][0].address} is limited, although only {shared} used up its limit")
+        return False
+    print(f"the limit on new alliances counts {shared} and {other} separately")
+    return True
+
+
+def may_create_alliance(client: Client) -> bool:
+    """Create an alliance. False if the limit refuses it."""
+    return client.call("POST", "/alliances", NEW_ALLIANCE, "application/json", refusal=429) is not None
 
 
 def docker(*args: str) -> str:
@@ -282,15 +405,16 @@ def check_worker_logs() -> bool:
     return True
 
 
-def check_caddy_logs(client: Client) -> bool:
-    """Caddy's output has no personal data. Its full log has it. Neither has the token."""
+def check_caddy_logs(client: Client, addressed: list[Client]) -> bool:
+    """Caddy's output has no personal data. Its full log has it. Neither has the token.
+
+    ``addressed`` are the clients with an address of their own.
+    """
     # The other ways a token gets into a request: a media URL, the page such a URL was opened
     # from, and the redirect from HTTP. The redirect is requested inside the container, so that
     # it works on any published port. Whether wget can follow it doesn't matter.
     page = f"{client.base}/prices?token={client.token}"
-    with urlopen(
-        Request(page, headers={"User-Agent": USER_AGENT, "Referer": page}), context=client.context, timeout=60
-    ):
+    with client.open(Request(page, headers={"Referer": page})):
         pass
     compose(
         "exec", "-T", "caddy", "sh", "-c", 'wget -q -O /dev/null -U "$1" --header "Host: $2" "$3" 2>/dev/null || true',
@@ -298,18 +422,22 @@ def check_caddy_logs(client: Client) -> bool:
     )  # fmt: skip
 
     # A broken-off upload is logged with an error text that names addresses, but only when Caddy
-    # notices it in one of two possible ways, which is left to chance.
+    # notices it in one of two possible ways, which is left to chance. An IPv6 client's address
+    # looks different, so its uploads are broken off until its own address was in such a text.
+    over_ipv6 = [other for other in addressed if other.address and other.address.version == 6][:1]
     ours: list[dict[str, Any]] = []
     for _ in range(5):
         for _ in range(20):
-            break_off_upload(client)
+            for sender in [client, *over_ipv6]:
+                break_off_upload(sender, client.token)
         time.sleep(1)
         full = caddy_full_log()
         ours = [json.loads(line) for line in full.splitlines() if USER_AGENT in line]
-        if any(ADDRESS.search(line.get("error", "")) for line in ours):
+        errors = "\n".join(line.get("error", "") for line in ours)
+        if ADDRESS.search(errors) and all(contains_address(errors, str(sender.address)) for sender in over_ipv6):
             break
     else:
-        print("FAIL no error text in Caddy's full log has an address")
+        print(f"FAIL no error text in Caddy's full log has an address{' of an IPv6 client' if over_ipv6 else ''}")
         return False
     if not any(line.get("status") == 308 for line in ours):
         print("FAIL the redirect from HTTP isn't in Caddy's full log")
@@ -360,19 +488,17 @@ def client_addresses(full_log: str) -> set[str]:
 
 
 def contains_address(text: str, address: str) -> bool:
-    return re.search(rf"(?<!\d){re.escape(address)}(?!\d)", text) is not None
+    digit = "[0-9a-f]" if ":" in address else r"\d"
+    return re.search(rf"(?<!{digit}){re.escape(address)}(?!{digit})", text) is not None
 
 
-def break_off_upload(client: Client) -> None:
+def break_off_upload(client: Client, token: str) -> None:
     """Send the first part of an upload, then reset the connection."""
     url = urlsplit(client.base)
-    assert url.hostname
-    context = client.context or ssl.create_default_context()
-    raw = socket.create_connection((url.hostname, url.port or 443), timeout=60)
-    with context.wrap_socket(raw, server_hostname=url.hostname) as connection:
+    with client.connect() as connection:
         connection.sendall(
             f"POST {url.path}/uploads HTTP/1.1\r\nHost: {url.netloc}\r\nUser-Agent: {USER_AGENT}\r\n"
-            f"Authorization: Bearer {client.token}\r\nContent-Length: 1000000\r\n"
+            f"Authorization: Bearer {token}\r\nContent-Length: 1000000\r\n"
             "Content-Type: multipart/form-data; boundary=x\r\n\r\n"
             '--x\r\nContent-Disposition: form-data; name="files"; filename="x.png"\r\n\r\n'.encode()
             + bytes(100_000)
@@ -546,8 +672,8 @@ def check_logs_arrive(client: Client, observation: str, secret: str) -> bool:
     """Lines of all four services arrive. ``secret`` is put where the collector must remove it."""
     # Not under /api, so the server answers with the web app and doesn't log it.
     page = f"/{uuid.uuid4().hex}"
-    url = urlsplit(client.base)._replace(path=page, query=f"token={client.token}&x={secret}").geturl()
-    with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), context=client.context, timeout=60):
+    url = client.url(page, f"token={client.token}&x={secret}")
+    with client.open(Request(url)):
         pass
     # What Caddy never writes itself: a line that isn't JSON, and a field that isn't known.
     unknown_field = json.dumps({"level": "info", "ts": time.time(), "msg": f"smoke test {page}", "new": secret})
