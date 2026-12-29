@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Linux image of the OCR prototype, for the official engine comparison (accuracy,
+# Linux image of the OCR worker, also for the official engine comparison (accuracy,
 # time and peak RAM). Everything a run needs is built in; no run downloads anything.
 #
 #   docker build -f worker/Dockerfile -t uw-ocr .   # from the repository root

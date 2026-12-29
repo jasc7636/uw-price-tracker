@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), the template for a web hosting in front (`web-hosting/`), and the end-to-end smoke test (`smoke_test.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), the template for a web hosting in front (`web-hosting/`), the end-to-end smoke test (`smoke_test.py`), and the check that the images have no `.env` file (`check_images.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -109,6 +109,39 @@ docker network inspect uncharted-waters_edge --format '{{.EnableIPv6}}'   # true
 ```
 
 The database, the certificates, Caddy's full log and the uploaded files are in volumes and in `./media`, and stay. The app is down until the second command is done. The profile is named so that the collector's containers are removed too, even if observability has been switched off since. Docker's own logs of the old containers (`docker compose logs`) are deleted.
+
+### Images
+
+The app has two images of its own, both public on Docker Hub:
+
+| Image                   | What is in it                 |
+| ----------------------- | ----------------------------- |
+| `jakobschmid/uw-server` | The server, with the web app  |
+| `jakobschmid/uw-worker` | The OCR worker, with its models |
+
+**CI makes them** (`.github/workflows/ci.yml`). It builds both once, checks that no `.env` file is in them, and runs its smoke tests with them. For a commit on `main`, when all other jobs have passed, it uploads these same images, without building them again. Their tag is the full hash of the commit. There is no `latest`. When several commits are pushed together, only the last one gets images.
+
+**Which version Compose uses** is the setting `UW_VERSION`. Without it, the tag is `local`, which is only for images built on this computer. `docker compose up -d --build` builds and starts them, and needs no account. To run a version from Docker Hub instead, without a login, take the deployment files of the same commit:
+
+```sh
+git checkout <commit>
+export UW_VERSION=<commit>   # the full hash; or set it in .env
+docker compose pull server worker
+docker compose up -d --no-build
+```
+
+While `UW_VERSION` is set, don't use the commands with `--build` elsewhere in this README. They would build the images here and give them the commit's tag.
+
+**What GitHub needs** for the upload, under "Secrets and variables", "Actions":
+
+| Name                 | Kind     | What it is |
+| -------------------- | -------- | ---------- |
+| `DOCKERHUB_USERNAME` | Variable | The Docker Hub account that the images belong to |
+| `DOCKERHUB_TOKEN`    | Secret   | An access token of this account that may read and write |
+
+The two repositories on Docker Hub must exist and be public. Only the job that uploads gets the token, and it doesn't run for pull requests. They pass without it, also from forks. If the upload fails, for example because the token has expired, run the failed job again within 7 days. After that, GitHub has deleted the images, and all jobs must run again.
+
+To use another account, change the names in `compose.yaml` and in `ci.yml` too.
 
 ### Behind a web hosting
 

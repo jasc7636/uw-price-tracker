@@ -11,3 +11,5 @@
 !worker/docker/
 **/__pycache__/
 **/*.egg-info/
+# Local settings stay out.
+**/.env*

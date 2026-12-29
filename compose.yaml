@@ -46,7 +46,11 @@ services:
     networks: [edge]
     depends_on: [server]
 
+  # CI uploads the app's own two images, server and worker, to Docker Hub once
+  # all tests have passed on main, with the commit as their tag. Built here, they
+  # are tagged `local` (README.md, "Images").
   server:
+    image: jakobschmid/uw-server:${UW_VERSION:-local}
     build:
       context: .
       dockerfile: server/Dockerfile
@@ -95,6 +99,7 @@ services:
   # connect as the role the server creates, which may only call the queue
   # functions, so they start after the server has migrated.
   worker:
+    image: jakobschmid/uw-worker:${UW_VERSION:-local}
     build:
       context: .
       dockerfile: worker/Dockerfile
