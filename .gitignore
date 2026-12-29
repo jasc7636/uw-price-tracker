@@ -5,6 +5,8 @@
 # Secrets and local environment
 .env
 .envrc
+# The filled-in copy of deploy/web-hosting/htaccess.template
+.htaccess
 
 # Python bytecode and the shared virtual environment: Python lives in the
 # worker, but also in deploy/ and frontend/ scripts, and the venv is at the root

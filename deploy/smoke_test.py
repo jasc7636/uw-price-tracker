@@ -6,14 +6,16 @@
     python deploy/smoke_test.py https://localhost --insecure --logs   # on the stack's host
     python deploy/smoke_test.py https://localhost --insecure --logs --addresses 192.0.2.1 2001:db8:1::1 ...
     python deploy/smoke_test.py https://localhost --insecure --observability   # with compose.smoke.yaml
+    python deploy/smoke_test.py https://localhost --insecure --logs --web-hosting   # with compose.web-hosting.yaml
 
 It creates a throwaway alliance, uploads a tracked screenshot with the member token (without
 its capture time, so that it counts for the current price cycle), polls
 the observation until the worker has finished it, and checks that GET /prices shows prices
 from it, valid until the next reset. With ``--video``, it does the same for a screen
 recording, which must have no capture time either (``worker/tests/videos.py`` writes one
-from the tracked screenshots). Then it checks that GET /healthz says that the database and
-the workers are up.
+from the tracked screenshots), and plays it from the middle. It also checks that the web app
+loads, that the alliance's links have the domain of the given address, and that GET /healthz
+says that the database and the workers are up.
 
 With ``--logs``, it also checks the logs of the stack through ``docker compose``: every
 container's log files are limited, every line of the workers is a JSON object, Caddy's output
@@ -22,7 +24,8 @@ for that.
 
 With ``--addresses``, which needs ``--logs``, it also reaches the stack over these addresses of its host, each time with
 the same address as the client: Caddy's full log has the client's own address and not one of
-Docker's, and the limit on new alliances counts IPv6 clients by their /64 network. It needs an
+Docker's, and the limit on new alliances counts IPv6 clients by their /64 network. Headers with a
+faked address change neither. It needs an
 IPv4 address, two IPv6 addresses of one /64 network and one of another. The README says how to
 give them to the host. This works on Linux only: Docker Desktop passes connections on itself.
 
@@ -37,6 +40,13 @@ data, the alert rules can be evaluated and their metrics arrive, every worker se
 the statistics of database queries have placeholders instead of values, and there are fewer than
 5,000 series. Metrics are collected once a minute, so that takes up to three minutes. The stack
 needs ``MONITOR_DB_PASSWORD``.
+
+With ``--web-hosting``, which needs ``--logs``, the stack runs with ``compose.web-hosting.yaml``,
+whose Apache is a stand-in for the web hosting, with the template of the ``.htaccess``. Everything
+above then goes through Apache, and the screen recording is sent in chunks, so
+``UPLOAD_CHUNK_BYTES`` has to be smaller than it. It also checks that Caddy refuses requests that
+didn't come through Apache, that Apache forwards addresses unchanged but no certificate checks,
+that it redirects to HTTPS, and that the shared secret is in no log.
 
 Exits 0 on success, 1 on failure. Standard library only.
 """
@@ -60,7 +70,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import HTTPSHandler, Request, build_opener, urlopen
 
 SCREENSHOT = Path(__file__).resolve().parents[1] / "worker" / "tests" / "imgs" / "Screenshot_20251103-174706.png"
@@ -96,6 +106,15 @@ COLLECTOR_MOUNTS = {
     "/etc/alloy/start-alloy.sh": False,
     "/var/lib/alloy/data": True,
 }
+
+# The headers in which the web hosting tells Caddy the shared secret and the client's address.
+SECRET_HEADER = "X-Web-Hosting-Secret"
+CLIENT_HEADER = "X-Web-Hosting-Client"
+
+# What a client could send to pass as another one. The address is reserved for documentation.
+FAKED_HEADERS = {CLIENT_HEADER: "198.51.100.7", "X-Forwarded-For": "198.51.100.7", SECRET_HEADER: "0" * 64}
+
+CERTIFICATE_CHECK = "/.well-known/acme-challenge/"
 
 NEW_ALLIANCE = json.dumps({"name": "Smoke test"}).encode()
 
@@ -134,10 +153,11 @@ class Client:
         return urlsplit(self.base)._replace(path=path, query=query).geturl()
 
     def call(
-        self, method: str, path: str, body: bytes | None = None, content_type: str = "", refusal: int = 0
-    ) -> Any:
-        """The answer. None if its status is ``refusal``; any other error ends the test."""
-        headers = {"Accept": "application/json"}
+        self, method: str, path: str, body: bytes | None = None, content_type: str = "", refusal: int = 0,
+        extra_headers: dict[str, str] | None = None,
+    ) -> Any:  # fmt: skip
+        """The answer, None if it has no body or its status is ``refusal``. Any other error ends the test."""
+        headers = {"Accept": "application/json", **(extra_headers or {})}
         if content_type:
             headers["Content-Type"] = content_type
         if self.token:
@@ -145,7 +165,7 @@ class Client:
         request = Request(self.base + path, data=body, method=method, headers=headers)
         try:
             with self.open(request) as response:
-                return json.load(response)
+                return None if response.status == 204 else json.load(response)
         except HTTPError as exc:
             if exc.code == refusal:
                 return None
@@ -153,6 +173,9 @@ class Client:
 
     def create_alliance(self) -> None:
         alliance = self.call("POST", "/alliances", NEW_ALLIANCE, "application/json")
+        for link in (alliance["member_url"], alliance["admin_url"]):
+            if not link.startswith(f"https://{urlsplit(self.base).hostname}/#"):
+                raise SystemExit(f"FAIL the link {link.split('#')[0]} doesn't have the public domain")
         self.token = alliance["member_url"].split("#", 1)[1]
         print(f"created alliance {alliance['id']}")
 
@@ -209,42 +232,55 @@ def main() -> int:
     parser.add_argument(
         "--observability", action="store_true", help="also check what the collector sends (needs compose.smoke.yaml)"
     )
+    parser.add_argument(
+        "--web-hosting", action="store_true",
+        help="the stack runs behind Apache (needs --logs and compose.web-hosting.yaml)",
+    )  # fmt: skip
     args = parser.parse_args()
-    if args.addresses and not args.logs:
-        parser.error("--addresses needs --logs")
+    if (args.addresses or args.web_hosting) and not args.logs:
+        parser.error("--addresses and --web-hosting need --logs")
     client = Client(args.base_url, args.insecure)
     client.create_alliance()
 
-    files = [(SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()))]
+    observation = upload_and_check(client, SCREENSHOT.name, without_exif(SCREENSHOT.read_bytes()), args.timeout)
+    if not observation:
+        return 1
     if args.video:
-        files.append((args.video.name, args.video.read_bytes()))
-    observations = []
-    for name, data in files:
-        observation = upload_and_check(client, name, data, args.timeout)
-        if not observation:
+        video = args.video.read_bytes()
+        recording = upload_and_check(client, args.video.name, video, args.timeout, in_chunks=args.web_hosting)
+        if not recording or not check_playback(client, recording, video):
             return 1
-        observations.append(observation)
-    if not check_health(client):
+    if not (check_web_app(client) and check_health(client)):
         return 1
     addressed = [Client(args.base_url, args.insecure, address) for address in args.addresses]
     if addressed and not (check_own_addresses(addressed) and check_creation_limit(addressed)):
         return 1
-    if args.logs and not (check_log_limits() and check_worker_logs() and check_caddy_logs(client, addressed)):
+    if args.logs and not (
+        check_log_limits() and check_worker_logs() and check_caddy_logs(client, addressed, args.web_hosting)
+    ):
         return 1
     # The screenshot's observation: check_upload_trace expects the spans of an image.
-    if args.observability and not check_observability(client, observations[0], args.timeout):
+    if args.observability and not check_observability(client, observation, args.timeout):
+        return 1
+    # Last, because it looks for the secret in the logs of everything before.
+    if args.web_hosting and not check_web_hosting(client):
         return 1
     print("OK")
     return 0
 
 
-def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> str | None:
+def upload_and_check(
+    client: Client, name: str, data: bytes, timeout: float, in_chunks: bool = False
+) -> str | None:
     """Upload one file, wait until it's processed, and check that its prices are current.
 
     Returns the observation's ID, or None if something is wrong.
     """
-    body, content_type = multipart("files", name, data)
-    upload = client.call("POST", "/uploads", body, content_type)
+    if in_chunks:
+        upload = send_in_chunks(client, name, data)
+    else:
+        body, content_type = multipart("files", name, data)
+        upload = client.call("POST", "/uploads", body, content_type)
     entry = upload["observations"][0]
     if entry.get("status") != "queued":
         print(f"FAIL upload: {entry}")
@@ -280,6 +316,49 @@ def upload_and_check(client: Client, name: str, data: bytes, timeout: float) -> 
     return oid
 
 
+def send_in_chunks(client: Client, name: str, data: bytes) -> Any:
+    """What the server answers to the completed upload."""
+    start = json.dumps({"file": name, "size": len(data)}).encode()
+    upload = client.call("POST", "/uploads/chunked", start, "application/json")
+    if upload["chunks"] < 2:
+        raise SystemExit(f"FAIL {name} fits into one chunk of {upload['chunk_size']} bytes: lower UPLOAD_CHUNK_BYTES")
+    for number in range(1, upload["chunks"] + 1):
+        chunk = data[(number - 1) * upload["chunk_size"] : number * upload["chunk_size"]]
+        client.call("PUT", f"/uploads/chunked/{upload['id']}/chunks/{number}", chunk, "application/octet-stream")
+    print(f"sent {name} in {upload['chunks']} chunks")
+    return client.call("POST", f"/uploads/chunked/{upload['id']}/complete")
+
+
+def check_playback(client: Client, observation: str, video: bytes) -> bool:
+    """The video can be played from the middle, as a browser asks for it."""
+    middle = len(video) // 2
+    url = f"{client.base}/observations/{observation}/media?token={client.token}"
+    with client.open(Request(url, headers={"Range": f"bytes={middle}-"})) as response:
+        status, content = response.status, response.read()
+    if (status, content) != (206, video[middle:]):
+        print(f"FAIL the video from byte {middle}: {status} with {len(content)} bytes")
+        return False
+    print(f"the video plays from the middle, byte {middle} of {len(video)}")
+    return True
+
+
+def check_web_app(client: Client) -> bool:
+    """The page and its script load."""
+    with client.open(Request(client.url("/"))) as response:
+        page = response.read().decode()
+    script = re.search(r'<script [^>]*src="(/assets/[^"]+\.js)"', page)
+    if not script:
+        print(f"FAIL the web app's page has no script: {page}")
+        return False
+    with client.open(Request(client.url(script[1]))) as response:
+        kind, code = response.headers.get_content_type(), response.read()
+    if kind != "text/javascript" or not code:
+        print(f"FAIL the web app's script {script[1]} is {kind} with {len(code)} bytes")
+        return False
+    print("the web app loads")
+    return True
+
+
 def check_health(client: Client) -> bool:
     """The health check, outside the API and without a token, says that everything is up."""
     try:
@@ -308,19 +387,12 @@ def check_own_addresses(clients: list[Client]) -> bool:
         # A page of its own, to find the request in the log. The server answers with the web app.
         page = f"/{uuid.uuid4().hex}"
         try:
-            with client.open(Request(client.url(page))):
+            with client.open(Request(client.url(page), headers=FAKED_HEADERS)):
                 pass
         except OSError as exc:
             print(f"FAIL can't reach the app over {client.address}: {exc}")
             return False
-        seen: set[str] = set()
-        # Caddy may write the line only after the client has the answer.
-        for _ in range(10):
-            requests = [json.loads(line)["request"] for line in caddy_full_log().splitlines() if page in line]
-            seen = {request[field] for request in requests for field in ("remote_ip", "client_ip")}
-            if seen:
-                break
-            time.sleep(0.5)
+        seen = {line["client_ip"] for line in logged_requests(page)}
         if seen != {str(client.address)}:
             print(f"FAIL the client {client.address} has the address {sorted(seen)} in Caddy's full log")
             return False
@@ -328,8 +400,22 @@ def check_own_addresses(clients: list[Client]) -> bool:
     return True
 
 
+def logged_requests(page: str) -> list[dict[str, Any]]:
+    """The lines of Caddy's full log about ``page``, a unique part of an address."""
+    # Caddy may write the line only after the client has the answer.
+    for _ in range(10):
+        lines = [json.loads(line) for line in caddy_full_log().splitlines() if page in line]
+        if lines:
+            return lines
+        time.sleep(0.5)
+    return []
+
+
 def check_creation_limit(clients: list[Client]) -> bool:
-    """IPv6 clients of one /64 network share the limit on new alliances. Those of another have their own."""
+    """IPv6 clients of one /64 network share the limit on new alliances. Those of another have their own.
+
+    Nobody gets around it with a faked address.
+    """
     networks: dict[ipaddress.IPv6Network, list[Client]] = {}
     for client in clients:
         if isinstance(client.address, ipaddress.IPv6Address):
@@ -344,6 +430,9 @@ def check_creation_limit(clients: list[Client]) -> bool:
     if all(may_create_alliance(first) for _ in range(50)):
         print(f"FAIL {first.address} could create 50 alliances")
         return False
+    if may_create_alliance(first, FAKED_HEADERS):
+        print(f"FAIL {first.address} isn't limited when it sends {FAKED_HEADERS}")
+        return False
     if may_create_alliance(second):
         print(f"FAIL {second.address} isn't limited, although {first.address} of its network is")
         return False
@@ -354,9 +443,10 @@ def check_creation_limit(clients: list[Client]) -> bool:
     return True
 
 
-def may_create_alliance(client: Client) -> bool:
+def may_create_alliance(client: Client, headers: dict[str, str] | None = None) -> bool:
     """Create an alliance. False if the limit refuses it."""
-    return client.call("POST", "/alliances", NEW_ALLIANCE, "application/json", refusal=429) is not None
+    answer = client.call("POST", "/alliances", NEW_ALLIANCE, "application/json", refusal=429, extra_headers=headers)
+    return answer is not None
 
 
 def docker(*args: str) -> str:
@@ -405,7 +495,7 @@ def check_worker_logs() -> bool:
     return True
 
 
-def check_caddy_logs(client: Client, addressed: list[Client]) -> bool:
+def check_caddy_logs(client: Client, addressed: list[Client], web_hosting: bool) -> bool:
     """Caddy's output has no personal data. Its full log has it. Neither has the token.
 
     ``addressed`` are the clients with an address of their own.
@@ -424,7 +514,10 @@ def check_caddy_logs(client: Client, addressed: list[Client]) -> bool:
     # A broken-off upload is logged with an error text that names addresses, but only when Caddy
     # notices it in one of two possible ways, which is left to chance. An IPv6 client's address
     # looks different, so its uploads are broken off until its own address was in such a text.
-    over_ipv6 = [other for other in addressed if other.address and other.address.version == 6][:1]
+    # Behind a web hosting, the text can only have the web hosting's address.
+    over_ipv6 = [
+        other for other in addressed if other.address and other.address.version == 6 and not web_hosting
+    ][:1]  # fmt: skip
     ours: list[dict[str, Any]] = []
     for _ in range(5):
         for _ in range(20):
@@ -439,8 +532,10 @@ def check_caddy_logs(client: Client, addressed: list[Client]) -> bool:
     else:
         print(f"FAIL no error text in Caddy's full log has an address{' of an IPv6 client' if over_ipv6 else ''}")
         return False
-    if not any(line.get("status") == 308 for line in ours):
-        print("FAIL the redirect from HTTP isn't in Caddy's full log")
+    # Without the secret there is no redirect either.
+    over_http = 403 if web_hosting else 308
+    if not any(line.get("status") == over_http for line in ours):
+        print(f"FAIL the request over HTTP, answered with {over_http}, isn't in Caddy's full log")
         return False
     addresses = client_addresses(full)
     if not addresses:
@@ -454,7 +549,9 @@ def check_caddy_logs(client: Client, addressed: list[Client]) -> bool:
         return False
     for line in requests:
         entry = json.loads(line)
-        if entry["request"].keys() & {"remote_ip", "remote_port", "client_ip", "headers"} or "resp_headers" in entry:
+        if entry["request"].keys() & {"remote_ip", "remote_port", "client_ip", "headers"} or entry.keys() & {
+            "resp_headers", "client_ip",
+        }:  # fmt: skip
             print(f"FAIL Caddy's output has an address, a port or headers: {line}")
             return False
         # Whether an error names the client or only Caddy and the server is left to chance, too.
@@ -484,7 +581,9 @@ def caddy_full_log() -> str:
 def client_addresses(full_log: str) -> set[str]:
     """The addresses this run's requests came from, except those from inside the container."""
     ours = [json.loads(line) for line in full_log.splitlines() if USER_AGENT in line]
-    return {line["request"]["remote_ip"] for line in ours} - {"127.0.0.1", "::1"}
+    # Caddy's own messages about a request have no client_ip.
+    addresses = {address for line in ours for address in (line["request"]["remote_ip"], line.get("client_ip"))}
+    return addresses - {None, "127.0.0.1", "::1"}
 
 
 def contains_address(text: str, address: str) -> bool:
@@ -506,6 +605,155 @@ def break_off_upload(client: Client, token: str) -> None:
         # Linger for 0 seconds: closing sends a reset instead of a regular end.
         linger = struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0)
         connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+
+
+def check_web_hosting(client: Client) -> bool:
+    """Only requests through Apache are answered, they arrive as they were sent, and the secret is in no log."""
+    settings = dict(setting.split("=", 1) for setting in container_of("caddy")["Config"]["Env"])
+    vps, secret = settings["SITE_DOMAIN"], settings["WEB_HOSTING_SECRET"]
+    if not secret:
+        print("FAIL WEB_HOSTING_SECRET is empty")
+        return False
+    return (
+        check_direct_requests(vps, secret)
+        and check_forwarding(client)
+        and check_not_forwarded(client)
+        and check_secret_not_logged(secret)
+    )
+
+
+def container_of(service: str) -> dict[str, Any]:
+    (container,) = json.loads(docker("inspect", *compose("ps", "--quiet", service).split()))
+    return dict(container)
+
+
+def connect_to(service: str, port: int) -> socket.socket:
+    """A connection to a port of the service, on this host."""
+    return socket.create_connection(("127.0.0.1", published_port(service, port)), timeout=60)
+
+
+@functools.cache
+def published_port(service: str, port: int) -> int:
+    return int(compose("port", service, str(port)).rpartition(":")[2])
+
+
+def status_of(connection: socket.socket, host: str, path: str, headers: dict[str, str]) -> tuple[int, str]:
+    """The status that a GET request over ``connection`` gets, and where it redirects to.
+
+    For requests that urllib can't send: to another host than the address has, or with a ``Connection`` header.
+    """
+    http_connection = http.client.HTTPConnection(host)
+    http_connection.sock = connection
+    with connection:
+        http_connection.request("GET", path, headers={"User-Agent": USER_AGENT, **headers})
+        response = http_connection.getresponse()
+        return response.status, response.getheader("Location", "")
+
+
+def check_direct_requests(vps: str, secret: str) -> bool:
+    """Caddy refuses everything without the right secret. With it, it answers, which shows that the rest is right."""
+    context = ssl._create_unverified_context()
+    address = {CLIENT_HEADER: "198.51.100.7"}
+    refused: list[dict[str, str]] = [
+        {}, address, FAKED_HEADERS, {SECRET_HEADER: secret[:-1], **address}, {SECRET_HEADER: secret},
+    ]  # fmt: skip
+    for scheme, host, path, answer in (
+        ("https", vps, "/", 200),
+        ("https", vps, "/healthz", 200),
+        ("https", vps, "/api/v1/prices", 401),  # needs a token
+        ("https", vps, CERTIFICATE_CHECK + "x", 200),
+        ("https", "other.example", "/", 200),  # an empty page
+        ("http", vps, "/", 308),
+        ("http", vps, CERTIFICATE_CHECK + "x", 308),
+        ("http", "other.example", "/", 308),
+    ):
+        accepted = {SECRET_HEADER: secret, **address}
+        for headers, expected in [*((headers, 403) for headers in refused), (accepted, answer)]:
+            connection = connect_to("caddy", 443 if scheme == "https" else 80)
+            if scheme == "https":
+                connection = context.wrap_socket(connection, server_hostname=vps)
+            status, _ = status_of(connection, host, path, headers)
+            if status != expected:
+                # Without the values, because one is the secret.
+                print(f"FAIL {scheme}://{host}{path} directly, with {sorted(headers)}: {status} instead of {expected}")
+                return False
+    print("Caddy refuses requests that didn't come through the web hosting")
+    return True
+
+
+def check_forwarding(client: Client) -> bool:
+    """Apache forwards addresses unchanged, and redirects HTTP to the same address over HTTPS."""
+    host = urlsplit(client.base).hostname or ""
+    for rest in (
+        "/links:rotate",
+        "/St.%20George%E2%80%99s%3F%25%23",
+        "?city=St.%20George%E2%80%99s&more=%2F%3F%26%2B+%25",
+        "/a:b//c%20d?e=f?g:h",
+    ):
+        page = f"/{uuid.uuid4().hex}"
+        status, _ = status_of(client.connect(), host, page + rest, {})
+        arrived = {line["request"]["uri"] for line in logged_requests(page)}
+        # Caddy writes the query anew for its log, so only its values can be compared.
+        if status != 200 or {address_parts(uri) for uri in arrived} != {address_parts(page + rest)}:
+            print(f"FAIL {page + rest}: {status}, Caddy got {arrived}")
+            return False
+        redirect = status_of(connect_to("web-hosting", 80), host, page + rest, {})
+        if redirect != (308, f"https://{host}{page}{rest}"):
+            print(f"FAIL {page + rest} over HTTP: {redirect}")
+            return False
+    # A request may also name the whole address, as to a proxy. Apache must not answer it with a file of its own
+    # folder, where the secret is.
+    for scheme in ("https", "http"):
+        page = f"/.htaccess?{uuid.uuid4().hex}"
+        status_of(client.connect(), host, f"{scheme}://{host}{page}", {})
+        if not logged_requests(page.partition("?")[2]):
+            print(f"FAIL a request for {scheme}://{host}/.htaccess over HTTPS isn't forwarded")
+            return False
+        redirect = status_of(connect_to("web-hosting", 80), host, f"{scheme}://{host}{page}", {})
+        if redirect != (308, f"https://{host}{page}"):
+            print(f"FAIL a request for {scheme}://{host}/.htaccess over HTTP: {redirect}")
+            return False
+    print("the web hosting forwards addresses unchanged, and redirects HTTP to HTTPS")
+    return True
+
+
+def address_parts(uri: str) -> tuple[str, tuple[tuple[str, str], ...]]:
+    path, _, query = uri.partition("?")
+    return path, tuple(sorted(parse_qsl(query, keep_blank_values=True)))
+
+
+def check_not_forwarded(client: Client) -> bool:
+    """Apache answers certificate checks itself, and a client can't have it remove the headers for Caddy."""
+    host = urlsplit(client.base).hostname or ""
+    # The app would answer with its page, and HTTP would be redirected.
+    for connection in (client.connect(), connect_to("web-hosting", 80)):
+        status, _ = status_of(connection, host, CERTIFICATE_CHECK + uuid.uuid4().hex, {})
+        if status != 404:
+            print(f"FAIL a certificate check: {status} instead of the web hosting's 404")
+            return False
+    for header in (SECRET_HEADER, CLIENT_HEADER):
+        status, _ = status_of(client.connect(), host, "/", {"Connection": f"close, {header}"})
+        if status != 403:
+            print(f"FAIL a request that has {header} removed: {status} instead of 403")
+            return False
+    print("certificate checks stay on the web hosting, and its headers can't be removed")
+    return True
+
+
+def check_secret_not_logged(secret: str) -> bool:
+    # With what the containers write to stderr, where Apache has its error log.
+    logs = subprocess.run(
+        ["docker", "compose", "logs"], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8"
+    ).stdout
+    for name, text in (("the containers' logs", logs), ("Caddy's full log", caddy_full_log())):
+        if CERTIFICATE_CHECK not in text:
+            print(f"FAIL {name} don't have this run's requests")
+            return False
+        if secret in text:
+            print(f"FAIL the shared secret is in {name}")
+            return False
+    print("the shared secret is in no log")
+    return True
 
 
 class LogLine(NamedTuple):

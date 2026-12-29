@@ -1,12 +1,19 @@
-# Caddy terminates HTTPS for DOMAIN (certificates from Let's Encrypt, renewed
-# automatically) and proxies everything to the server. Plain HTTP on port 80
-# redirects to HTTPS and answers the ACME challenges.
+# Caddy terminates HTTPS (certificates from Let's Encrypt, renewed automatically)
+# and proxies everything to the server. Plain HTTP on port 80 redirects to HTTPS
+# and answers the ACME challenges.
+#
+# compose.yaml sets SITE_DOMAIN: the public domain, or behind a web hosting the
+# VPS's own host name. WEB_HOSTING_SECRET is empty without a web hosting. The
+# README describes both, in "Behind a web hosting".
 
 # Everything is logged twice: the access log, with the error text of failed
 # requests, and Caddy's own messages. No token is in either log: the token query
 # parameter is deleted from the logged URIs, and so are the credential headers
-# (Caddy redacts those by default; deleting them states it here).
+# (Caddy redacts the usual ones by default; deleting them states it here).
 {
+	# The redirects are below, because they need the web hosting's secret too.
+	auto_https disable_redirects
+
 	# The output, `docker compose logs caddy`: without personal data, because
 	# Docker limits it only by size, so lines may stay for months.
 	log default {
@@ -25,6 +32,7 @@
 			request>client_ip delete
 			request>headers delete
 			resp_headers delete
+			client_ip delete
 
 			# Errors on a connection name both of its ends, for example when a
 			# client breaks off an upload or a download.
@@ -70,11 +78,38 @@
 			}
 			request>headers>Authorization delete
 			request>headers>Cookie delete
+			request>headers>X-Web-Hosting-Secret delete
+
+			# Always the sender, also behind a web hosting. The client is in the
+			# field `client_ip` of the line itself.
+			request>client_ip delete
 		}
 	}
 }
 
-{$DOMAIN} {
+# Finds out who the client is, for the server and the full log. With a secret, it
+# refuses everyone who didn't come through the web hosting. The ACME challenges
+# are answered before this.
+(client) {
+	# The secret is read at each request, so that it isn't in Caddy's stored
+	# configuration. The web hosting always sends an address: without one, the
+	# client had Apache remove it, by naming the header in `Connection`.
+	@web_hosting `{env.WEB_HOSTING_SECRET} != "" && {header.X-Web-Hosting-Secret} == {env.WEB_HOSTING_SECRET} && {header.X-Web-Hosting-Client} != ""`
+	@stranger `{env.WEB_HOSTING_SECRET} != "" && {vars.from_web_hosting} != "yes"`
+
+	vars {
+		client {remote_host}
+		from_web_hosting no
+	}
+	vars @web_hosting {
+		client {header.X-Web-Hosting-Client}
+		from_web_hosting yes
+	}
+	log_append client_ip {vars.client}
+	respond @stranger 403
+}
+
+{$SITE_DOMAIN} {
 	# The access log, in both logs above.
 	log
 
@@ -85,9 +120,34 @@
 		log_append error {err.message}
 	}
 
-	# Request bodies (uploads) are streamed to the server, never buffered;
-	# that is Caddy's default. Responses are flushed as they come.
-	reverse_proxy server:8080 {
-		flush_interval -1
+	# In this order, not in Caddy's own.
+	route {
+		import client
+
+		# Request bodies (uploads) are streamed to the server, never buffered;
+		# that is Caddy's default. Responses are flushed as they come.
+		reverse_proxy server:8080 {
+			flush_interval -1
+			header_up X-Forwarded-For {vars.client}
+			header_up -X-Web-Hosting-Secret
+			header_up -X-Web-Hosting-Client
+		}
+	}
+}
+
+# Any other host name over HTTPS. Without this, Caddy would answer with an empty
+# page, also without the secret.
+https:// {
+	log
+	route {
+		import client
+	}
+}
+
+http:// {
+	log
+	route {
+		import client
+		redir https://{host}{uri} 308
 	}
 }

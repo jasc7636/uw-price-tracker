@@ -118,15 +118,16 @@ jobs:
 
   # Upload a screenshot and a screen recording to the whole Compose stack and see their prices. Then
   # check the health endpoint, the log limits, the workers' log format, that Caddy's output has no
-  # personal data, and clients over IPv4 and IPv6. It runs twice: as the stack is by default, and with
-  # observability, where a stand-in for Grafana Cloud records what the collector sends.
+  # personal data, and clients over IPv4 and IPv6. It runs three times: as the stack is by default, with
+  # observability, where a stand-in for Grafana Cloud records what the collector sends, and behind an
+  # Apache as a stand-in for the web hosting, through which the recording is sent in chunks.
   compose-smoke:
-    name: compose-smoke${{ matrix.observability && ' (observability)' || '' }}
+    name: compose-smoke${{ matrix.variant != 'default' && format(' ({0})', matrix.variant) || '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        observability: [false, true]
+        variant: [default, observability, web-hosting]
     env:
       # Given to the runner, so that the smoke test can be a client with an address of its own. Two
       # of them are in one IPv6 /64 network. All are reserved for documentation.
@@ -143,21 +144,31 @@ jobs:
           } > .env
           mkdir media && sudo chown 65532:65532 media
       - name: Switch on observability, with the stand-in for Grafana Cloud
-        if: matrix.observability
+        if: matrix.variant == 'observability'
         run: |
           {
             echo COMPOSE_PROFILES=observability
             echo COMPOSE_FILE=compose.yaml:compose.smoke.yaml
             echo MONITOR_DB_PASSWORD=$(openssl rand -hex 32)
           } >> .env
+      # The chunks are so small that the generated recording has several.
+      - name: Put the stack behind the stand-in for the web hosting
+        if: matrix.variant == 'web-hosting'
+        run: |
+          {
+            echo COMPOSE_FILE=compose.yaml:compose.web-hosting.yaml
+            echo VPS_DOMAIN=vps.internal
+            echo WEB_HOSTING_SECRET=$(openssl rand -hex 32)
+            echo UPLOAD_CHUNK_BYTES=1000000
+          } >> .env
       - name: Tests of the alert rules
-        if: matrix.observability
+        if: matrix.variant == 'observability'
         run: >-
           docker compose run --rm --no-deps -v "$PWD/deploy/grafana:/rules:ro" --entrypoint promtool
           prometheus test rules /rules/uw-alerts.test.yaml
       - run: docker compose up -d --build --wait
-      - name: Without observability, only the four services run
-        if: ${{ !matrix.observability }}
+      - name: By default, only the four services run
+        if: matrix.variant == 'default'
         run: test "$(docker compose ps --all --services | sort | xargs)" = "caddy postgres server worker"
       - name: Screen recording generated from the tracked screenshots, with the worker image
         run: >-
@@ -168,7 +179,7 @@ jobs:
         run: for address in $CLIENT_ADDRESSES; do sudo ip address add "$address" dev lo; done
       - run: >-
           python3 deploy/smoke_test.py https://localhost --insecure --video recording.mp4 --logs
-          --addresses $CLIENT_ADDRESSES ${{ matrix.observability && '--observability' || '' }}
+          --addresses $CLIENT_ADDRESSES ${{ matrix.variant != 'default' && format('--{0}', matrix.variant) || '' }}
       - if: always()
         run: docker compose logs
       - if: always()

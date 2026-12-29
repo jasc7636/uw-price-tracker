@@ -1,0 +1,39 @@
+# For the smoke test behind a web hosting only (deploy/smoke_test.py --web-hosting,
+# and CI): an Apache as a stand-in for the web hosting, with the template of the
+# .htaccess filled in. It has ports 80 and 443 of this host, as the public domain.
+#
+#   docker compose -f compose.yaml -f compose.web-hosting.yaml up -d --build --wait
+#
+# .env then needs VPS_DOMAIN and WEB_HOSTING_SECRET. With a VPS_DOMAIN that ends in
+# .internal, Caddy uses its own local CA.
+services:
+  caddy:
+    # Any free ports, for the requests of the smoke test that go past the web hosting.
+    ports: !override
+      - "127.0.0.1::80"
+      - "127.0.0.1::443"
+    networks:
+      edge:
+        aliases: ["${VPS_DOMAIN:?set VPS_DOMAIN in .env}"]
+
+  web-hosting:
+    image: httpd:2.4.70@sha256:ce3b1e5ab31c4b1b6aba298b935cb88bc6ca1d643446b69d396406db5550bf68
+    command: ["sh", "/etc/web-hosting/start.sh"]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      VPS_DOMAIN: ${VPS_DOMAIN:?set VPS_DOMAIN in .env}
+      WEB_HOSTING_SECRET: ${WEB_HOSTING_SECRET:?set WEB_HOSTING_SECRET in .env}
+    volumes:
+      - ./deploy/web-hosting/htaccess.template:/etc/web-hosting/htaccess.template:ro
+      - ./deploy/web-hosting/smoke-httpd.conf:/etc/web-hosting/httpd.conf:ro
+      - ./deploy/web-hosting/smoke-start.sh:/etc/web-hosting/start.sh:ro
+    networks: [edge]
+    depends_on: [caddy]

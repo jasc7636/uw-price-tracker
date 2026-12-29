@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), and the end-to-end smoke test (`smoke_test.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), the template for a web hosting in front (`web-hosting/`), and the end-to-end smoke test (`smoke_test.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -30,6 +30,7 @@ use per container               (read-only)       ▲ ▲ ▲
                                                   └────── statistics of postgres
 ```
 
+- Members reach `caddy` directly, or through a web hosting that has the public domain and forwards every request. See "Behind a web hosting".
 - One Docker Compose file runs `caddy` (TLS), `server`, `worker` and `postgres` on a single VPS.
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
@@ -60,9 +61,11 @@ Two things to check on a Linux host:
 - **IPv6 may be unused, but not removed from the kernel** (`ipv6.disable=1` at boot). Docker may then be unable to create the networks. Switching it off with `sysctl` is fine.
 - **Docker makes the host forward IPv6.** The kernel then ignores router advertisements, unless `net.ipv6.conf.<interface>.accept_ra` is `2`. If the host gets its IPv6 route from them, and the kernel handles them, set this before Docker runs. Otherwise the host can lose its IPv6 connection after a while. A route from a fixed configuration isn't affected, and systemd-networkd handles the advertisements itself.
 
+**A web hosting can be in front**, for example when the host has only IPv6 and members don't. See "Behind a web hosting".
+
 **Each worker has a low CPU weight** (`cpu_shares` in `compose.yaml`). One worker keeps about one core busy, so with as many workers as cores, the server would have to share every core with one. That matters for the route search, which stops adding sailings after one second: members could get shorter routes than they asked for. With the low weight, the workers give way whenever another container needs the CPU. It isn't a limit: when nothing else needs the CPU, they use all of it, and the queue empties as fast as without the weight.
 
-End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed, checks its prices and that `/healthz` says everything is up; with `--video`, the same for a screen recording):
+End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed, checks its prices, that the web app loads and that `/healthz` says everything is up; with `--video`, the same for a screen recording):
 
 ```sh
 python deploy/smoke_test.py https://<DOMAIN>
@@ -81,6 +84,18 @@ python deploy/smoke_test.py https://localhost --insecure --logs --addresses $add
 
 The check with `--addresses` creates alliances until the limit refuses more. After a few runs within an hour it fails, until the server is restarted.
 
+With `--web-hosting`, it checks a stack behind an Apache that stands in for the web hosting, with the template of the `.htaccess`. The same `.env` then also needs `VPS_DOMAIN=vps.internal`, a `WEB_HOSTING_SECRET`, and `UPLOAD_CHUNK_BYTES=1000000`, so that the generated recording is sent in several chunks. Both commands need the same Compose files:
+
+```sh
+export COMPOSE_FILE=compose.yaml:compose.web-hosting.yaml   # on Windows with ; instead of :
+docker compose up -d --build --wait
+python deploy/smoke_test.py https://localhost --insecure --video recording.mp4 --logs --web-hosting
+```
+
+That each client is seen with its own address, and that faked ones change nothing, is only checked with `--addresses` too.
+
+To check the real web hosting, run the smoke test against the public domain, without these options.
+
 With `--observability`, it also checks what is sent to Grafana Cloud, against a stand-in. See "Testing it" in [`deploy/grafana/README.md`](deploy/grafana/README.md).
 
 **Updating from a version without query statistics restarts Postgres once.** `compose.yaml` now has Postgres load an extension that counts and times queries, for the Database dashboard, whether or not observability is on. The next `docker compose up -d` therefore creates its container anew. The data is in a volume and stays. For a few seconds, requests that need the database fail.
@@ -95,6 +110,52 @@ docker network inspect uncharted-waters_edge --format '{{.EnableIPv6}}'   # true
 
 The database, the certificates, Caddy's full log and the uploaded files are in volumes and in `./media`, and stay. The app is down until the second command is done. The profile is named so that the collector's containers are removed too, even if observability has been switched off since. Docker's own logs of the old containers (`docker compose logs`) are deleted.
 
+### Behind a web hosting
+
+Members can reach the app through a web hosting that has the public domain and forwards every request to the VPS. That way a VPS with only an IPv6 address can also be reached over IPv4:
+
+```
+browser ──HTTPS──▶ web hosting (Apache) ──HTTPS──▶ caddy on the VPS ──▶ server
+         DOMAIN                         VPS_DOMAIN
+```
+
+The web hosting adds two headers to every request: a secret that only it and the VPS know, and the client's address. Caddy answers everything without the right secret with `403`, also the health check. It takes the client's address from the web hosting only together with the secret, and passes neither header on. Links still have the public domain.
+
+**What the web hosting needs:** Apache 2.4 with `.htaccess` files, which may use mod_rewrite, mod_headers, mod_proxy with mod_proxy_http, and mod_ssl to forward to other hosts over HTTPS (and over IPv6, if the VPS has nothing else). It must allow this use, and requests of a little over 80 MB: the web app sends files of up to 80 MB whole, and larger ones in chunks of `UPLOAD_CHUNK_BYTES`. PHP isn't needed.
+
+**On the VPS:**
+
+1. Give the VPS a host name of its own, for example `vps.example.org`, with an `AAAA` record (and an `A` record if it has IPv4). Ports 80 and 443 must be open.
+2. In `.env`, set `DOMAIN` to the public domain, `VPS_DOMAIN` to the VPS's own name, and `WEB_HOSTING_SECRET` to the output of `openssl rand -hex 32`.
+3. Run `docker compose up -d`. Caddy gets a certificate for `VPS_DOMAIN` and renews it by itself, also with a secret set. `https://<VPS_DOMAIN>/healthz` now answers `403`.
+
+**On the web hosting:**
+
+1. Point the public domain to an empty folder. Its DNS records, `A` and `AAAA`, point to the web hosting.
+2. Switch on a certificate for the public domain that renews by itself, such as one from Let's Encrypt. The `.htaccess` leaves the paths of certificate checks, `/.well-known/acme-challenge/` and `/.well-known/pki-validation/`, to the web hosting. Check before the first certificate runs out that it was renewed.
+3. Set the retention of the access logs as short as possible, for example 7 days. They have the clients' addresses and, when an image or a video is loaded, the member's token, which is part of that address.
+4. Copy the template, replace its two placeholders with `VPS_DOMAIN` and `WEB_HOSTING_SECRET`, and upload the copy into the folder of the public domain. Git ignores files with the name `.htaccess`. The template itself stays as it is.
+
+```sh
+cp deploy/web-hosting/htaccess.template .htaccess
+```
+
+Then `https://<DOMAIN>/healthz` answers as described in "Health". If it answers `403` with an empty page, that is Caddy, and the secrets differ. If it is an error page of the web hosting, also with `403`, a module is missing, or it can't reach the VPS.
+
+To replace the secret, change it in both places. Until both have the new one, members get `403`.
+
+**Switching to direct access** takes only DNS and `.env`. The VPS then needs an IPv4 address, or members without IPv6 can't reach it:
+
+1. Point the DNS records of `DOMAIN` to the VPS: `A` for IPv4, `AAAA` for IPv6, and only for what it has. Wait until the old records have expired.
+2. In `.env`, empty `VPS_DOMAIN` and `WEB_HOSTING_SECRET`.
+3. Run `docker compose up -d`. Caddy gets a certificate for `DOMAIN`, and takes requests from anyone. Links stay the same.
+
+To go back, fill in both settings again, run the command, and point DNS to the web hosting.
+
+**Known limitation: the web hosting doesn't check the VPS's certificate.** The connection between the two is encrypted, but someone who can redirect the traffic between them could pass as the VPS, and read the members' tokens and the secret. A web hosting's customers usually can't switch the check on in an `.htaccess`, and a valid certificate on the VPS doesn't help. Direct access doesn't have this limitation.
+
+Another one: Apache itself answers `404` to a path with an encoded slash (`%2F`). The app has no such paths. In a query it is fine.
+
 ### Health
 
 `https://<DOMAIN>/healthz` says whether the database and the workers are up, without a token: `{"database":"ok","workers":"ok"}`. It answers `503` when the database can't be reached. See "Health" in the [server README](server/README.md).
@@ -107,10 +168,10 @@ The database, the certificates, Caddy's full log and the uploaded files are in v
 docker compose up -d --build --force-recreate
 ```
 
-Caddy writes its log twice, both times without tokens:
+Caddy writes its log twice, both times without tokens and without the web hosting's secret:
 
 - **Its output,** `docker compose logs caddy`, has no IP addresses, ports or headers. Addresses in error texts are replaced by `REMOVED`.
-- **The full log** has them, for looking into abuse. It is in the volume `caddy_logs`, and only the operator can read it, on the host:
+- **The full log** has them, for looking into abuse. `client_ip` is the client. `remote_ip` in `request` is who connected to Caddy: the same address, or the web hosting if there is one. Behind a web hosting, Caddy's own messages about a request have the client only in its header `X-Forwarded-For`. The log is in the volume `caddy_logs`, and only the operator can read it, on the host:
 
 ```sh
 docker compose exec caddy tail -f /var/log/caddy/full.log                        # follow it

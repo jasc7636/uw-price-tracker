@@ -33,7 +33,10 @@ services:
       - "443:443"
       - "443:443/udp"
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      # Behind a web hosting, the VPS's own host name; otherwise the public domain.
+      SITE_DOMAIN: ${VPS_DOMAIN:-${DOMAIN:?set DOMAIN in .env}}
+      # Empty: Caddy takes requests from anyone.
+      WEB_HOSTING_SECRET: ${WEB_HOSTING_SECRET:-}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./deploy/start-caddy.sh:/etc/caddy/start-caddy.sh:ro

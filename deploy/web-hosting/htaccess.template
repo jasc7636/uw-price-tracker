@@ -1,0 +1,45 @@
+# For the web hosting in front of the VPS: forwards every request for the public
+# domain to the stack, over HTTPS (README.md, "Behind a web hosting").
+#
+#   cp deploy/web-hosting/htaccess.template .htaccess
+#
+# Replace the two placeholders in the copy, and put it into the folder that the
+# public domain points to:
+#
+#   __VPS_DOMAIN__           VPS_DOMAIN of the .env on the VPS
+#   __WEB_HOSTING_SECRET__   WEB_HOSTING_SECRET of the same .env
+#
+# Never fill in this file itself: it is in git, while .htaccess is ignored.
+#
+# Without one of the modules (mod_rewrite, mod_headers, mod_proxy, mod_proxy_http,
+# mod_ssl), Apache answers with an error. That is on purpose, so there is no
+# <IfModule>.
+
+RewriteEngine On
+
+# Certificate checks stay here, over HTTP too, so that the web hosting can renew
+# its own certificate.
+RewriteRule ^\.well-known/(acme-challenge|pki-validation)(/|$) - [L]
+
+# Both rules below take the address from the request line (%1), as the client sent
+# it. The path that Apache matches is decoded, and encoding it again would change
+# some addresses. NE keeps Apache from encoding %1 a second time. The query stays as
+# it is by itself. A request line may also have the whole address, as for a proxy.
+
+RewriteCond %{HTTPS} !=on
+RewriteCond %{THE_REQUEST} "^\S+ (?:https?://[^/?\s]*)?(/[^?\s]*)" [NC]
+RewriteRule ^ https://%{HTTP_HOST}%1 [R=308,NE,L]
+
+# "set" replaces what a client sent in these headers. The VPS refuses requests
+# without the secret or without the client's address.
+RequestHeader set X-Web-Hosting-Secret "__WEB_HOSTING_SECRET__"
+RequestHeader set X-Web-Hosting-Client "expr=%{REMOTE_ADDR}"
+
+RewriteCond %{THE_REQUEST} "^\S+ (?:https?://[^/?\s]*)?(/[^?\s]*)" [NC]
+RewriteRule ^ https://__VPS_DOMAIN__%1 [P,NE,L]
+
+# Nothing else is answered from this folder: this file has the secret.
+RewriteRule ^ - [F]
+
+# Caddy offers HTTP/3 on its own port, which isn't the web hosting's.
+Header unset Alt-Svc
