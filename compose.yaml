@@ -48,7 +48,8 @@ services:
 
   # CI uploads the app's own two images, server and worker, to Docker Hub once
   # all tests have passed on main, with the commit as their tag. Built here, they
-  # are tagged `local` (README.md, "Images").
+  # are tagged `local` (README.md, "Images"). deploy/deploy.py finds both images by
+  # these lines, and replaces `local` with the installed version on the VPS.
   server:
     image: jakobschmid/uw-server:${UW_VERSION:-local}
     build:

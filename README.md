@@ -11,7 +11,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
-| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), the template for a web hosting in front (`web-hosting/`), the end-to-end smoke test (`smoke_test.py`), and the check that the images have no `.env` file (`check_images.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
+| `deploy/`   | Deployment files used by `compose.yaml` (the `Caddyfile` and Caddy's start script), the template for a web hosting in front (`web-hosting/`), the end-to-end smoke test (`smoke_test.py`), the check that the images have no `.env` file (`check_images.py`), and the script that updates the VPS (`deploy.py`). Also what the MCP connections to the database need (`mcp/`, `debug_tunnel.py`), and observability with Grafana Cloud. See [`deploy/grafana/README.md`](deploy/grafana/README.md). |
 | `docs/`     | Notes for working on the repository.                                                           |
 
 ## Architecture
@@ -42,6 +42,8 @@ use per container               (read-only)       ▲ ▲ ▲
 - The web app is static files on the same origin as the API: the server image builds it (`npm run build` in a Node stage) and the server serves it at `/`, with the API under `/api/v1`. Any other path without a file, except the health check at `/healthz`, gets the app's `index.html`, so links like `/uploads` load and reload; a missing file under `/assets/` is a 404. See "Web app" in [`server/README.md`](server/README.md).
 
 ## Running it
+
+This builds and runs the app from the working folder. To run it on a VPS, which builds nothing, see "Setting up a VPS".
 
 On a host with Docker Engine 27.0.1 or newer (Docker Desktop 4.32 or newer), with DNS for your domain pointing to it and ports 80 and 443 open:
 
@@ -121,7 +123,7 @@ The app has two images of its own, both public on Docker Hub:
 
 **CI makes them** (`.github/workflows/ci.yml`). It builds both once, checks that no `.env` file is in them, and runs its smoke tests with them. For a commit on `main`, when all other jobs have passed, it uploads these same images, without building them again. Their tag is the full hash of the commit. There is no `latest`. When several commits are pushed together, only the last one gets images.
 
-**Which version Compose uses** is the setting `UW_VERSION`. Without it, the tag is `local`, which is only for images built on this computer. `docker compose up -d --build` builds and starts them, and needs no account. To run a version from Docker Hub instead, without a login, take the deployment files of the same commit:
+**Which version Compose uses** is the setting `UW_VERSION`. Without it, the tag is `local`, which is only for images built on this computer. `docker compose up -d --build` builds and starts them, and needs no account. On the VPS, `deploy/deploy.py` sets the version (see "Updating the VPS"). To run a version from Docker Hub elsewhere, without a login, take the deployment files of the same commit:
 
 ```sh
 git checkout <commit>
@@ -143,6 +145,58 @@ The two repositories on Docker Hub must exist and be public. Only the job that u
 
 To use another account, change the names in `compose.yaml` and in `ci.yml` too.
 
+### Setting up a VPS
+
+The VPS needs Linux on an amd64 processor, because CI builds the images only for that. It needs neither the repository nor a login for GitHub or Docker Hub.
+
+1. **IPv6:** check the two points about a Linux host under "Running it" before Docker runs. A VPS with only IPv6 can otherwise lose its connection, and SSH with it.
+2. **Docker:** install Docker Engine 27.0.1 or newer with the Compose plugin, [from Docker's own packages](https://docs.docker.com/engine/install/). Have it start at boot (`sudo systemctl enable --now docker`), so that the app comes back after a restart.
+3. **SSH:** log in with a key and not a password, as a user who may run `docker` (`sudo usermod -aG docker <user>`, then log in again). This group gives the user the same power as root. On your computer, set `PROD_SSH_HOST` in the repository's `.env` to `user@host`, or to a name from `~/.ssh/config`. Connect once with `ssh`, to confirm the host's key. If your key has a passphrase, load it into `ssh-agent`, or the script asks for it.
+4. **Firewall:** let in TCP port 22 for SSH, TCP ports 80 and 443, and UDP port 443 for HTTP/3. With IPv6, also let in ICMPv6, which IPv6 needs to work. Going out, the VPS must reach Docker Hub and Let's Encrypt, and Grafana Cloud with observability. Only Caddy publishes ports. Don't rely on `ufw` to close a port that a container publishes: Docker's own rules come first.
+5. **DNS:** give the domain its records, as described under "Running it". With a web hosting in front, give the VPS a host name of its own instead (step 1 under "Behind a web hosting").
+6. **The folder,** with the media folder and its owner. It is always `uncharted-waters` in the home folder of the SSH user. On the VPS:
+
+   ```sh
+   mkdir -p ~/uncharted-waters/media
+   sudo chown 65532:65532 ~/uncharted-waters/media
+   ```
+
+7. **`.env`:** copy the example from your computer, and fill it in on the VPS, with passwords and keys of its own. With a web hosting in front, also set `VPS_DOMAIN` and `WEB_HOSTING_SECRET`. Leave `UW_VERSION` out. The settings that are only for a developer's machine stay empty.
+
+   ```sh
+   scp .env.example <user>@<host>:uncharted-waters/.env                   # on your computer; an IPv6 address goes in [ ]
+   chmod 600 ~/uncharted-waters/.env && nano ~/uncharted-waters/.env      # on the VPS
+   ```
+
+   Keep a copy of `MEMBER_TOKEN_KEY` and the passwords in a safe place. Without the key, the stored member links can't be read any more.
+8. **The first installation** is the same command as an update. With a web hosting in front, set that up first ("On the web hosting"), because the script checks the app through it:
+
+   ```sh
+   python deploy/deploy.py
+   ```
+
+   Then check it with the smoke test: `python deploy/smoke_test.py https://<DOMAIN>`.
+
+To change a setting later, edit `~/uncharted-waters/.env` on the VPS and run `docker compose up -d` in that folder. It keeps the installed version.
+
+### Updating the VPS
+
+On your computer, in a clone of this repository:
+
+```sh
+python deploy/deploy.py            # the latest commit of main on GitHub
+python deploy/deploy.py <commit>   # another version, also an earlier one
+```
+
+The script checks that both images of the version are on Docker Hub, and downloads them on the VPS. Then it replaces `compose.yaml` and `deploy/` in `~/uncharted-waters` with those of that version, from Git and not from your working folder, and restarts what has changed. Until then, an error changes nothing. Don't keep files of your own in `deploy/` on the VPS.
+
+At the end it waits up to 5 minutes for `https://<DOMAIN>/healthz`, and says whether the app is up. If it isn't, it exits with an error and shows how to see the logs and how to go back. A worker that doesn't start isn't noticed at once: see "Health" in the [server README](server/README.md).
+
+- **What stays:** `.env`, the database, the uploaded files, and Caddy's certificates and full log. The script never changes `.env`.
+- **The installed version** is in `compose.yaml` on the VPS, as the default of `UW_VERSION`. All Compose commands there use it. If `UW_VERSION` is set in `.env` there, the script stops.
+- **Going back doesn't undo database migrations.** The earlier version then runs with the newer database. If it can't, the way out is a newer version with a fix, or a backup of the database from before the update. The script makes no backup.
+- **Old images stay on the VPS** and take up disk space. `docker image prune --all` there deletes every image that no container uses. A version whose images were deleted is downloaded again when you go back to it.
+
 ### Behind a web hosting
 
 Members can reach the app through a web hosting that has the public domain and forwards every request to the VPS. That way a VPS with only an IPv6 address can also be reached over IPv4:
@@ -160,7 +214,7 @@ The web hosting adds two headers to every request: a secret that only it and the
 
 1. Give the VPS a host name of its own, for example `vps.example.org`, with an `AAAA` record (and an `A` record if it has IPv4). Ports 80 and 443 must be open.
 2. In `.env`, set `DOMAIN` to the public domain, `VPS_DOMAIN` to the VPS's own name, and `WEB_HOSTING_SECRET` to the output of `openssl rand -hex 32`.
-3. Run `docker compose up -d`. Caddy gets a certificate for `VPS_DOMAIN` and renews it by itself, also with a secret set. `https://<VPS_DOMAIN>/healthz` now answers `403`.
+3. Run `docker compose up -d`. On a new VPS, set up the web hosting first and then install the app ("Setting up a VPS"). Caddy gets a certificate for `VPS_DOMAIN` and renews it by itself, also with a secret set. `https://<VPS_DOMAIN>/healthz` now answers `403`.
 
 **On the web hosting:**
 
