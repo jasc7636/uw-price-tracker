@@ -4,14 +4,14 @@
 
 **Blocked by:** None — can start immediately. The operator has created the two public repositories on Docker Hub, `uw-server` and `uw-worker`. GitHub has the account name as the Actions variable `DOCKERHUB_USERNAME`, and an access token (read and write) as the Actions secret `DOCKERHUB_TOKEN`. The token has not been tried yet.
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The images are uploaded only for `main`, and only after all other jobs have passed. They are the same ones that the smoke test ran, not built again.
 - [x] Their tag is the commit.
 - [x] Pull requests, also from forks, pass without the token and never get it.
 - [x] CI fails if an image has a `.env` file in it.
 - [x] Compose names both images, with the tag as a setting. Building and starting locally with one command works as before, without a Docker Hub account.
-- [ ] Both images can be downloaded without logging in.
+- [x] Both images can be downloaded without logging in.
 - [x] The README says how the images are made, and which secrets GitHub needs.
 
 ## Comments
@@ -39,3 +39,5 @@ The images are `jakobschmid/uw-server` and `jakobschmid/uw-worker`, and the sett
 - The two uploads are separate. One can fail alone, so check for both images.
 - A `UW_VERSION` in the VPS's `.env` would override a default in the copied Compose file.
 - The images are only for amd64, the architecture of GitHub's runner.
+
+**Done on 2026-12-30:** all jobs passed for `640c7be`, and `publish` uploaded both images. The VPS downloaded them without a login to Docker Hub.
