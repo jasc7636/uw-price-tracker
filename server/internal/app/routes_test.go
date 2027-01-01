@@ -194,7 +194,7 @@ func TestARouteThatEndsSellsTheGoodsOnBoardAtItsBest(t *testing.T) {
 	}
 }
 
-func TestCurrentStockRoutesStopGrowingAfterASecond(t *testing.T) {
+func TestCurrentStockRoutesStopGrowingAfterOneAndAHalfSeconds(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
 	token := a.memberToken()
@@ -221,9 +221,16 @@ func TestCurrentStockRoutesStopGrowingAfterASecond(t *testing.T) {
 		}
 	}
 
-	// Every reading of the clock takes a second: after the first sailing the
-	// search's second is up, and it answers with the routes found so far.
+	// The search reads the clock at its start and before each further sailing.
+	// When a sailing takes a second, it goes on after the first one and stops
+	// after the second.
 	h.clock.AdvanceOnEveryRead(time.Second)
+	wentOn := h.routes(token, "capacity=1000&from=Seville&legs=3")
+	wantRoutes(t, wentOn.Routes, andBack, there)
+	searched(wentOn, 2)
+	// When the first one takes 1.5 seconds, the answer has the routes found
+	// so far.
+	h.clock.AdvanceOnEveryRead(1500 * time.Millisecond)
 	cut := h.routes(token, "capacity=1000&from=Seville&legs=2")
 	wantRoutes(t, cut.Routes, there)
 	searched(cut, 1)

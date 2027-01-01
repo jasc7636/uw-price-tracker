@@ -273,7 +273,7 @@ paths:
                   description: |
                     Images (`png`, `jpg`, `webp`) and/or videos (`mp4`, `mov`).
                     Per-file size, video length and total request size are
-                    limited by server configuration: by default 200 MB,
+                    limited by server configuration: by default 500 MB,
                     180 seconds and 100 MB (1 MB is 1,000,000 bytes).
                   items:
                     type: string
@@ -798,8 +798,8 @@ paths:
 
         In `ignore` and `restock` the routes are the best by `net_gain`. In
         `current` they are ranked by `net_gain` too, but are found by a
-        faster search that need not find the best ones; and once a second
-        of searching has passed, routes sail no further, so they may
+        faster search that need not find the best ones; and once 1.5 seconds
+        of searching have passed, routes sail no further, so they may
         have fewer than `legs` sailings: `searched_legs` tells how many.
       x-roles: [member, admin]
       parameters:

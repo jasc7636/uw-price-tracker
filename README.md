@@ -66,7 +66,7 @@ Two things to check on a Linux host:
 
 **A web hosting can be in front**, for example when the host has only IPv6 and members don't. See "Behind a web hosting".
 
-**Each worker has a low CPU weight** (`cpu_shares` in `compose.yaml`). One worker keeps about one core busy, so with as many workers as cores, the server would have to share every core with one. That matters for the route search, which stops adding sailings after one second: members could get shorter routes than they asked for. With the low weight, the workers give way whenever another container needs the CPU. It isn't a limit: when nothing else needs the CPU, they use all of it, and the queue empties as fast as without the weight.
+**Each worker has a low CPU weight** (`cpu_shares` in `compose.yaml`). One worker keeps about one core busy, so with as many workers as cores, the server would have to share every core with one. That matters for the route search, which stops adding sailings after 1.5 seconds: members could get shorter routes than they asked for. With the low weight, the workers give way whenever another container needs the CPU. It isn't a limit: when nothing else needs the CPU, they use all of it, and the queue empties as fast as without the weight.
 
 End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed, checks its language and prices, that the web app loads and that `/healthz` says everything is up; with `--video`, the same for a screen recording):
 

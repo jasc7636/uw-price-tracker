@@ -11,7 +11,7 @@ import { useLeave } from './LeaveGuard'
 const NAV = [
   { label: 'Prices', href: '/prices' },
   { label: 'Uploads', href: '/uploads' },
-  { label: 'Analyzer', href: '/routes' },
+  { label: 'Routes', href: '/routes' },
   { label: 'Map', href: '/map' },
   { label: 'Alliance', href: '/alliance' },
 ]

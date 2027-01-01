@@ -37,6 +37,13 @@ const calculationMode = () => screen.getByRole('radiogroup', { name: 'Calculatio
 const modeOption = (name: string) => within(calculationMode()).getByRole('radio', { name })
 const NO_STOCK_LIMIT = 'Stock is not checked: the cities may not have this much for sale.'
 
+test('the main navigation leads to "Routes", which is also the title of the page', async () => {
+  const { user } = openAsMember('/prices')
+  await user.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Routes' }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Routes' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/routes')
+})
+
 // ---- Best routes ----
 
 test('"Best routes" asks for routes from anywhere, with two legs and the current stock unless told otherwise', async () => {
@@ -280,7 +287,7 @@ test('goods the server refuses are flagged on the goods on board', async () => {
       ),
     ),
   )
-  await user.click(screen.getByRole('link', { name: 'Analyzer' }))
+  await user.click(screen.getByRole('link', { name: 'Routes' }))
   await openNextMove(user)
   await user.selectOptions(startCity(), 'Calicut')
   await user.type(capacity(), '1000')
@@ -667,7 +674,7 @@ test('when more routes cannot be loaded the first ones stay, and it can be tried
 test('routes that could not be loaded can be asked for again', async () => {
   const { user } = openAsMember('/prices')
   server.use(http.get('/api/v1/routes', () => HttpResponse.error(), { once: true }))
-  await user.click(screen.getByRole('link', { name: 'Analyzer' }))
+  await user.click(screen.getByRole('link', { name: 'Routes' }))
   await user.type(capacity(), '12000')
   await user.click(find())
 

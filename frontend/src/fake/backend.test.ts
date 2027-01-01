@@ -685,6 +685,11 @@ describe('uploads in chunks', () => {
     expect((await complete(id, 'uwe_x')).status).toBe(403)
   })
 
+  test('a file may have 500 MB by default', async () => {
+    expect((await start({ file: 'a.mp4', size: 500_000_000 })).status).toBe(201)
+    expect((await start({ file: 'a.mp4', size: 500_000_001 })).status).toBe(413)
+  })
+
   test('is refused at the start when the file is too large, or the queue is full', async () => {
     backend.state.limits.maxFileBytes = 100
     expect((await start({ file: 'a.mp4', size: 101 })).status).toBe(413)

@@ -14,7 +14,7 @@ const TABS: { value: AnalyzerTab; label: string }[] = [
 export function RoutesPage() {
   const { inputs, problems, question, address, refusal, onRefused, change, openTab, submit } = useAnalyzer()
   return (
-    <Page title="Analyzer" subtitle="The best trade routes for your ship, from current prices.">
+    <Page title="Routes" subtitle="The best trade routes for your ship, from current prices.">
       {/* Manual: a tab adds a history entry, and a click would open it twice, once by the focus it brings. */}
       <Tabs.Root className={styles.panel} activationMode="manual" value={inputs.tab} onValueChange={(tab) => openTab(tab as AnalyzerTab)}>
         <TabList label="Kinds of routes" tabs={TABS} />

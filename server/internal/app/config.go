@@ -57,7 +57,7 @@ type Config struct {
 	// or be in processing (QUEUE_MAX_TOTAL, default 150).
 	QueueMaxTotal int
 	// UploadMaxFileBytes is the largest file accepted (UPLOAD_MAX_FILE_BYTES,
-	// default 200 MB).
+	// default 500 MB).
 	UploadMaxFileBytes int64
 	// UploadMaxRequestBytes is the largest upload request body accepted, all
 	// files together (UPLOAD_MAX_REQUEST_BYTES, default 100 MB); a larger
@@ -175,7 +175,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.QueueMaxTotal, err = intVar(getenv, "QUEUE_MAX_TOTAL", 150, 1, 1_000_000); err != nil {
 		errs = append(errs, err)
 	}
-	maxFile, err := intVar(getenv, "UPLOAD_MAX_FILE_BYTES", 200_000_000, 1, 1<<40)
+	maxFile, err := intVar(getenv, "UPLOAD_MAX_FILE_BYTES", 500_000_000, 1, 1<<40)
 	if err != nil {
 		errs = append(errs, err)
 	}

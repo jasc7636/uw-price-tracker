@@ -22,7 +22,7 @@ const (
 	maxRouteLimit     = 50
 	// routeTimeLimit is how long routes in Current mode may sail on: after
 	// it, the routes found so far are the answer.
-	routeTimeLimit = time.Second
+	routeTimeLimit = 1500 * time.Millisecond
 )
 
 // stockModes maps the stock parameter to the route engine's modes.

@@ -264,7 +264,7 @@ reading's card, where they stay in view while the list scrolls.
   are the browser's own selects, and a `ReadingCard` or `ReadingEditor` renders
   only when its own props change. Keep the functions they get stable.
 
-## Analyzer
+## Routes
 
 `/routes` asks `GET /routes` for the best trade routes. "Best routes" start
 anywhere; "Next move" starts in the city the user is in, with the goods on board.
@@ -412,7 +412,7 @@ git config core.hooksPath .githooks
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
-  draft of an upload's changes, the URL state of the market, uploads, analyzer and map pages,
+  draft of an upload's changes, the URL state of the market, uploads, routes and map pages,
   the map's cities and viewport, a route's cargo, arcs and view on it, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading one and
   editing it, what the tabs tell each other about them, and how each status is shown.

@@ -1045,4 +1045,13 @@ def test_video_settings_default_to_the_spec(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.delenv("VIDEO_SAMPLE_FPS", raising=False)
     monkeypatch.delenv("VIDEO_MAX_OCR_FRAMES", raising=False)
 
-    assert video_settings_from_environment() == VideoSettings(sample_fps=4, max_ocr_frames=150)
+    assert video_settings_from_environment() == VideoSettings(sample_fps=4, max_ocr_frames=300)
+
+
+def test_video_settings_can_be_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uncharted_waters_ocr.video import video_settings_from_environment
+
+    monkeypatch.setenv("VIDEO_SAMPLE_FPS", "2.5")
+    monkeypatch.setenv("VIDEO_MAX_OCR_FRAMES", "40")
+
+    assert video_settings_from_environment() == VideoSettings(sample_fps=2.5, max_ocr_frames=40)

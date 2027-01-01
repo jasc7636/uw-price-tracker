@@ -37,7 +37,7 @@ VIDEO_SUFFIXES = frozenset({".mp4", ".mov"})
 DEFAULT_SAMPLE_FPS = 4.0
 MAX_SAMPLE_FPS = 60.0
 """Phones record screens at up to 60 frames per second; sampling faster compares nothing new."""
-DEFAULT_MAX_OCR_FRAMES = 150
+DEFAULT_MAX_OCR_FRAMES = 300
 
 THUMBNAIL_WIDTH = 96
 """Width in pixels of the grayscale thumbnails frames are compared on."""
@@ -76,7 +76,7 @@ class VideoSettings:
 
 
 def video_settings_from_environment() -> VideoSettings:
-    """``VIDEO_SAMPLE_FPS`` (default 4) and ``VIDEO_MAX_OCR_FRAMES`` (default 150).
+    """``VIDEO_SAMPLE_FPS`` (default 4) and ``VIDEO_MAX_OCR_FRAMES`` (default 300).
 
     Raises ``ValueError`` naming the variable when one is set to something invalid.
     """

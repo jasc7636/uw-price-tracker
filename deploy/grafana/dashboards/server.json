@@ -825,12 +825,24 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "500000000"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "up to 500 MB"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "+Inf"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "over 200 MB"
+                "value": "over 500 MB"
               }
             ]
           }

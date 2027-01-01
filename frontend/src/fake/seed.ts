@@ -143,7 +143,7 @@ export function seed(now: Date): State {
     chunkedUploads: [],
     creations: [],
     limits: {
-      maxFileBytes: 200_000_000,
+      maxFileBytes: 500_000_000,
       maxRequestBytes: 100_000_000,
       chunkBytes: 50_000_000,
       unfinishedPerAlliance: 5,

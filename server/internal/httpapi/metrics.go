@@ -61,7 +61,8 @@ func newMetrics(meter metric.Meter, operations iter.Seq[string]) (*metrics, erro
 		metric.WithUnit("{file}"), metric.WithDescription("Uploaded files, by what became of them."))
 	m.fileSizes, errs[4] = meter.Int64Histogram("upload.file.size",
 		metric.WithUnit("By"), metric.WithDescription("Size of the accepted files that aren't duplicates."),
-		metric.WithExplicitBucketBoundaries(250e3, 500e3, 1e6, 2.5e6, 5e6, 10e6, 25e6, 50e6, 100e6, 200e6))
+		// A bucket ends at the default of UPLOAD_MAX_FILE_BYTES.
+		metric.WithExplicitBucketBoundaries(250e3, 500e3, 1e6, 2.5e6, 5e6, 10e6, 25e6, 50e6, 100e6, 200e6, 500e6))
 	if err := errors.Join(errs[:]...); err != nil {
 		return nil, err
 	}

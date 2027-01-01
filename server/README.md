@@ -235,7 +235,7 @@ If `MONITOR_DB_PASSWORD` is set, the server also creates the role `uw_monitor` a
 - Goods on board (`items=<item>:<quantity>`, repeatable, quantities of one good add up) can be sold at any stop with a price for them, counting their full sale price; whatever is still on board at the end counts as 0. Their weight above `capacity` is `422`, and so are more than 8 different goods on board that sell somewhere (the search doubles with each). Unknown goods, malformed entries and parameters outside the contract's limits are `400`.
 - In `ignore` and `restock` the search is exact over the sequence of cities and where to sell the goods on board; each sequence of cities appears once, with its best plan. Equal gains have no particular order.
 - In `current`, what a sailing can buy depends on the route so far, and an exact search takes far too long. The search goes sailing by sailing: after each, it goes on only from the 1000 beginnings with the highest estimate of what they can still gain (their gain so far, plus at most what the rest could gain if nothing were subtracted), each with its 2 most promising ways of having sold the goods on board. Routes still come out ranked by their real `net_gain`, each sequence of cities once, but they need not be the best. Compared with the exact search on full markets of every city and good, they mostly lost nothing; at 8 to 10 sailings they lost under 1 % of the gain at a rank on average, and at worst 7 % in one case.
-- In `current`, once a second of searching has passed after a sailing, routes sail no further: the answer has the routes found so far, which may have fewer than `legs` sailings. `searched_legs` in the answer says how many sailings the routes were searched for: `legs`, or fewer when the search was cut short.
+- In `current`, once 1.5 seconds of searching have passed after a sailing, routes sail no further: the answer has the routes found so far, which may have fewer than `legs` sailings. `searched_legs` in the answer says how many sailings the routes were searched for: `legs`, or fewer when the search was cut short.
 - Goods with an unknown weight (`null` in the rules file) are never bought or sold. A route warns about them when they are on board or would gain on one of its sailings, if the calculation mode lets the route buy them there. It also warns about each trade whose price has conflicting readings.
 
 ## Observations
@@ -309,11 +309,11 @@ Environment variables:
 | `ALLIANCE_CREATE_MAX_PER_HOUR` | `5` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
 | `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |
 | `QUEUE_MAX_TOTAL`  | `150`   | Files of all alliances together waiting for or in processing; more get `429`. |
-| `UPLOAD_MAX_FILE_BYTES` | `200000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
+| `UPLOAD_MAX_FILE_BYTES` | `500000000` | Largest file accepted; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_REQUEST_BYTES` | `100000000` | Largest upload request body, all files together; a larger request gets `413`. |
 | `UPLOAD_CHUNK_BYTES` | `50000000` | Size of each chunk of a file that is sent in chunks. The server doesn't start when it is over `UPLOAD_MAX_REQUEST_BYTES`. |
 | `UPLOAD_UNFINISHED_MAX_PER_ALLIANCE` | `5` | Unfinished uploads, of files sent in chunks, that one alliance may have; more get `429`. |
-| `UPLOAD_UNFINISHED_MAX_TOTAL` | `20` | Unfinished uploads of all alliances together; more get `429`. With the largest files, this many times `UPLOAD_MAX_FILE_BYTES` may be on the disk, and those that expired since the last media cleanup. |
+| `UPLOAD_UNFINISHED_MAX_TOTAL` | `20` | Unfinished uploads of all alliances together; more get `429`. With the largest files, they take this many times `UPLOAD_MAX_FILE_BYTES` on the disk: by default 20 files of 500 MB, which are 10 GB. Those that expired since the last media cleanup come on top. |
 | `UPLOAD_UNFINISHED_MINUTES` | `30` | Minutes after its last whole chunk until an unfinished upload expires, from 1 to 1440. An accepted one can be completed again for as long. |
 | `UPLOAD_MAX_DIMENSION` | `4096` | Largest width or height in pixels of an image or video; larger files are rejected as `file_too_large`. |
 | `UPLOAD_MAX_VIDEO_SECONDS` | `180` | Longest video accepted; longer ones are rejected as `video_too_long`. |

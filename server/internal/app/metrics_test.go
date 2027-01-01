@@ -363,8 +363,12 @@ func TestUploadedFilesAreCountedByOutcomeWithTheirSizes(t *testing.T) {
 		for _, f := range files {
 			bytes += float64(len(f.data))
 		}
-		if m, _ := find(all[uploadedFileSize], labels{"kind": kind}); m.value != float64(len(files)) || m.sum != bytes {
+		m, _ := find(all[uploadedFileSize], labels{"kind": kind})
+		if m.value != float64(len(files)) || m.sum != bytes {
 			t.Errorf("%d %s files with %v bytes, want %d with %v", int(m.value), kind, m.sum, len(files), bytes)
+		}
+		if !slices.Contains(m.bounds, 500e6) {
+			t.Errorf("%s files have no bucket that ends at the default limit of 500 MB: %v", kind, m.bounds)
 		}
 	}
 }

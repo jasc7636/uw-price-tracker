@@ -152,12 +152,17 @@ func TestAVideoSentInChunksIsTheSameAsOneSentWhole(t *testing.T) {
 	}
 }
 
+// startChunkedOfSize asks to start an upload of size bytes, without having them.
+func (h *harness) startChunkedOfSize(token string, size int) response {
+	return h.do(request{method: "POST", path: "/uploads/chunked", bearer: token, body: map[string]any{"file": "rec.mp4", "size": size}})
+}
+
 func TestTheChunkSizeIs50MBByDefault(t *testing.T) {
 	h := newHarness(t)
 	token := h.createAlliance("Northern Traders").memberToken()
 
-	for size, chunks := range map[int]int{1: 1, 50_000_000: 1, 50_000_001: 2, 200_000_000: 4} {
-		r := h.do(request{method: "POST", path: "/uploads/chunked", bearer: token, body: map[string]any{"file": "rec.mp4", "size": size}})
+	for size, chunks := range map[int]int{1: 1, 50_000_000: 1, 50_000_001: 2, 500_000_000: 10} {
+		r := h.startChunkedOfSize(token, size)
 		var u chunkedUpload
 		r.json(t, &u)
 		if r.status != http.StatusCreated || u.ChunkSize != 50_000_000 || u.Chunks != chunks {
@@ -200,6 +205,19 @@ func TestAFileOverTheLimitIsRefusedBeforeItIsSentInChunks(t *testing.T) {
 	}
 	if m, _ := find(h.measurements()[uploadedFiles], labels{"outcome": "file_too_large"}); m.value != 1 {
 		t.Errorf("%v files counted as too large, want 1", m.value)
+	}
+}
+
+func TestAFileMayHave500MBByDefault(t *testing.T) {
+	h := newHarness(t)
+	token := h.createAlliance("Northern Traders").memberToken()
+
+	if r := h.startChunkedOfSize(token, 500_000_000); r.status != http.StatusCreated {
+		t.Errorf("500 MB: status %d, want 201; body %s", r.status, r.body)
+	}
+	p := wantProblem(t, h.startChunkedOfSize(token, 500_000_001), http.StatusRequestEntityTooLarge)
+	if !strings.Contains(p.Detail, " 500000000 ") {
+		t.Errorf("detail = %q, want the default limit", p.Detail)
 	}
 }
 
