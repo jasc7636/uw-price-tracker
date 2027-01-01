@@ -178,8 +178,9 @@ loads it.
   selects its reading and scrolls to it. On a phone the media is above the list,
   so selecting in the list scrolls back up to it. From `lg` it stays in view.
 - **A reading's places** (`locations`) are the frames and the boxes in them where
-  its good can be seen. Those with `matches` are where its values were read. So
-  far, each reading has one place.
+  its good can be seen. Those with `matches` are where its values were read. The
+  worker keeps only few frames of a recording, and a good has a place on each of
+  them that shows its values. It is outlined and counted on all of these.
 - **The list** of a recording has one card per reading, in a group per city. The
   cities are in the order of their first reading, and the readings in the order
   of the API, which is that of the recording. After the cities come "City not
@@ -434,6 +435,7 @@ errors, cycles and consensus. A request no handler answers fails the test.
   tokens). The first has the worker's real OCR results for the tracked test media in
   `worker/tests/imgs`. `src/fake/fixtures/generate_fixtures.py` writes them,
   and the worker's pictures of the recording's frames (`src/fake/fixtures/frames/`).
+  Many goods of the recording are on two or more frames.
   Every recording that is uploaded to the fake gets the readings and pictures of this one.
 - It has a controllable clock: `backend.clock.set(…)` and
   `backend.clock.advance(ms)`. It also follows the system time, so

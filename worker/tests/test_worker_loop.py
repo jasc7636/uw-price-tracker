@@ -223,7 +223,9 @@ def test_one_iteration_completes_a_queued_video(
     assert cities == ["Boston"]
     goods = [item for item, _ in rows]
     assert "Pearls" in goods and len(goods) == len(set(goods)), goods
-    assert all(place["frame_ms"] is not None and place["matches"] for _, (place,) in rows)
+    assert all(places for _, places in rows)
+    assert all(place["frame_ms"] is not None and place["matches"] for _, places in rows for place in places)
+    assert [len(places) for item, places in rows if item == "Pearls"] == [2], "Pearls are on both stills"
 
 
 BOSTON = [IMGS / "Screenshot_20250403-212831.png", IMGS / "Screenshot_20250403-212847.png"]

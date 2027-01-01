@@ -282,26 +282,23 @@ test("a recording's card stays in the group of its saved city until the changes 
 
 test('a card that is being edited or deleted keeps the times of its frames', async () => {
   loadImages()
-  const backend = createFakeBackend()
-  const { locations } = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
-  locations.push({ ...locations[0]!, frame_ms: 18233 })
-  const { user, requests } = openUpload({ id: RECORDING.id, backend })
+  const { user, requests } = openUpload({ id: RECORDING.id })
   await edit(user, 'Fish in Basrah')
-  await edit(user, 'Diamonds in Basrah')
+  await edit(user, 'Alcohol in Basrah')
   await user.click((await card('Fish in Basrah')).getByLabelText('Price'))
   const frames = within(screen.getByRole('group', { name: 'Frames' }))
-  await user.click(frames.getByRole('button', { name: /^0:02\.7/ }))
+  await user.click(frames.getByRole('button', { name: /^0:16\.5/ }))
 
-  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: 'Open the frame at 0:18.2' }))
+  await user.click((await card('Alcohol in Basrah')).getByRole('button', { name: 'Open the frame at 0:30.5' }))
 
-  expect(frames.getByRole('button', { current: true })).toHaveTextContent('0:18.2')
-  expect(location.search).toBe('?reading=r_013')
+  expect(frames.getByRole('button', { current: true })).toHaveTextContent('0:30.5')
+  expect(location.search).toBe('?reading=r_002')
   // It didn't go by the reading's first frame.
-  expect(requestedFiles(requests)).toEqual(['frames/2733', 'frames/11500', 'frames/2733', 'frames/18233'])
+  expect(requestedFiles(requests)).toEqual(['frames/2733', 'frames/11500', 'frames/2733', 'frames/11500', 'frames/16500', 'frames/30500'])
 
-  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: 'Delete reading' }))
-  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: 'Open the frame at 0:11.5' }))
-  expect(frames.getByRole('button', { current: true })).toHaveTextContent('0:11.5')
+  await user.click((await card('Alcohol in Basrah')).getByRole('button', { name: 'Delete reading' }))
+  await user.click((await card('Alcohol in Basrah')).getByRole('button', { name: 'Open the frame at 0:02.7' }))
+  expect(frames.getByRole('button', { current: true })).toHaveTextContent('0:02.7')
 })
 
 test('a draft with one change, one deletion and one addition is one PATCH with three entries', async () => {

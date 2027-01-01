@@ -360,6 +360,23 @@ test('a price from a recording shows the picture of its frame, without loading t
   expect(address.searchParams.get('token')).toBe(SEED.memberToken)
 })
 
+test.each([
+  ['the first of its frames', true, '0:02.7', 'frames/2733'],
+  ['the first frame that its values were read on', false, '0:30.5', 'frames/30500'],
+])('a price from a recording shows %s, and names its time', async (_, matches, time, file) => {
+  loadImages()
+  const backend = createFakeBackend()
+  // Alcohol is on two frames.
+  backend.state.observations[5]!.readings.find((r) => r.id === 'r_002')!.locations[0]!.matches = matches
+  const { user, requests } = openAsMember('/prices?city=Basrah', { backend })
+  await user.click(within(await screen.findByRole('row', { name: /^Alcohol Basrah/ })).getByRole('button', { name: /reading/ }))
+
+  const source = within(await screen.findByRole('dialog', { name: 'Alcohol in Basrah' }))
+  expect(await source.findByRole('img', { name: 'Source with the reading marked' })).toBeInTheDocument()
+  expect(source.getByText(new RegExp(` · frame at ${time}$`))).toBeInTheDocument()
+  expect(requestedFiles(requests)).toEqual([file])
+})
+
 test('a price from a recording whose picture is missing says so, and keeps its values', async () => {
   loadImages()
   const backend = createFakeBackend()

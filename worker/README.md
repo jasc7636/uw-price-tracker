@@ -86,12 +86,18 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - price and percentage from the latest frame, since a recording can span a price reset and then only the new prices count (a misread in the latest frame wins too; that's accepted); their confidences are the highest among the frames that agree with it;
   - the stock from the latest frame with a readable stock (sold out counts);
   - frames where the card or popup row is cut off count only when there is no full view;
-  - its one place (`frame_ms` and box, with `matches` true), city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too, and so far the place still counts as matching;
+  - city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too;
   - frames that disagree on price or percentage add the warning `frames disagree on price and percentage: …`;
   - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
+- **Kept frames and places:** only few frames are kept, and a reading has a place (`frame_ms` and box, with `matches` true) on each of them where it matches.
+  - A reading matches on the frames that count for it and show its final price, percentage and stock. A stock that is covered or unreadable there doesn't match a known one. When the final stock isn't known, or no frame has all three values, price and percentage are enough.
+  - A rejected reading matches only on the frame it was first seen in, so that frame is always kept.
+  - Every reading matches on at least one kept frame. Frames are chosen step by step, always the one that adds the most readings, the earlier one on a tie. Then those that the others make unnecessary are dropped. So each kept frame has a reading that matches on no other, but a smaller choice may exist.
+  - `screen` and `partial` of a reading are those of its first place.
+  - The real recording below keeps 27 frames for its 140 readings, 57 of them rejected.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
-- **Pictures:** the processor also makes a small JPEG of each frame that a reading of the final document has a place in, rejected readings included (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
+- **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
   - The OCR reads the full-size frames. The boxes of the readings are converted to the pixels of the picture, by the same factor as the picture, rounded and kept inside it. They stay as they are for a frame that isn't made smaller, and for screenshots. This also holds when the picture can't be made or saved.
   - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a third time.
@@ -99,7 +105,7 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
 
 `tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
 
-A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 MB; six cities' markets, cut after a price reset, without audio), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right (43 s on the development machine); `tessdata_fast` alone finds 68 and no stock. It is the one large video in the repository, and it is in the Docker image's tests too.
+A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 MB; six cities' markets, cut after a price reset, without audio), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right, and no kept frame is unnecessary (43 s on the development machine); `tessdata_fast` alone finds 68 and no stock. It is the one large video in the repository, and it is in the Docker image's tests too.
 
 ## Job loop
 
