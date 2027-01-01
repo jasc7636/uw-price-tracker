@@ -17,6 +17,7 @@ from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine, build_engi
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
 from uncharted_waters_ocr.rules import default_rules, load_rules
+from uncharted_waters_ocr.video import ChosenFrame, read_frames
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
 
@@ -35,6 +36,12 @@ def write_image(path: Path, image: Image) -> None:
 
 def read_image(path: Path) -> Image | None:
     return cast(Image | None, cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR))
+
+
+def resized(image: Image, width: int, interpolation: int = cv2.INTER_AREA) -> Image:
+    """``image`` scaled to ``width`` pixels."""
+    scale = width / image.shape[1]
+    return cast(Image, cv2.resize(image, None, fx=scale, fy=scale, interpolation=interpolation))
 
 
 class FixedTextEngine:
@@ -227,6 +234,53 @@ def test_sold_out_flags_match_ground_truth(pipeline: Pipeline, image: Path) -> N
     assert all(card.stock == 0 for card in result.cards if card.sold_out)
 
 
+MEAT_IN_STOCK = Path(__file__).parent / "icons" / "meat_in_stock.png"
+"""The icon square of a Meat card with a stock of 6064, from a 1080 x 2340 screenshot."""
+
+
+def test_meat_with_a_stock_is_not_sold_out(pipeline: Pipeline) -> None:
+    # The red of the meat reaches into the stock strip, and more of it than in the tracked
+    # images. So the icon of another screenshot is put into the Meat card of one of them,
+    # enlarged to that screenshot's width: scaling the icon instead would dull its red.
+    image, icon = read_image(IMGS / "snapshot_002.jpg"), read_image(MEAT_IN_STOCK)
+    assert image is not None and icon is not None
+    image = resized(image, 1080, cv2.INTER_CUBIC)
+    [before] = [card for card in pipeline.process(image).cards if card.item_matched == "Meat"]
+    assert before.stock != 6064 and before.bbox is not None
+    left, top = before.bbox[0] + 22, before.bbox[1] + 32  # the square's place in a card of this width
+    image[top : top + icon.shape[0], left : left + icon.shape[1]] = icon
+
+    [meat] = [card for card in pipeline.process(image).cards if card.item_matched == "Meat"]
+
+    assert (meat.stock, meat.sold_out) == (6064, False), meat.warnings
+
+
+def test_a_picture_above_the_band_is_not_taken_for_the_label(pipeline: Pipeline) -> None:
+    # A purchase notice touches the Peanuts card's top in this frame, so the card is found a
+    # few pixels too high. Its stock strip then begins above the dark band, on a pink peanut.
+    [(_, frame)] = read_frames(IMGS / "screencapture_after_reset.mp4", [ChosenFrame(index=4134, ms=0)])
+
+    result = pipeline.process(frame)
+
+    [peanuts] = [card for card in result.cards if card.item_matched == "Peanuts"]
+    assert peanuts.sold_out is False
+    assert not any(card.sold_out for card in result.cards)
+
+
+def test_sold_out_goods_are_recognised_in_a_small_compressed_image(pipeline: Pipeline) -> None:
+    # Small recordings blur the label's thin red letters into the dark band behind them.
+    source = IMGS / "Screenshot_20250403-212831.png"
+    image = read_image(source)
+    assert image is not None
+    ok, encoded = cv2.imencode(".jpg", resized(image, 592), [cv2.IMWRITE_JPEG_QUALITY, 40])
+    assert ok
+
+    result = pipeline.process(cast(Image, cv2.imdecode(encoded, cv2.IMREAD_COLOR)), name=source.name)
+
+    expected = [card["sold_out"] for card in ground_truth(source)["cards"]]
+    assert [card.sold_out for card in result.cards] == expected, [(c.item_raw, c.stock) for c in result.cards]
+
+
 @pytest.mark.parametrize("image", SELL_IMAGES, ids=lambda p: p.name)
 def test_sell_cards_have_no_stock(pipeline: Pipeline, image: Path) -> None:
     result = pipeline.process(image)
@@ -267,9 +321,8 @@ def test_cards_are_found_on_a_narrow_screen(pipeline: Pipeline, tmp_path: Path) 
     source = IMGS / "Screenshot_20251103-174706.png"
     image = read_image(source)
     assert image is not None
-    scale = 592 / image.shape[1]
     narrow = tmp_path / source.name
-    write_image(narrow, cast(Image, cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)))
+    write_image(narrow, resized(image, 592))
 
     result = pipeline.process(narrow)
 
@@ -315,9 +368,8 @@ def test_city_rows_are_found_on_a_wide_screen(pipeline: Pipeline, tmp_path: Path
     source = IMGS / "snapshot_101.jpg"
     image = read_image(source)
     assert image is not None
-    scale = 1080 / image.shape[1]
     wide = tmp_path / source.name
-    write_image(wide, cast(Image, cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)))
+    write_image(wide, resized(image, 1080, cv2.INTER_CUBIC))
 
     result = pipeline.process(wide)
 

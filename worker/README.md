@@ -41,7 +41,7 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 - `ObservationProcessor(Pipeline(engine)).process(path)` returns the `document` of one image or video, and for a video the `pictures` of its frames (see "Screen recordings"). The document has `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
-- Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
+- Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read (see "Sold out").
 - Small screens (the 486 px wide screen recording) needed four rules, each tested on two of its frames (`recording_istanbul.png` and `recording_kolkata.png` in `tests/imgs`):
   - the city name is read from the plate's left edge, since its first letters may be too dim to be found as letters;
   - one button label in its place (Purchase left, Sell right) is enough when the other reads as no label at all, and RapidOCR reads the labels again when `tessdata_fast` can't;
@@ -57,6 +57,16 @@ The worker turns one uploaded file into one result document, the JSON it will ha
   | Price or percentage missing | rejected, `no_price` |
   | Percentage outside the plausible range, price inconsistent with base price and percentage, weight not the good's weight, or a price or weight that isn't positive | rejected, `implausible` |
   | Stock implausible | stock `value` set to null (its raw text stays), warning; the reading is kept |
+
+## Sold out
+
+Whether a good on the Purchase tab is sold out is decided by the red of the label, not by its text, so it works in every language of the game. Parts of some pictures are red too (meat, medicine, peanuts) and reach into the strip with the label or the stock.
+
+- **Only the strip's right 30 % counts.** The label and the stock are right-aligned on a dark band. It is as wide behind a short text as behind a long one, and it fades in from the left. At the right end it leaves at most about a third of the picture's brightness, so nothing but lettering can be bright and red there.
+- **Of that, only the rows from 40 to 90 % of the strip's height,** with the lower part of the letters. When something floats over a card's edge, the card can be found a few pixels too high, and the strip then begins above the band, on the picture.
+- **A good is sold out from 4 % red pixels** in that area: hue within 10 of pure red, saturation and brightness at least 100 (OpenCV's scale).
+- **Measured** on tracked images, and on recordings and screenshots in eleven languages: at least 25.3 % on sold-out goods and 0.0 % on goods in stock. In the same images shrunk to a width of 486 px and heavily compressed (JPEG quality 20), at least 7.5 % and 0.0 %. In every third frame of three English recordings without sold-out goods, none of 19,678 strips was taken for sold out.
+- **Why not by the shade of red:** the label's red is purer than the meat's, but not in small, compressed recordings, where its thin letters become as dull.
 
 ## Engine fallback
 

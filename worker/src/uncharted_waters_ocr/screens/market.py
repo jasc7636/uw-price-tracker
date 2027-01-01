@@ -179,14 +179,24 @@ _STRIP_SIDE_MARGIN = 0.04
 _STOCK_TEXT_HEIGHT = 0.13
 """Glyph height of the stock's digits (21 px on a 163 px square)."""
 
-# The red of "Sold out" (OpenCV HSV, hue wraps around 0). The picture above the strip
-# can hold dull or pinkish reds (medicine, meat, peanuts); the lettering is brighter
-# and more saturated.
+# "Sold out" is red (OpenCV HSV, hue wraps around 0), and so are parts of some pictures
+# (meat, medicine, peanuts). What tells them apart is the place: the label and the stock
+# are right-aligned on a dark band, which has the same width behind every text and fades
+# in from the left. At the strip's right end it leaves at most about a third of the
+# picture's brightness, so that only lettering can be as bright as the minimum here.
+_LABEL_WIDTH = 0.3
+"""The label is looked for in this right fraction of the strip; the shortest one
+(Turkish "Tümü") is half as wide as the strip..."""
+_LABEL_TOP, _LABEL_BOTTOM = 0.4, 0.9
+"""...and between these fractions of its height, where the lower part of the letters is.
+When something floats over a card's edge, the strip can sit a few pixels too high, and its
+upper rows then show the picture above the band."""
 _RED_HUE_MAX, _RED_HUE_MIN = 10, 170
-_RED_MIN_SATURATION, _RED_MIN_VALUE = 120, 150
+_RED_MIN_SATURATION, _RED_MIN_VALUE = 100, 100
+"""Low enough for the thin letters in small, compressed recordings, which are darker and duller."""
 _SOLD_OUT_RED = 0.04
-"""A strip with at least this fraction of red pixels says "Sold out" (11-14% on the test
-images, against at most 1.2% in the other strips)."""
+"""At least this fraction of red pixels there says "Sold out" (see "Sold out" in the README
+for what was measured)."""
 
 STOCK_ALLOWLIST = "0123456789.KM"
 """Characters the stock on the icon can contain."""
@@ -337,11 +347,15 @@ def _inside(inner: Box, outer: Box) -> bool:
 
 
 def is_sold_out(image: Image, strip: Box) -> bool:
-    """The stock strip (see ``CardRegion.stock_strip``) says "Sold out" in red."""
+    """The stock strip (see ``CardRegion.stock_strip``) says "Sold out": there is red lettering at its right end."""
     crop = _crop(image, strip)
     if crop.size == 0:
         return False
-    hue, saturation, value = cv2.split(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV))
+    height, width = crop.shape[:2]
+    label = crop[round(_LABEL_TOP * height) : round(_LABEL_BOTTOM * height), round((1 - _LABEL_WIDTH) * width) :]
+    if label.size == 0:
+        return False
+    hue, saturation, value = cv2.split(cv2.cvtColor(label, cv2.COLOR_BGR2HSV))
     red = (
         ((hue <= _RED_HUE_MAX) | (hue >= _RED_HUE_MIN))
         & (saturation >= _RED_MIN_SATURATION)
