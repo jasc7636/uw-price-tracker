@@ -3,7 +3,10 @@ package app_test
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +56,76 @@ func TestDeletingAnObservationRemovesItsReadingsAndFile(t *testing.T) {
 	madeUp := wantProblem(t, del("uwe_made-up", two), http.StatusUnauthorized)
 	if !reflect.DeepEqual(unknown, madeUp) {
 		t.Errorf("used-up token: %+v, want the same 401 as a made-up one: %+v", unknown, madeUp)
+	}
+}
+
+func TestDeletingARecordingRemovesItsPictures(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	deleted := h.uploadOne(token, recordingFile("deleted.mp4"))
+	kept := h.uploadOne(token, recordingFile("kept.mp4"))
+	for _, frameMs := range []int{0, 4200, 11800} {
+		h.putPicture(a, deleted, frameMs)
+		h.putPicture(a, kept, frameMs)
+	}
+
+	r := h.do(request{method: "DELETE", path: "/observations/" + deleted, bearer: a.adminToken()})
+
+	if r.status != http.StatusNoContent {
+		t.Fatalf("DELETE: status %d, body %s; want 204", r.status, r.body)
+	}
+	for _, frameMs := range []string{"0", "4200", "11800"} {
+		wantProblem(t, h.frame(token, deleted, frameMs, nil), http.StatusNotFound)
+		if r := h.frame(token, kept, frameMs, nil); r.status != http.StatusOK {
+			t.Errorf("frame %s of the other recording: status %d, want 200", frameMs, r.status)
+		}
+	}
+	for _, f := range h.mediaFiles() {
+		if strings.Contains(f, deleted) {
+			t.Errorf("media file %s is still there", f)
+		}
+	}
+}
+
+func TestAFileThatCannotBeRemovedDoesNotStopTheDeletion(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id := h.uploadOne(a.memberToken(), recordingFile("rec.mp4"))
+	h.putPicture(a, id, 0)
+	h.putPicture(a, id, 11800)
+	// Folders with something in them can't be removed like files.
+	recording, picture := a.ID+"/"+id+".mp4", a.ID+"/"+id+"_4200ms.jpg"
+	if err := os.Remove(filepath.Join(h.mediaDir, filepath.FromSlash(recording))); err != nil {
+		t.Fatal(err)
+	}
+	h.writeMediaFile(recording+"/blocked", h.clock.Now())
+	h.writeMediaFile(picture+"/blocked", h.clock.Now())
+
+	r := h.do(request{method: "DELETE", path: "/observations/" + id, bearer: a.adminToken()})
+
+	if r.status != http.StatusNoContent {
+		t.Fatalf("DELETE: status %d, body %s; want 204", r.status, r.body)
+	}
+	wantProblem(t, h.do(request{method: "GET", path: "/observations/" + id, bearer: a.memberToken()}), http.StatusNotFound)
+	got, want := h.mediaFiles(), []string{recording + "/blocked", picture + "/blocked"}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the media folder holds %v, want only what can't be removed: %v", got, want)
+	}
+
+	// The cleanup gets what is left, once it can be removed.
+	for _, path := range want {
+		path = strings.TrimSuffix(path, "/blocked")
+		if err := os.RemoveAll(filepath.Join(h.mediaDir, filepath.FromSlash(path))); err != nil {
+			t.Fatal(err)
+		}
+		h.writeMediaFile(path, h.clock.Now().Add(-61*time.Minute))
+	}
+	h.cleanUp()
+	if files := h.mediaFiles(); len(files) != 0 {
+		t.Errorf("after the cleanup the media folder holds %v, want nothing", files)
 	}
 }
 

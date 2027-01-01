@@ -77,6 +77,46 @@ func TestTheCleanupRemovesOldFilesWithoutAnObservation(t *testing.T) {
 	}
 }
 
+func TestTheCleanupRemovesOldPicturesWithoutAnObservation(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id := h.uploadOne(a.memberToken(), recordingFile("rec.mp4"))
+	w := h.worker()
+	w.complete(w.mustClaim(), resultDoc()) // no reading points to its picture
+
+	now := h.clock.Now()
+	old, recent := now.Add(-61*time.Minute), now.Add(-50*time.Minute)
+	gone, justGone := ulid.Make().String(), ulid.Make().String()
+	recording, picture := a.ID+"/"+id+".mp4", a.ID+"/"+id+"_4200ms.jpg"
+	recentOrphan := a.ID + "/" + justGone + "_0ms.jpg"
+	notTheStores := []string{
+		a.ID + "/" + gone + "_0ms.jpg.bak",
+		a.ID + "/" + gone + "_0ms.png",
+		a.ID + "/" + gone + "_ms.jpg",
+		a.ID + "/" + gone + "_first.jpg",
+		a.ID + "/copy_of_" + gone + "_0ms.jpg",
+		gone + "_0ms.jpg",
+	}
+	h.touchMediaFile(recording, old)
+	h.writeMediaFile(picture, old)
+	h.writeMediaFile(recentOrphan, recent)
+	for _, path := range notTheStores {
+		h.writeMediaFile(path, old)
+	}
+	h.writeMediaFile(a.ID+"/"+gone+"_0ms.jpg", old)
+	h.writeMediaFile(a.ID+"/"+gone+"_4200ms.jpg", old)
+	h.writeMediaFile(ulid.Make().String()+"/"+gone+"_0ms.jpg", old) // of an alliance that is gone too
+
+	h.cleanUp()
+
+	got, want := h.mediaFiles(), append(notTheStores, recording, picture, recentOrphan)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("after the cleanup the media folder holds %v, want %v", got, want)
+	}
+}
+
 func TestTheCleanupLeavesTheFilesOfAnUploadInProgressAlone(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")

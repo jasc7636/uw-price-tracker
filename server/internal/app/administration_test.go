@@ -118,6 +118,10 @@ func TestDeletingAnAllianceRemovesAllItsData(t *testing.T) {
 	kept, _ := h.processEditable(other.memberToken(), resultDoc(ocrReading("Lisbon", "Tobacco", 450, 90, 80, 0.95)))
 	keptQueued := h.uploadOne(other.memberToken(), pngFile("waiting.png"))
 	unfinished := h.sendInChunks(a.memberToken(), pngFile("unfinished.png"))
+	recording := h.uploadOne(a.memberToken(), recordingFile("rec.mp4"))
+	h.putPicture(a, recording, 4200)
+	keptRecording := h.uploadOne(other.memberToken(), recordingFile("rec.mp4"))
+	h.putPicture(other, keptRecording, 4200)
 	if _, err := os.Stat(filepath.Join(h.mediaDir, a.ID)); err != nil {
 		t.Fatalf("the alliance has no media folder before the deletion: %v", err)
 	}
@@ -134,7 +138,7 @@ func TestDeletingAnAllianceRemovesAllItsData(t *testing.T) {
 	})
 	t.Run("the database holds nothing of it", func(t *testing.T) {
 		dump := h.dumpDatabase()
-		for _, s := range []string{a.ID, done, queued, unfinished.ID} {
+		for _, s := range []string{a.ID, done, queued, recording, unfinished.ID} {
 			if strings.Contains(dump, s) {
 				t.Errorf("the database still mentions %s:\n%s", s, dump)
 			}
@@ -161,6 +165,9 @@ func TestDeletingAnAllianceRemovesAllItsData(t *testing.T) {
 			if r.status != http.StatusOK {
 				t.Errorf("media of %s (%s): status %d, want 200", id, o.Status, r.status)
 			}
+		}
+		if r := h.frame(other.memberToken(), keptRecording, "4200", nil); r.status != http.StatusOK {
+			t.Errorf("picture of the other alliance: status %d, want 200", r.status)
 		}
 		job := h.worker().mustClaim()
 		if job.ObservationID != keptQueued {

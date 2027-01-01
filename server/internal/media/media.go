@@ -10,8 +10,8 @@
 //
 // The workers put pictures of a recording's frames next to it, at
 // <alliance id>/<observation id>_<frame_ms>ms.jpg, by way of .tmp too. Any of
-// them can be missing. Delete and CleanUp leave them alone, DeleteAlliance
-// removes them.
+// them can be missing. DeletePictures and DeleteAlliance remove them, and
+// CleanUp those whose observation doesn't exist.
 //
 // A file that is sent in chunks has them at <alliance id>/<upload id>/<number>.part
 // until the upload is completed.
@@ -110,9 +110,10 @@ func (t *TempFile) Remove() {
 }
 
 var (
-	idPattern       = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
-	extPattern      = regexp.MustCompile(`^[a-z0-9]{1,5}$`)
-	fileNamePattern = regexp.MustCompile(`^([0-9A-HJKMNP-TV-Z]{26})\.[a-z0-9]{1,5}$`)
+	idPattern          = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
+	extPattern         = regexp.MustCompile(`^[a-z0-9]{1,5}$`)
+	fileNamePattern    = regexp.MustCompile(`^([0-9A-HJKMNP-TV-Z]{26})\.[a-z0-9]{1,5}$`)
+	pictureNamePattern = regexp.MustCompile(`^([0-9A-HJKMNP-TV-Z]{26})_[0-9]+ms\.jpg$`)
 )
 
 // Path is where the file of an observation lives, relative to the folder,
@@ -126,7 +127,7 @@ func Path(allianceID, observationID, ext string) (string, error) {
 
 // PicturePath is where the picture of a recording's frame lives, relative to
 // the folder, with forward slashes. The worker builds the same name
-// (pictures.py).
+// (pictures.py), and pictureNamePattern recognises it.
 func PicturePath(allianceID, observationID string, frameMs int) (string, error) {
 	if !idPattern.MatchString(allianceID) || !idPattern.MatchString(observationID) {
 		return "", errors.New("picture path: invalid id")
@@ -264,6 +265,32 @@ func (s *Store) Delete(path string) error {
 	return err
 }
 
+// DeletePictures removes all pictures of an observation's frames, as far as
+// possible: the error tells of those that are left. None isn't an error.
+func (s *Store) DeletePictures(allianceID, observationID string) error {
+	if !idPattern.MatchString(allianceID) || !idPattern.MatchString(observationID) {
+		return errors.New("media: invalid id of an observation with pictures")
+	}
+	folder := filepath.Join(s.dir, allianceID)
+	files, err := os.ReadDir(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("listing media files: %w", err)
+	}
+	var errs []error
+	for _, f := range files {
+		if m := pictureNamePattern.FindStringSubmatch(f.Name()); m == nil || m[1] != observationID {
+			continue
+		}
+		if err := os.Remove(filepath.Join(folder, f.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // DeleteAlliance removes the alliance's folder with all its files. A
 // missing folder isn't an error.
 func (s *Store) DeleteAlliance(allianceID string) error {
@@ -280,12 +307,12 @@ func (s *Store) DeleteAlliance(allianceID string) error {
 type ExistingFunc func(ctx context.Context, ids []string) (map[string]bool, error)
 
 // CleanUp removes the files that no upload is still writing or committing:
-// temporary files and files in place whose observation doesn't exist, both only
-// when they were last modified before cutoff, and chunks whose upload isn't
-// unfinished any more. Those need no cutoff: an upload is known before its
-// first chunk is, and one that has ended never goes on. Other files in the
-// folder aren't the store's and are left alone. It returns how many files it
-// removed.
+// temporary files, and files in place and pictures whose observation doesn't
+// exist, all only when they were last modified before cutoff, and chunks whose
+// upload isn't unfinished any more. Those need no cutoff: an upload is known
+// before its first chunk is, and one that has ended never goes on. Other files
+// in the folder aren't the store's and are left alone. It returns how many
+// files it removed.
 func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, observations, unfinished ExistingFunc) (int, error) {
 	stale := func(full string, e os.DirEntry) bool {
 		if e.IsDir() || s.used(full) {
@@ -324,8 +351,10 @@ func (s *Store) CleanUp(ctx context.Context, cutoff time.Time, observations, unf
 		}
 		for _, f := range files {
 			full := filepath.Join(s.dir, d.Name(), f.Name())
-			if m := fileNamePattern.FindStringSubmatch(f.Name()); m != nil && stale(full, f) {
-				media[m[1]] = append(media[m[1]], full)
+			for _, pattern := range []*regexp.Regexp{fileNamePattern, pictureNamePattern} {
+				if m := pattern.FindStringSubmatch(f.Name()); m != nil && stale(full, f) {
+					media[m[1]] = append(media[m[1]], full)
+				}
 			}
 			if !f.IsDir() || !idPattern.MatchString(f.Name()) || s.used(full) {
 				continue

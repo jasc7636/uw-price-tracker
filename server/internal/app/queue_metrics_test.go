@@ -107,6 +107,19 @@ func TestTheQueueIsMeasured(t *testing.T) {
 	want("after deleting one", 0, 0, 0, size-len(first.data))
 }
 
+func TestPicturesDoNotCountAsStoredUploads(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	recording := recordingFile("rec.mp4")
+	id := h.uploadOne(a.memberToken(), recording)
+	h.putPicture(a, id, 0)
+	h.putPicture(a, id, 4200)
+
+	if got, want := h.queueFigures()[storedMedia], float64(len(recording.data)); got != want {
+		t.Errorf("stored uploads = %v bytes, want the recording's %v", got, want)
+	}
+}
+
 func TestTheQueuesFiguresAreLeftOutWithoutADatabase(t *testing.T) {
 	proxy := newDatabaseProxy(t, dbtest.New(t))
 	h := startServer(t, proxy.url)

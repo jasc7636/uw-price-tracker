@@ -171,8 +171,8 @@ func withHealthCheck(check, next http.Handler) http.Handler {
 
 // CleanUpMedia ends the expired uploads and removes media files left over by
 // them, by interrupted uploads and by deletions: chunks without an unfinished
-// upload, and, once they are over an hour old, temporary files and files without
-// an observation. Files of uploads in progress are left alone.
+// upload, and, once they are over an hour old, temporary files and files and
+// pictures without an observation. Files of uploads in progress are left alone.
 func (a *App) CleanUpMedia(ctx context.Context) error {
 	now := a.now()
 	if err := a.observations.EndExpired(ctx, now); err != nil {

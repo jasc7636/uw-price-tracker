@@ -4,12 +4,12 @@
 
 **Blocked by:** 01 — The worker saves pictures of a recording's frames, and the API serves them
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Deleting an observation removes all of its pictures, and those of no other observation. Afterwards their addresses answer `404`.
-- [ ] Like the media file, they are removed after the commit, and what can't be removed is left to the cleanup.
-- [ ] Deleting the alliance removes its pictures too. A test shows it.
-- [ ] The cleanup removes pictures over an hour old whose observation doesn't exist.
-- [ ] The cleanup spares recent pictures, pictures of existing observations, also when no reading points to them any more, and files that aren't the store's.
-- [ ] The metric of the stored uploads' size still counts only the uploaded files.
-- [ ] The server README describes both, in the parts about deleting and about the media cleanup.
+- [x] Deleting an observation removes all of its pictures, and those of no other observation. Afterwards their addresses answer `404`.
+- [x] Like the media file, they are removed after the commit, and what can't be removed is left to the cleanup.
+- [x] Deleting the alliance removes its pictures too. A test shows it.
+- [x] The cleanup removes pictures over an hour old whose observation doesn't exist.
+- [x] The cleanup spares recent pictures, pictures of existing observations, also when no reading points to them any more, and files that aren't the store's.
+- [x] The metric of the stored uploads' size still counts only the uploaded files.
+- [x] The server README describes both, in the parts about deleting and about the media cleanup.
