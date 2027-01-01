@@ -1,0 +1,59 @@
+{
+  "file": "german_products_info_scrolled.jpg",
+  "language": "de",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": null,
+      "partial": true,
+      "goods": [
+        {
+          "item_matched": "Carpets",
+          "price": 425,
+          "price_pct": 106
+        },
+        {
+          "item_matched": "Porcelain",
+          "price": 844,
+          "price_pct": 106
+        },
+        {
+          "item_matched": "Peanuts",
+          "price": 114,
+          "price_pct": 104
+        },
+        {
+          "item_matched": "Diamonds",
+          "price": 1061,
+          "price_pct": 88
+        }
+      ]
+    },
+    {
+      "city_matched": "Calicut",
+      "partial": true,
+      "goods": [
+        {
+          "item_matched": "Meat",
+          "price": 96,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Dye",
+          "price": 315,
+          "price_pct": 105
+        },
+        {
+          "item_matched": "Pearls",
+          "price": 695,
+          "price_pct": 93
+        },
+        {
+          "item_matched": "Diamonds",
+          "price": 1020,
+          "price_pct": 85
+        }
+      ]
+    }
+  ]
+}

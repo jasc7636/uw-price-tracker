@@ -7,7 +7,7 @@ left, the city name at the top, and goods cells below the name: a dark icon squa
 two lines of text. A cell is highlighted (bright yellow-beige) when the good is on board,
 which says nothing about its price, so cells are found by their icon square; the
 highlight, where there is one, gives the cell's exact box. A collapsed card shows one row
-of cells; an expanded card shows several, so cells are found wherever they are in the
+of cells; an opened card shows several, so cells are found wherever they are in the
 card, never by a fixed grid. The "Shareable goods" placeholders have no icon and are not
 found at all; "Specialties" cells have one, and are told apart by their text.
 
@@ -16,6 +16,7 @@ never as fixed screen fractions.
 """
 
 from dataclasses import dataclass
+from statistics import median_low
 from typing import cast
 
 import cv2
@@ -36,9 +37,17 @@ around lettering and icons."""
 
 _MIN_CARD_WIDTH = 0.75
 """A city card spans at least this fraction of the title bar's width (0.94 on the test images)."""
+_COLLAPSED_ASPECT = 0.273
+"""Height of a collapsed card as a fraction of its width (0.271-0.275 on the test images)."""
+_COLLAPSED_HEIGHT_TOLERANCE = 0.15
+"""A measured height further than this fraction from the usual one isn't a collapsed card's."""
+_OPENED_ASPECT = 1.01
+"""Height of an opened card as a fraction of its width. Its goods scroll inside it, so it's always the same."""
+_MIN_OPENED_HEIGHT = 1.35
+"""A card taller than this, in collapsed heights, is opened. A collapsed one can reach 1.32 at the
+bottom of the list, where the footer's colour is close to the card's."""
 _PARTIAL_HEIGHT = 0.95
-"""A card shorter than this fraction of a collapsed card's height is cut off by the
-title bar or the footer."""
+"""A card shorter than this fraction of its whole height is cut off by the title bar or the footer."""
 _MIN_VISIBLE_HEIGHT = 0.2
 """Less of a card than this fraction of a collapsed card can't hold a line of text."""
 _EDGE_TOLERANCE = 0.05
@@ -50,9 +59,14 @@ _NAME_TOP, _NAME_BOTTOM = 0.02, 0.30
 """...from the card's top: the lettering sits at 0.08-0.21, descenders included."""
 _NAME_TEXT_HEIGHT = 0.105
 """...its glyph height."""
+_MIN_NAME_ROOM = 0.30
+"""The name of the card at the top of the list is visible if its first row of goods is at least this
+far down. Measured on opened cards: 0.37 and up with a visible name, 0.25 and less without."""
 # ...and of the card's width, when the card has no goods cell to align with.
 _NAME_LEFT, _NAME_RIGHT = 0.27, 0.88
-"""Right of the building, left of the expand chevron. The name starts flush with the cells."""
+"""Right of the building, left of the expand chevron. The name starts flush with the left column of cells."""
+_LEFT_COLUMN = 0.45
+"""Cells of the left column start left of this fraction of the card's width (0.29; those of the right one at 0.65)."""
 
 _MIN_CELL_WIDTH = 0.2
 """A goods cell is at least this fraction of the card's width (0.33 on the test images);
@@ -80,12 +94,14 @@ _ICON_MAX_V = 70
 _ICON_SIZE = 0.37
 """Expected side of the square as a fraction of a collapsed card's height (54-55 px on 146)."""
 _ICON_SIZE_TOLERANCE = 0.25
-"""A square's side is within this fraction of the icons' side (the largest whole icon's)."""
+"""A square's side is within this fraction of the icons' side (the median of the whole icons)."""
 _MIN_ICON_FILL = 0.75
-"""Dark pixels fill at least this fraction of a whole square (0.92-0.95 on the test images;
-0.8 with a badge on its corner). The city's building, also dark, fills 0.2-0.55."""
+"""The convex hull of a whole square's outline fills at least this fraction of its box (0.87 and up).
+The outline itself can fill only 0.55: where a light picture touches a badge on the square's corner,
+it goes around the picture. The city's building is left of the icons and isn't measured."""
 _MIN_CUT_ICON_FILL = 0.45
-"""...and of a square cut off at the card's top or bottom edge, whose picture is a larger share."""
+"""The outline of a square cut off at the card's top or bottom edge fills at least this fraction; its
+picture is a larger share. Not the hull: with it, the ornament in the card's corner would count."""
 _MIN_ICON_LEFT = 0.25
 """Icons start at least this fraction of the card's width from its left (0.29); the building is left of it."""
 # The cell around its icon, in icon sides (measured on highlighted cells).
@@ -127,10 +143,10 @@ class CityCardRegion:
 def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
     """Every city card below the popup's ``title_bar``, top to bottom.
 
-    The card list is cut off at the title bar's bottom edge. Cards not at the top or
-    bottom of the list are never cut off, so the shortest of them is a collapsed card;
-    a card shorter than that is cut off. An expanded card can be cut off and still be
-    taller, so a card holding a cut-off goods cell is cut off too.
+    The card list is cut off at the title bar's bottom edge. A card shorter than a
+    collapsed one is cut off. An opened card can be cut off and still be taller, so
+    these are cut off too: a card holding a cut-off goods cell, one at the top whose name
+    has scrolled out of view, and an opened one at the bottom that isn't as high as a whole one.
     """
     content_top = title_bar.y + title_bar.height
     boxes = sorted(
@@ -139,8 +155,7 @@ def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
     )
     if not boxes:
         return []
-    inner = boxes[1:-1]
-    collapsed = min(b.height for b in inner) if inner else max(b.height for b in boxes)
+    collapsed = _collapsed_height(boxes)
     cells = _goods_cells(image, title_bar)
     cells += _cells_without_highlight(image, boxes, collapsed, cells)
     # Every cell has the same size, and a cut one is shorter.
@@ -157,11 +172,34 @@ def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
                 if _centre_inside(cell, box) and cell.height >= _MIN_VISIBLE_CELL_HEIGHT * cell_height
             )
         )
-        partial = box.height < _PARTIAL_HEIGHT * collapsed or any(cell.partial for cell in card_cells)
-        cut_at_top = partial and box.y - content_top <= _EDGE_TOLERANCE * collapsed
-        name_area = _name_area(box, collapsed, card_cells, cut_at_top)
+        at_top = box.y - content_top <= _EDGE_TOLERANCE * collapsed
+        name_area = _name_area(box, collapsed, card_cells, at_top)
+        partial = (
+            (at_top and name_area is None)
+            or box.height < _PARTIAL_HEIGHT * collapsed
+            or (box is boxes[-1] and _opened_and_cut(box, collapsed))
+            or any(cell.partial for cell in card_cells)
+        )
         regions.append(CityCardRegion(box, collapsed, partial, name_area, card_cells))
     return regions
+
+
+def _collapsed_height(cards: list[Box]) -> int:
+    """Height of a collapsed card in the list of ``cards``, which are sorted from top to bottom.
+
+    Only the first and the last card can be cut off, so it's the height of the shortest one
+    between them, or of the taller one if there are no others. If that is an opened card's or a
+    cut one's, there is none to measure, and the height follows from the width.
+    """
+    inner = cards[1:-1]
+    measured = min(card.height for card in inner) if inner else max(card.height for card in cards)
+    usual = round(_COLLAPSED_ASPECT * cards[0].width)
+    return measured if abs(measured - usual) <= _COLLAPSED_HEIGHT_TOLERANCE * usual else usual
+
+
+def _opened_and_cut(card: Box, collapsed: int) -> bool:
+    """An opened card of which only a part is visible."""
+    return _MIN_OPENED_HEIGHT * collapsed < card.height < _PARTIAL_HEIGHT * _OPENED_ASPECT * card.width
 
 
 def read_city_name(image: Image, card: CityCardRegion, engine: OcrEngine, characters: str) -> TextLine | None:
@@ -230,12 +268,13 @@ def _cells_without_highlight(image: Image, cards: list[Box], collapsed: int, hig
             if x < _MIN_ICON_LEFT * card.width or w < (1 - _ICON_SIZE_TOLERANCE) * _ICON_SIZE * collapsed:
                 continue
             cut = y == 0 or y + h == card.height
-            fill = cv2.contourArea(contour) / (w * h)
+            fill = cv2.contourArea(contour if cut else cv2.convexHull(contour)) / (w * h)
             if fill < (_MIN_CUT_ICON_FILL if cut else _MIN_ICON_FILL):
                 continue
             squares.append((Box(card.x + x, card.y + y, w, h), card, cut))
     whole = [icon.width for icon, _, cut in squares if not cut and abs(icon.width - icon.height) <= 0.15 * icon.width]
-    side = max(whole, default=round(_ICON_SIZE * collapsed))
+    # Not the largest: a badge can be found as a part of its square, which is then too large.
+    side = median_low(whole) if whole else round(_ICON_SIZE * collapsed)
     cells = []
     for icon, card, cut in squares:
         if abs(icon.width - side) > _ICON_SIZE_TOLERANCE * side:
@@ -271,16 +310,22 @@ def _goods_cell(box: Box, full_height: int) -> GoodsCell:
     return GoodsCell(box, text_area, full_height, box.height < _PARTIAL_CELL_HEIGHT * full_height)
 
 
-def _name_area(card: Box, collapsed: int, cells: tuple[GoodsCell, ...], cut_at_top: bool) -> Box | None:
-    """The line the city name is on, from the card's top; None when the cut hides it."""
-    if cut_at_top:
+def _name_area(card: Box, collapsed: int, cells: tuple[GoodsCell, ...], at_top: bool) -> Box | None:
+    """The line the city name is on, from the card's top; None when it has scrolled out of view.
+
+    Only the card ``at_top`` of the list can have its name above the visible part. If it has no goods
+    cell to tell, the name counts as hidden: nothing is lost, since there are no goods to give it to.
+    """
+    first_row = min((cell.box.y for cell in cells), default=card.y)
+    if at_top and first_row - card.y < _MIN_NAME_ROOM * collapsed:
         return None
     top = card.y + round(_NAME_TOP * collapsed)
     bottom = card.y + round(_NAME_BOTTOM * collapsed)
     if cells:  # the name never reaches into the cells below it
-        bottom = min(bottom, min(cell.box.y for cell in cells))
+        bottom = min(bottom, first_row)
     bottom = min(bottom, card.y + card.height)
-    left = min((cell.box.x for cell in cells), default=card.x + round(_NAME_LEFT * card.width))
+    left_column = [cell.box.x for cell in cells if cell.box.x < card.x + _LEFT_COLUMN * card.width]
+    left = min(left_column, default=card.x + round(_NAME_LEFT * card.width))
     right = card.x + round(_NAME_RIGHT * card.width)
     if bottom - top < _NAME_TEXT_HEIGHT * collapsed:
         return None

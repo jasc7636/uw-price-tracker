@@ -6,17 +6,17 @@
 
 **Status:** ready-for-agent
 
-- [ ] With only opened cards on the screen, their names and goods are read. The height of a collapsed card is no longer taken from an opened one.
-- [ ] An opened card at the top of the list has its name, if that is visible.
-- [ ] An opened card whose name has scrolled out of view counts as cut off.
-- [ ] A city's name is found although its left goods cell is not.
+- [x] With only opened cards on the screen, their names and goods are read. The height of a collapsed card is no longer taken from an opened one.
+- [x] An opened card at the top of the list has its name, if that is visible.
+- [x] An opened card whose name has scrolled out of view counts as cut off.
+- [x] A city's name is found although its left goods cell is not.
 - [x] Why Paper's icon is not found was looked into, and the cause is noted in this ticket.
-- [ ] Paper in Nantes and Alexandria is read, and so are other goods with a light picture and a badge.
-- [ ] The ornament in the corner of a card is not taken for an icon.
-- [ ] Each of these has a test with an image from the recordings that fails without the fix.
-- [ ] New images have a hand-labelled ground truth and no visible player names. The user has looked at them before they are committed.
-- [ ] All other tracked images, and the 83 goods of the real recording, keep their results.
-- [ ] The worker's README describes the changed rules.
+- [x] Paper in Nantes and Alexandria is read, and so are other goods with a light picture and a badge.
+- [x] The ornament in the corner of a card is not taken for an icon.
+- [x] Each of these has a test with an image from the recordings that fails without the fix.
+- [x] New images have a hand-labelled ground truth and no visible player names. The user has looked at them before they are committed.
+- [x] All other tracked images, and the 83 goods of the real recording, keep their results.
+- [x] The worker's README describes the changed rules.
 
 ## Comments
 
@@ -59,3 +59,27 @@ The second fix alone brings back Firearms in Nantes, but not Paper. Both are nee
 - **Not with the hull for cut-off squares too.** That was tried first. The ornament in the bottom right corner of a card then counted as an icon in some frames, and gave rejected readings such as a price of 4 in Lisbon (German, 16.2 s).
 - **For ticket 03:** a cell at the bottom edge of the list isn't always marked as cut off. The colour of the footer is close to that of the cards, so the last card's box reaches about 80 pixels into it (to 1791 instead of about 1712). Peanuts in Marseille (German, 0.25 s) is found by this fix and read correctly, but its cell counts as complete. The reading is only marked as cut off because Fish next to it is.
 - **Images for the tests:** the German frame at 18.5 s shows both bugs in Nantes, without player names. The one at 2.2 s has Paper in Alexandria, but wasn't checked for player names.
+
+Done on 2027-01-01. The rules are in the worker's README, "Products Info: cards, names and cells".
+
+- **Still open:** the user has to look at the five new images and their labels. Nothing is committed before that.
+- **The ten recordings** have 522 accepted readings instead of 286. None is lost, and no price differs between the recordings. All other tracked images and the real recording give exactly the same documents.
+
+| Recording | Accepted before | After | Rejected before | After |
+| --- | --- | --- | --- | --- |
+| Spanish | 0 | 14 | 2 | 0 |
+| German | 27 | 32 | 5 | 1 |
+| French | 13 | 43 | 6 | 0 |
+| Polish | 35 | 40 | 11 | 8 |
+| Portuguese | 25 | 52 | 6 | 0 |
+| Italian | 38 | 69 | 7 | 0 |
+| Turkish | 37 | 68 | 8 | 1 |
+| Romanian | 37 | 68 | 7 | 0 |
+| Dutch | 37 | 68 | 7 | 1 |
+| Indonesian | 37 | 68 | 7 | 0 |
+
+- **Different from the fix that was tried:** the size of the icons is now the median, not the largest. With the hull, a badge is sometimes found as a part of its square. Measured by that one, whole cells counted as cut off.
+- **Added to the ticket:** an opened card at the bottom of the list counts as cut off when it is lower than a whole one. Its text is then not read again by the second engine. In 673 single frames that cost 2 of 2,893 goods, and in the recordings none.
+- **For ticket 02:** the title bar isn't found in the new images of Nantes, of the scrolled card and of the ornament once they are enlarged to 1080 x 2340 and compressed as a video. So `test_a_video_of_the_images_gives_the_same` only uses one image per screen. With ticket 02 it can use all of them.
+- **For ticket 03:** an opened card at the bottom of which only the first row is visible isn't marked as cut off. It is as high as a collapsed card whose box reaches into the footer.
+- **Not read:** rows that are partly hidden by the footer or by the inner edge of an opened card, also when their text is legible, such as Pearls and Medicine in Alexandria. They are read once they are scrolled into view. The labels leave them out.

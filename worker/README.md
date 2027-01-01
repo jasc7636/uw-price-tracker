@@ -106,6 +106,36 @@ This is in `uncharted_waters_ocr/language.py`, for every upload in the same way:
 3. Run the tests. Those for labels and "Specialties" cells run for every language in the rules file.
 4. Check with real screenshots and recordings that the language is recognised and every name is read. Test images go to `tests/imgs`, without player names, and their hand-labelled ground truth, which names the `language`, to `tests/ground_truth`. The engines' models must be able to read its letters: both have only been tried with Latin ones.
 
+## Products Info: cards, names and cells
+
+`uncharted_waters_ocr/screens/products_info.py` finds the city cards below the popup's title bar, and in each the city name and the goods cells. A card is collapsed (one row of goods) or opened (several rows, which scroll inside the card). Any number of them may be opened. The numbers were measured on ten recordings, in 673 frames with this popup.
+
+- **Height of a collapsed card:** the name's place and the sizes of text and icons follow from it. It is the height of the shortest card between the first and the last one, since only these two can be cut off. If there are no others, it is that of the taller one. If that is more than 15 % away from 0.273 of the card's width, no collapsed card was measured, and the height follows from the width. This is so when only opened cards are on the screen.
+- **The name of the card at the top of the list** is visible if there is room for it above the first row of goods: at least 0.30 of a collapsed card's height. Opened cards with a visible name had at least 0.37, those without at most 0.25. Without a goods cell, the name counts as hidden, since there are no goods to give it to.
+- **The name's left edge** is that of the cells in the left column. If none was found there, it is at its usual place, and never at a cell of the right column.
+- **Goods cells** are found by the dark square behind the good's picture. The convex hull of its outline must fill 75 % of its box. The outline alone isn't enough: where a light picture touches a "sold out" or "not listed" badge, the outline goes around the picture. For Paper, only 55 % are left then.
+- **Squares cut off by the card's edge** are measured by their outline, which must fill 45 %. With the hull, the ornament in the card's corner would count as an icon.
+- **The size of the icons** is the median of the whole ones. A badge can be found as a part of its square, which is then 10 % larger. Measured by the largest one, whole cells would count as cut off.
+- **A card is cut off** (`partial`) if
+  - it is lower than a collapsed one,
+  - its name has scrolled out of view at the top,
+  - it is opened, is the last one, and is lower than a whole opened card (1.01 of its width),
+  - or one of its cells is cut off.
+
+**Known gaps:** a last card isn't always marked as cut off, because the footer's colour is close to that of the cards, and the card's box can reach into it. An opened one of which only the first row is visible is as high as a collapsed one that does so. And a row that is partly hidden, by the footer or by the inner edge of an opened card, may not be read although its text is legible. The icon has to be about three quarters visible at the inner edge.
+
+**Test images** (`tests/imgs`), each of which fails without the rule it is for:
+
+| Image | Shows |
+| --- | --- |
+| `dutch_products_info_opened.jpg` | only opened cards, the first one with its name; goods with badges, one of them found as a part of its square |
+| `german_products_info_scrolled.jpg` | an opened card whose name has scrolled out of view |
+| `german_products_info_nantes.jpg` | Paper with a badge |
+| `spanish_products_info_left_cut.jpg` | a card at the bottom (Seville) whose left cell isn't found |
+| `italian_products_info_ornament.jpg` | an ornament (Rio de Janeiro) that the hull would take for an icon |
+
+Their ground truth has the goods whose cells are fully visible. It leaves out cells that are cut off, also those with legible text, such as Pearls and Medicine in Alexandria.
+
 ## Names that are cut off
 
 Where a good's name is too long for its place, the game shows only the beginning, such as `Firear…`. OCR reads the `…` as one to three full stops. `match_item` in `validation.py` matches such a name, on the market screen and in Products Info:

@@ -380,9 +380,9 @@ def test_city_rows_are_found_on_a_wide_screen(pipeline: Pipeline, tmp_path: Path
 
 
 def test_every_goods_cell_of_a_taller_city_card_is_read(pipeline: Pipeline, tmp_path: Path) -> None:
-    # No screenshot of an expanded city card exists yet (see the spec). This one is
-    # made up: Manila's row of goods cells is repeated below itself, which makes its
-    # card one row taller and pushes the cards below down (Jamaica out of view).
+    # Made up, unlike dutch_products_info_opened.jpg, which shows real opened cards: Manila's
+    # row of goods cells is repeated below itself, which makes its card one row taller and
+    # pushes the cards below down (Jamaica out of view).
     source = IMGS / "snapshot_101.jpg"
     image = read_image(source)
     assert image is not None
@@ -423,6 +423,19 @@ def test_taller_city_card_cut_off_by_the_footer_is_partial(pipeline: Pipeline, t
         ("Nassau", False),
         ("Santo Domingo", True),
     ]
+
+
+def test_opened_card_showing_only_shareable_goods_has_no_city(pipeline: Pipeline) -> None:
+    # The list of this image scrolled on by 330 pixels: of the card at the top, only "Shareable goods"
+    # cells are left, and it's as high as a collapsed card. Their text is not the city's name.
+    source = IMGS / "german_products_info_scrolled.jpg"
+    image = read_image(source)
+    assert image is not None
+    scrolled = np.concatenate([image[:460], image[460 + 330 :]])
+
+    result = pipeline.process(cast(Image, scrolled), name=source.name)
+
+    assert _city_rows_seen(result) == [("Calicut", True)], [row.city_raw for row in result.city_rows]
 
 
 def test_unreadable_title_plate_leaves_city_null_with_a_warning(pipeline: Pipeline, tmp_path: Path) -> None:

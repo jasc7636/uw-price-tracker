@@ -1,0 +1,76 @@
+{
+  "file": "spanish_products_info_left_cut.jpg",
+  "language": "es",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Santo Domingo",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Fish",
+          "price": 66,
+          "price_pct": 94
+        },
+        {
+          "item_matched": "Meat",
+          "price": 84,
+          "price_pct": 93
+        }
+      ]
+    },
+    {
+      "city_matched": "Rio de Janeiro",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Tin",
+          "price": 380,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Tea Leaves",
+          "price": 480,
+          "price_pct": 107
+        }
+      ]
+    },
+    {
+      "city_matched": "Luanda",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Gold",
+          "price": 984,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Firearms",
+          "price": 1196,
+          "price_pct": 109
+        }
+      ]
+    },
+    {
+      "city_matched": "Lisbon",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Firearms",
+          "price": 1172,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Agate",
+          "price": 1038,
+          "price_pct": 104
+        }
+      ]
+    },
+    {
+      "city_matched": "Seville",
+      "partial": true,
+      "goods": []
+    }
+  ]
+}

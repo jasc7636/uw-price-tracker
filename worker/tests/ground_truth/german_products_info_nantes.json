@@ -1,0 +1,71 @@
+{
+  "file": "german_products_info_nantes.jpg",
+  "language": "de",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Seville",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Firearms",
+          "price": 1177,
+          "price_pct": 107
+        }
+      ]
+    },
+    {
+      "city_matched": "Nantes",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Paper",
+          "price": 141,
+          "price_pct": 108
+        },
+        {
+          "item_matched": "Firearms",
+          "price": 1160,
+          "price_pct": 105
+        }
+      ]
+    },
+    {
+      "city_matched": "Basrah",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Tin",
+          "price": 380,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Agate",
+          "price": 1084,
+          "price_pct": 108
+        }
+      ]
+    },
+    {
+      "city_matched": "Kolkata",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Tin",
+          "price": 375,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Diamonds",
+          "price": 1285,
+          "price_pct": 107
+        }
+      ]
+    },
+    {
+      "city_matched": "Edo",
+      "partial": true,
+      "goods": []
+    }
+  ]
+}
