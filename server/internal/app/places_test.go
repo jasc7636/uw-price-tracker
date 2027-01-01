@@ -140,11 +140,13 @@ func TestADocumentOfAnEarlierVersionIsStoredWithOneMatchingPlace(t *testing.T) {
 	}
 	id := h.uploadOne(token, recordingFile("rec.mp4"))
 	w := h.worker()
-
-	done, err := w.completeUnchecked(w.mustClaim(), resultDoc(
+	doc := resultDoc(
 		earlierForm(ocrReading("Seville", "Tobacco", 412, 88, 120, 0.95), 4200),
 		earlierForm(ocrReading("Seville", "Pearls", 712, 95, 30, 0.9), nil),
-	))
+	)
+	delete(doc, "language")
+
+	done, err := w.completeUnchecked(w.mustClaim(), doc)
 	if err != nil || !done {
 		t.Fatalf("complete_job = %v, %v; want the document stored", done, err)
 	}

@@ -30,6 +30,9 @@ type Summary struct {
 	UploadedAt   time.Time
 	CapturedAt   time.Time
 	CurrentCycle bool // captured in the current cycle
+	// Language is the code of the language the game was read in, nil when no
+	// known screen was seen and while the observation isn't done.
+	Language     *string
 	Screens      []string
 	Cities       []string
 	Error        *string
@@ -225,7 +228,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 	sql += `
 		SELECT o.id, o.kind, o.status, o.file_name, o.uploaded_at, o.captured_at,
 		       o.captured_at >= $2 AND o.captured_at < $3,
-		       o.screens, o.cities, o.error, o.processing_ms,
+		       o.language, o.screens, o.cities, o.error, o.processing_ms,
 		       o.media_path IS NOT NULL AND o.media_deleted_at IS NULL,
 		       s.first_frame_ms,
 		       s.readings, s.current, s.conflict, s.rejected, s.expired, s.warnings, s.edited_by
@@ -261,7 +264,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		var o Summary
 		c := &o.Counts
 		err := row.Scan(&o.ID, &o.Kind, &o.Status, &o.FileName, &o.UploadedAt, &o.CapturedAt, &o.CurrentCycle,
-			&o.Screens, &o.Cities, &o.Error, &o.ProcessingMs, &o.MediaAvailable, &o.FirstFrameMs,
+			&o.Language, &o.Screens, &o.Cities, &o.Error, &o.ProcessingMs, &o.MediaAvailable, &o.FirstFrameMs,
 			&c.Readings, &c.Current, &c.Conflict, &c.Rejected, &c.Expired, &c.Warnings, &o.EditedBy)
 		o.UploadedAt, o.CapturedAt = o.UploadedAt.UTC(), o.CapturedAt.UTC()
 		return o, err

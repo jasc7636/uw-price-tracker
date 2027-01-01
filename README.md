@@ -7,7 +7,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 | Folder      | What it is                                                                                     |
 | ----------- | ---------------------------------------------------------------------------------------------- |
 | `api/`      | The HTTP API contract (`openapi.yaml`), and the JSON Schema of the result document the worker hands to the database (`result-document.schema.json`). |
-| `rules/`    | Shared game data (`rules.json`: cities, goods, weights, base prices, plausibility limits) and its JSON Schema. Read by the server and the worker. |
+| `rules/`    | Shared game data (`rules.json`: cities, goods, weights, base prices, plausibility limits, and the game's languages with the labels the worker looks for) and its JSON Schema. Read by the server and the worker. |
 | `server/`   | Go API server: uploads, capability tokens, observations, prices, routes. Owns the database schema. Serves the built web app on the same origin. |
 | `worker/`   | Python OCR worker: takes uploads from the queue, extracts readings, writes them to Postgres. See [`worker/README.md`](worker/README.md). |
 | `frontend/` | Web app (React, Vite), served by the Go server. The shell with placeholder pages so far. See [`frontend/README.md`](frontend/README.md). |
@@ -68,7 +68,7 @@ Two things to check on a Linux host:
 
 **Each worker has a low CPU weight** (`cpu_shares` in `compose.yaml`). One worker keeps about one core busy, so with as many workers as cores, the server would have to share every core with one. That matters for the route search, which stops adding sailings after one second: members could get shorter routes than they asked for. With the low weight, the workers give way whenever another container needs the CPU. It isn't a limit: when nothing else needs the CPU, they use all of it, and the queue empties as fast as without the weight.
 
-End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed, checks its prices, that the web app loads and that `/healthz` says everything is up; with `--video`, the same for a screen recording):
+End-to-end smoke test of a running stack (creates a throwaway alliance, uploads a tracked screenshot, waits until it's processed, checks its language and prices, that the web app loads and that `/healthz` says everything is up; with `--video`, the same for a screen recording):
 
 ```sh
 python deploy/smoke_test.py https://<DOMAIN>

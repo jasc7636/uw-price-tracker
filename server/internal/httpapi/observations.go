@@ -53,6 +53,7 @@ func (s *Server) observation(ctx context.Context, allianceID, id string) (api.Ob
 		UploadedAt:   summary.UploadedAt,
 		CapturedAt:   summary.CapturedAt,
 		CurrentCycle: summary.CurrentCycle,
+		Language:     summary.Language,
 		Screens:      summary.Screens,
 		Cities:       summary.Cities,
 		Summary:      summary.Summary,
@@ -105,6 +106,10 @@ func apiSummary(o observations.Summary) api.ObservationSummary {
 	if o.FirstFrameMs != nil {
 		url := frameURL(o.ID, *o.FirstFrameMs)
 		out.PreviewUrl = &url
+	}
+	if o.Language != nil {
+		language := api.Language(*o.Language)
+		out.Language = &language
 	}
 	for _, sc := range o.Screens {
 		out.Screens = append(out.Screens, api.Screen(sc))

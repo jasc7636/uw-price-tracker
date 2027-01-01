@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import write_rules
+from conftest import bundled_rules_data, write_rules
 
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.parsing import priced_good_from_lines
@@ -123,6 +123,17 @@ def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:
 
     assert silk is not None and (silk.item_matched, silk.price, silk.price_pct) == ("Silk", 612, 102)
     assert leather is not None and leather.item_matched is None
+
+
+def test_cells_without_a_price_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None:
+    (english,) = bundled_rules_data()["languages"]
+    labels = english["labels"] | {"specialties": "Xylophon", "shareable_goods": "Bunte Kisten"}
+    rules = load_rules(write_rules(tmp_path, languages=[english | {"labels": labels}]))
+
+    for cell in (rows("Leather", "Xylophon"), rows("Bunte Kisten"), rows("Bunte", "Kisten"), rows("Kisten")):
+        assert priced_good_from_lines(cell, rules=rules) is None
+    unreadable = priced_good_from_lines(rows("Leather", "Specialties"), rules=rules)
+    assert unreadable is not None and unreadable.warnings, "the English label isn't one of these rules"
 
 
 def test_goods_price_in_thousands() -> None:

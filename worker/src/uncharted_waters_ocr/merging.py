@@ -30,7 +30,8 @@ where the card is cut off, partly covered, misread or rejected. The place matche
 reading does. The screen of a reading, and whether it is cut off, are those of its first
 matching place.
 
-The readings keep the order in which their goods were first seen.
+The readings keep the order in which their goods were first seen. The video has the language
+of its frames with a known screen.
 """
 
 from collections import Counter, defaultdict
@@ -83,11 +84,17 @@ def merge(frames: list[Frame], processing_ms: int, warnings: Iterable[str] = ())
         cities += [c for c in doc.cities if c not in cities]
         all_warnings += [at(frame.ms, w) for w in doc.warnings]
         seen += doc.readings
+    language = next((frame.document.language for frame in frames if frame.document.language is not None), None)
     merged = _merge_sightings(seen)
     kept = _frames_to_keep([times for one in merged for times in one.needs])
     readings = [_placed(one, kept) for one in merged]
     return ResultDocument(
-        processing_ms=processing_ms, screens=screens, cities=cities, warnings=all_warnings, readings=readings
+        processing_ms=processing_ms,
+        language=language,
+        screens=screens,
+        cities=cities,
+        warnings=all_warnings,
+        readings=readings,
     )
 
 

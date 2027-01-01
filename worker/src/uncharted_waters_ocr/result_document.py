@@ -107,6 +107,8 @@ class ResultDocument(BaseModel):
     """Everything read from one observation, as the server's ``complete_job`` takes it."""
 
     processing_ms: int
+    language: str | None
+    """The code of the language the game was read in; None when no known screen was seen."""
     screens: list[Screen]
     cities: list[str]
     warnings: list[str]
@@ -143,7 +145,12 @@ def result_document(
         context = _Context(row_city, row.partial, image.screen, row.warnings, frame_ms)
         readings.extend(_reading(good, context, rules) for good in row.goods)
     return ResultDocument(
-        processing_ms=processing_ms, screens=[image.screen], cities=cities, warnings=warnings, readings=readings
+        processing_ms=processing_ms,
+        language=image.language,
+        screens=[image.screen],
+        cities=cities,
+        warnings=warnings,
+        readings=readings,
     )
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import write_rules
+from conftest import bundled_rules_data, write_rules
 
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock
@@ -352,6 +352,29 @@ def test_stock_the_game_never_shows_is_none(text: str) -> None:
 @pytest.mark.parametrize(("text", "stock"), [("9999", 9999), ("10K", 10000), ("1.5M", 1500000), ("0", 0)])
 def test_stock_at_the_edges_of_the_display_format(text: str, stock: int) -> None:
     assert parse_stock(text) == stock
+
+
+def test_lines_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None:
+    (english,) = bundled_rules_data()["languages"]
+    labels = english["labels"] | {"price": "Kosten", "weight": "Gewicht"}
+    rules = load_rules(write_rules(tmp_path, languages=[english | {"labels": labels}]))
+
+    # Not in the game's order, so that only the labels tell the two apart.
+    card = market_card_from_lines(rows("Diamonds", "Gewicht 80", "Kosten 1222 (102%)"), rules=rules)
+
+    assert card is not None
+    assert (card.price, card.price_pct, card.weight) == (1222, 102, 80)
+
+
+def test_a_profit_without_a_known_label_is_recognised_by_its_form(tmp_path: Path) -> None:
+    (english,) = bundled_rules_data()["languages"]
+    del english["labels"]["profit"]
+    rules = load_rules(write_rules(tmp_path, languages=[english]))
+
+    card = market_card_from_lines(rows("Dye", "Price 319 (106%)", "+15.2%", "Weight 20"), rules=rules)
+
+    assert card is not None
+    assert (card.price, card.price_pct, card.weight) == (319, 106, 20)
 
 
 def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:

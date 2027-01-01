@@ -2,7 +2,7 @@
 // way the API contract describes them (consensus, cycles, counts).
 import rules from '../../../rules/rules.json'
 import type { components } from '../api/schema'
-import type { Alliance, City, Coverage, Editor, Item, Observation, ObservationSummary, Price, Reading, ReadingStatus, Screen } from '../api/types'
+import type { Alliance, City, Coverage, Editor, Item, Language, Observation, ObservationSummary, Price, Reading, ReadingStatus, Screen } from '../api/types'
 import { cycleAt } from './clock'
 
 type S = components['schemas']
@@ -44,6 +44,7 @@ export interface StoredObservation {
   job?: { startsAt: number }
   uploaded_at: string
   captured_at: string
+  language: Language | null
   screens: Screen[]
   cities: City[]
   error: string | null
@@ -247,6 +248,7 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
     uploaded_at: obs.uploaded_at,
     captured_at: obs.captured_at,
     current_cycle: current,
+    language: obs.language,
     screens: [...obs.screens],
     cities: [...obs.cities],
     summary: {

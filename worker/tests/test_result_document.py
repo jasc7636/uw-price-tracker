@@ -46,6 +46,7 @@ def purchase(*cards: MarketCard, city: str | None = "Boston", city_raw: str | No
         file="purchase.png",
         engine=ENGINE,
         screen="purchase",
+        language="en",
         city_raw=city_raw,
         city_matched=city,
         city_score=100.0 if city else None,
@@ -74,6 +75,7 @@ def test_plausible_market_card_becomes_a_reading_of_extracted_values() -> None:
     doc = document(purchase(boston_card()), processing_ms=250)
 
     assert (doc["processing_ms"], doc["screens"], doc["cities"], doc["warnings"]) == (250, ["purchase"], ["Boston"], [])
+    assert doc["language"] == "en"
     assert doc["readings"] == [
         {
             "city": {"value": "Boston", "raw": "Boston", "confidence": 0.95, "engine": ENGINE},
@@ -314,6 +316,7 @@ def test_observation_warnings_come_from_the_image() -> None:
     doc = document(image)
 
     assert (doc["screens"], doc["cities"], doc["warnings"], doc["readings"]) == (["unknown"], [], ["no market or popup found"], [])
+    assert doc["language"] is None
 
 
 def test_bundled_schema_equals_the_shared_one() -> None:
@@ -328,6 +331,7 @@ def test_bundled_schema_equals_the_shared_one() -> None:
     "change",
     [
         lambda d: d.pop("processing_ms"),
+        lambda d: d.pop("language"),
         lambda d: d["readings"][0].update(rejected=True),  # rejected without a reason
         lambda d: d["readings"][0].update(reason="city_unmatched"),  # a reason but not rejected
         lambda d: d["readings"][0]["price"].update(confidence=1.5),
@@ -343,7 +347,7 @@ def test_bundled_schema_equals_the_shared_one() -> None:
         lambda d: d["readings"][0]["stock"].update(raw=None),  # not read, but with a confidence and engine
     ],
     ids=[
-        "no-processing-ms", "rejected-without-reason", "reason-not-rejected", "confidence-above-1", "bare-value",
+        "no-processing-ms", "no-language", "rejected-without-reason", "reason-not-rejected", "confidence-above-1", "bare-value",
         "short-bbox", "no-place", "no-matching-place", "one-location", "unknown-reason", "price-not-read-by-ocr", "percentage-without-confidence",
         "stock-read-without-confidence", "stock-not-read-with-confidence",
     ],

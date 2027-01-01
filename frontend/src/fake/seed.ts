@@ -1,8 +1,8 @@
 // The fake backend's starting data: an alliance with the worker's real OCR
-// results for the tracked test media (fixtures/result-documents.json, written
-// by fixtures/generate_fixtures.py), captured during the current cycle, and a
-// second alliance without uploads.
-import type { City, Reading, Screen } from '../api/types'
+// results for the tracked test media and a picture without a known screen
+// (fixtures/result-documents.json, written by fixtures/generate_fixtures.py),
+// captured during the current cycle, and a second alliance without uploads.
+import type { City, Language, Reading, Screen } from '../api/types'
 import { cycleAt } from './clock'
 import documents from './fixtures/result-documents.json'
 import type { State, StoredObservation, StoredReading } from './state'
@@ -25,6 +25,7 @@ interface DocReading {
 
 interface Doc {
   processing_ms: number
+  language: string | null
   screens: string[]
   cities: string[]
   readings: DocReading[]
@@ -42,7 +43,7 @@ export const SEED = {
   secondAdminToken: 'uwa_fakeSouthernCrossAdminToken0000000000',
 } as const
 
-/** The tracked test media, and when in the current cycle each was captured (0 = at the reset, 1 = now). */
+/** The tracked test media and sell_goods.jpg, which shows no known screen, and when in the current cycle each was captured (0 = at the reset, 1 = now). */
 export const SEED_MEDIA = [
   { file: 'Screenshot_20250403-212831.png', id: '01JF0B8R4QK7N2V9W3X5Y6Z7A1', at: 0.12 },
   { file: 'Screenshot_20250403-214939.png', id: '01JF0BC2M7T5R3P1N9K8J6H4G2', at: 0.3 },
@@ -50,6 +51,7 @@ export const SEED_MEDIA = [
   { file: 'Screenshot_20251103-175010.png', id: '01JF0BJ9A1B3C5D7E9F1G3H5J4', at: 0.52 },
   { file: 'snapshot_201.jpg', id: '01JF0BN3K5M7P9R1T3V5X7Z9B5', at: 0.7 },
   { file: 'screencapture_after_reset.mp4', id: '01JF0BR7D9F1H3K5M7P9S1V3X6', at: 0.86 },
+  { file: 'sell_goods.jpg', id: '01JF0BV1C3E5G7J9M1N3Q5S7T9', at: 0.93 },
 ] as const
 
 const CONTENT_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' }
@@ -63,6 +65,7 @@ export function ocrResult(file: string, kind: StoredObservation['kind']) {
   const doc = docs[file] ?? docs[SEED_MEDIA[kind === 'video' ? 5 : 0].file]!
   const width = doc.readings.length > 99 ? 3 : 2
   return structuredClone({
+    language: doc.language as Language | null,
     screens: doc.screens as Screen[],
     cities: doc.cities as City[],
     processing_ms: doc.processing_ms,

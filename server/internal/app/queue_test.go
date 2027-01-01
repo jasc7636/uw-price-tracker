@@ -72,6 +72,8 @@ func TestCompleteJobRejectsADocumentThatDoesNotMatchTheSchema(t *testing.T) {
 	firstReading := func(doc map[string]any) map[string]any { return doc["readings"].([]map[string]any)[0] }
 	cases := map[string]func(doc map[string]any){
 		"missing processing_ms":     func(d map[string]any) { delete(d, "processing_ms") },
+		"missing language":          func(d map[string]any) { delete(d, "language") },
+		"language as a number":      func(d map[string]any) { d["language"] = 1 },
 		"negative processing_ms":    func(d map[string]any) { d["processing_ms"] = -1 },
 		"fractional processing_ms":  func(d map[string]any) { d["processing_ms"] = 1.5 },
 		"unknown top-level field":   func(d map[string]any) { d["job_id"] = 7 },

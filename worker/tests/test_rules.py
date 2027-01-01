@@ -6,7 +6,7 @@ import pytest
 
 from conftest import REPO_ROOT, bundled_rules_data, write_rules
 
-from uncharted_waters_ocr.rules import BUNDLED_RULES, BUNDLED_SCHEMA, ItemInfo, Range, RulesError, load_rules
+from uncharted_waters_ocr.rules import BUNDLED_RULES, BUNDLED_SCHEMA, ItemInfo, Labels, Range, RulesError, load_rules
 
 SPEC_ITEMS = {
     "Agate": (100, 1000), "Alcohol": (65, 850), "Bananas": (4, 50), "Carpets": (30, 400),
@@ -45,6 +45,39 @@ def test_bundled_rules_hold_the_limits() -> None:
     assert rules.price_check == "rounded_pct"
     assert rules.stock == Range(1, 99999)
     assert rules.name_match_threshold == 80
+
+
+def test_bundled_rules_hold_english_with_its_labels() -> None:
+    (english,) = load_rules().languages
+
+    assert (english.code, english.name) == ("en", "English")
+    assert english.labels == Labels(
+        products_info="Products Info",
+        purchase="Purchase",
+        sell="Sell",
+        price="Price",
+        weight="Weight",
+        specialties="Specialties",
+        shareable_goods="Shareable goods",
+        profit="Profit",
+    )
+
+
+def test_language_without_a_label_for_the_profit_is_loaded(tmp_path: Path) -> None:
+    (english,) = bundled_rules_data()["languages"]
+    del english["labels"]["profit"]
+
+    (language,) = load_rules(write_rules(tmp_path, languages=[english])).languages
+
+    assert language.labels.profit is None
+
+
+def test_language_without_another_label_is_refused(tmp_path: Path) -> None:
+    (english,) = bundled_rules_data()["languages"]
+    del english["labels"]["sell"]
+
+    with pytest.raises(RulesError, match=r"\$\.languages\[0\]\.labels: 'sell' is a required property"):
+        load_rules(write_rules(tmp_path, languages=[english]))
 
 
 def test_bundled_copy_equals_the_shared_rules_file() -> None:
@@ -91,6 +124,7 @@ def test_any_rules_file_matching_the_schema_is_loaded(tmp_path: Path) -> None:
         ({"price_check": "tolerance"}, "$.price_check: 'tolerance' is not one of ['rounded_pct']"),
         ({"stock": {"min": 0}}, "$.stock: 'max' is a required property"),
         ({"cities": ["Edo", "Edo"]}, "$.cities: ['Edo', 'Edo'] has non-unique elements"),
+        ({"languages": []}, "$.languages: [] should be non-empty"),
         ({"extra": 1}, "Additional properties are not allowed ('extra' was unexpected)"),
     ],
 )

@@ -72,6 +72,7 @@ func TestTheServerRefusesARulesFileThatViolatesItsSchema(t *testing.T) {
 		"misspelt key":        sharedRules(t, map[string]any{"price_pct": map[string]any{"min": 85, "maks": 110}}),
 		"unknown price check": sharedRules(t, map[string]any{"price_check": "tolerance"}),
 		"good listed twice":   sharedRules(t, map[string]any{"items": []any{dye, dye}}),
+		"no languages":        sharedRules(t, map[string]any{"languages": []any{}}),
 		"range the wrong way": sharedRules(t, map[string]any{"stock": map[string]any{"min": 10, "max": 1}}),
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -188,15 +188,16 @@ def test_one_iteration_completes_a_queued_screenshot(
         assert loop.run_once() is False, "the queue should be empty after the only job"
 
     with psycopg.connect(database.admin_url) as conn:
-        status, error, cities = conn.execute(
-            "SELECT status, error, cities FROM observations WHERE id = %s", (observation_id,)
-        ).fetchone() or (None, None, None)
+        status, error, cities, language = conn.execute(
+            "SELECT status, error, cities, language FROM observations WHERE id = %s", (observation_id,)
+        ).fetchone() or (None, None, None, None)
         readings = conn.execute(
             "SELECT count(*) FILTER (WHERE NOT rejected) FROM readings WHERE observation_id = %s", (observation_id,)
         ).fetchone()
         jobs = conn.execute("SELECT count(*) FROM jobs").fetchone()
     assert (status, error) == ("done", None)
     assert cities, "the screenshot shows a city"
+    assert language == "en"
     assert readings is not None and readings[0] > 0, "the screenshot has accepted readings"
     assert jobs == (0,)
     assert _files(media_dir) == set(), "a screenshot has no pictures"
@@ -466,7 +467,7 @@ def test_a_missing_media_file_fails_the_job_without_revealing_paths(
 
 
 def _nothing_read() -> Processed:
-    return Processed(ResultDocument(processing_ms=1, screens=[], cities=[], warnings=[], readings=[]))
+    return Processed(ResultDocument(processing_ms=1, language=None, screens=[], cities=[], warnings=[], readings=[]))
 
 
 class _OversizedPrice:
@@ -487,7 +488,14 @@ class _OversizedPrice:
             "rejected": False,
             "reason": None,
         }
-        document = {"processing_ms": 1, "screens": ["sell"], "cities": ["Seville"], "warnings": [], "readings": [reading]}
+        document = {
+            "processing_ms": 1,
+            "language": "en",
+            "screens": ["sell"],
+            "cities": ["Seville"],
+            "warnings": [],
+            "readings": [reading],
+        }
         return Processed(ResultDocument.model_validate(document))
 
 

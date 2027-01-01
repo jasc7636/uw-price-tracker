@@ -1,6 +1,7 @@
 {
  "Screenshot_20250403-212831.png": {
-  "processing_ms": 314,
+  "processing_ms": 365,
+  "language": "en",
   "screens": [
    "purchase"
   ],
@@ -604,7 +605,8 @@
   ]
  },
  "Screenshot_20250403-214939.png": {
-  "processing_ms": 295,
+  "processing_ms": 324,
+  "language": "en",
   "screens": [
    "purchase"
   ],
@@ -1273,7 +1275,8 @@
   ]
  },
  "Screenshot_20251103-174706.png": {
-  "processing_ms": 292,
+  "processing_ms": 312,
+  "language": "en",
   "screens": [
    "sell"
   ],
@@ -1813,7 +1816,8 @@
   ]
  },
  "Screenshot_20251103-175010.png": {
-  "processing_ms": 293,
+  "processing_ms": 337,
+  "language": "en",
   "screens": [
    "sell"
   ],
@@ -2353,7 +2357,8 @@
   ]
  },
  "snapshot_201.jpg": {
-  "processing_ms": 130,
+  "processing_ms": 150,
+  "language": "en",
   "screens": [
    "products_info"
   ],
@@ -2809,7 +2814,8 @@
   ]
  },
  "screencapture_after_reset.mp4": {
-  "processing_ms": 55900,
+  "processing_ms": 35134,
+  "language": "en",
   "screens": [
    "unknown",
    "purchase",
@@ -10210,5 +10216,17 @@
     "reason": null
    }
   ]
+ },
+ "sell_goods.jpg": {
+  "processing_ms": 14,
+  "language": null,
+  "screens": [
+   "unknown"
+  ],
+  "cities": [],
+  "warnings": [
+   "screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods Gr. +\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)"
+  ],
+  "readings": []
  }
 }

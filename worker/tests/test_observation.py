@@ -8,6 +8,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, RECORDING_FRAME_PREFIX, assert_valid_result_document, requires_engine
@@ -68,7 +70,7 @@ def test_result_document_matches_ground_truth(documents: dict[Path, dict[str, An
     truth, doc = ground_truth(image), documents[image]
     expected = _expected_readings(truth)
 
-    assert doc["screens"] == [truth["screen"]]
+    assert (doc["screens"], doc["language"]) == ([truth["screen"]], "en")
     cities = [truth["city_matched"]] if truth["screen"] in MARKET_SCREENS else [r["city_matched"] for r in truth["city_rows"]]
     assert doc["cities"] == [city for city in cities if city is not None]
     seen = [(_value(r["city"]), _value(r["item"]), r["partial"]) for r in doc["readings"]]
@@ -115,6 +117,16 @@ def test_purchase_readings_carry_the_stock(documents: dict[Path, dict[str, Any]]
     assert sold_out and all(r["stock"] == {"value": 0, "raw": None, "confidence": None, "engine": None} for r in sold_out)
     in_stock = [r for r, card in zip(readings, truth, strict=True) if card["sold_out"] is False]
     assert any(r["stock"] is not None and r["stock"]["value"] for r in in_stock)
+
+
+def test_an_image_without_a_known_screen_has_no_language(processor: ObservationProcessor, tmp_path: Path) -> None:
+    image = tmp_path / "blank.png"
+    cv2.imencode(".png", np.zeros((1600, 740, 3), dtype=np.uint8))[1].tofile(image)
+
+    doc = processor.process(image).document.model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    assert (doc["screens"], doc["language"]) == (["unknown"], None)
 
 
 def test_undecodable_file_raises(processor: ObservationProcessor, tmp_path: Path) -> None:

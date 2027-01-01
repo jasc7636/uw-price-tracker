@@ -142,6 +142,11 @@ the user navigates. Pages use it through `useUploads()`.
   https and localhost; elsewhere every tab asks for itself.
 - **Changing or deleting** an upload, also to cancel it, is done with the edit
   token that covers it, or else the admin token.
+- **The language** an upload was read in is a badge after its status, here and on
+  its page (`LanguageBadge`), with the name from `rules/rules.json`. A finished
+  upload that shows only unknown screens has "No known screen" instead, and its
+  page says that the game's language may not be supported. Uploads that aren't done
+  have neither, nor does a recording without a still moment.
 - **Why an upload failed** isn't in the list's answer, so a failed row loads its
   upload.
 - **The order** is the server's for every list: newest capture first, so a
@@ -441,7 +446,9 @@ errors, cycles and consensus. A request no handler answers fails the test.
 
 - It is seeded with two alliances (`SEED` in `src/fake/seed.ts` has their
   tokens). The first has the worker's real OCR results for the tracked test media in
-  `worker/tests/imgs`. `src/fake/fixtures/generate_fixtures.py` writes them,
+  `worker/tests/imgs`, which are all in English, and for `src/fake/fixtures/sell_goods.jpg`,
+  a frame of the recording without a known screen.
+  `src/fake/fixtures/generate_fixtures.py` writes them,
   and the worker's pictures of the recording's frames (`src/fake/fixtures/frames/`).
   Many goods of the recording are on two or more frames. Some of these places
   don't match, e.g. that of Carpets in Basrah at 0:02.7.

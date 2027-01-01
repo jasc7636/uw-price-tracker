@@ -263,6 +263,7 @@ def test_a_real_recording_against_its_ground_truth() -> None:
     doc = processed.document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
+    assert doc["language"] == "en"
     found = {(_value(r["city"]), _value(r["item"])): r for r in doc["readings"] if not r["rejected"]}
     assert set(found) <= set(expected), f"readings of goods the recording doesn't show: {set(found) - set(expected)}"
     wrong_prices = [
@@ -736,6 +737,26 @@ def test_frame_warnings_say_when_they_happened(stills: dict[str, Image], tmp_pat
     (warning,) = doc.warnings
     seconds = float(warning.split(" s:")[0])
     assert _pause_of(round(seconds * 1000), pauses) == 1 and "screen not recognised" in warning
+
+
+@pytest.mark.parametrize(
+    ("languages", "expected"), [([None, "en"], "en"), (["en", None], "en"), ([None, None], None)]
+)
+def test_a_video_has_the_language_of_its_frames_with_a_known_screen(
+    languages: list[str | None], expected: str | None, stills: dict[str, Image], tmp_path: Path
+) -> None:
+    video = tmp_path / "language.mp4"
+    frames = [stills["boston_top"], stills["boston_down"]]
+    write_video(video, frames)
+    results = [
+        ImageResult(file="", engine="scripted", screen="unknown" if language is None else "purchase", language=language)
+        for language in languages
+    ]
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).document.model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    assert doc["language"] == expected
 
 
 def test_a_video_without_still_moments_has_no_readings(stills: dict[str, Image], tmp_path: Path) -> None:

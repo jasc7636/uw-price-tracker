@@ -6,6 +6,7 @@ import { Badge } from '../components/Badge'
 import { Button, ButtonLink } from '../components/Button'
 import { CaptureTime } from '../components/CaptureTime'
 import { EditBar } from '../components/EditBar'
+import { LanguageBadge } from '../components/LanguageBadge'
 import { useUnsavedChanges } from '../components/LeaveGuard'
 import { OcrDetails } from '../components/OcrDetails'
 import { Page } from '../components/Page'
@@ -19,7 +20,7 @@ import { isAddedByHand } from '../lib/readings'
 import { useShownFrame } from '../lib/useShownFrame'
 import { isPending } from '../uploads/myUploads'
 import { useUploads } from '../uploads/UploadsProvider'
-import { UPLOAD_STATUS } from '../uploads/uploadStatus'
+import { hasNoKnownScreen, UPLOAD_STATUS } from '../uploads/uploadStatus'
 import { isMissing, useUpload } from '../uploads/useUpload'
 import { useUploadEditor } from '../uploads/useUploadEditor'
 import styles from './UploadDetailPage.module.scss'
@@ -43,6 +44,7 @@ function About({ upload, editTime }: { upload: Observation; editTime?: EditTime 
         <Badge tone={status.tone} icon={status.icon}>
           {status.label}
         </Badge>
+        <LanguageBadge upload={upload} />
         {!upload.current_cycle && <Badge tone="neutral">From an earlier cycle</Badge>}
       </div>
       <p className={styles.times}>
@@ -111,7 +113,13 @@ function NoReadings({ upload, onCheck }: { upload: Observation; onCheck: () => v
       </div>
     )
   }
-  return <p className={styles.note}>No readings were found in this file.</p>
+  return (
+    <p className={styles.note}>
+      {hasNoKnownScreen(upload)
+        ? "No market or Products Info screen was recognised. The game's language may not be supported."
+        : 'No readings were found in this file.'}
+    </p>
+  )
 }
 
 interface UploadDetailProps {

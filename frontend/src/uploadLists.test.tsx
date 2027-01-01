@@ -46,13 +46,13 @@ test('all uploads of the alliance are listed, newest first, and more are loaded 
 
   const firstPage = await rows('All uploads')
   expect(firstPage).toHaveLength(50)
-  expect(firstPage.slice(0, 7)).toEqual([...SEED_MEDIA.map((m) => m.file).reverse(), 'old-1.png'])
+  expect(firstPage.slice(0, SEED_MEDIA.length + 1)).toEqual([...SEED_MEDIA.map((m) => m.file).reverse(), 'old-1.png'])
   expect(sentQueries(requests)).toEqual([{}])
 
   await user.click(await loadMore())
 
   await waitFor(async () => expect(await rows('All uploads')).toHaveLength(60))
-  expect((await rows('All uploads')).slice(48, 52)).toEqual(['old-43.png', 'old-44.png', 'old-45.png', 'old-46.png'])
+  expect((await rows('All uploads')).slice(48, 52)).toEqual(['old-42.png', 'old-43.png', 'old-44.png', 'old-45.png'])
   expect(sentQueries(requests)).toEqual([{}, { cursor: expect.any(String) }])
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
 })
@@ -63,8 +63,8 @@ test('all uploads have a small picture: screenshots their original, and a record
 
   const all = within(await list('All uploads')).getAllByRole('listitem')
   const pictures = all.map((row) => new URL(row.querySelector('img')!.src).pathname.replace('/api/v1/observations/', ''))
-  const [recording, ...screenshots] = [...SEED_MEDIA].reverse()
-  expect(pictures).toEqual([`${recording!.id}/frames/2733`, ...screenshots.map((m) => `${m.id}/media`)])
+  const newestFirst = [...SEED_MEDIA].reverse()
+  expect(pictures).toEqual(newestFirst.map((m) => (m.file.endsWith('.mp4') ? `${m.id}/frames/2733` : `${m.id}/media`)))
   expect(document.querySelector('video')).not.toBeInTheDocument()
 })
 
@@ -204,7 +204,7 @@ test('an admin has a list of the uploads that need a review, paged like the othe
   const backend = backendWithUploads(60)
   const [first] = backend.state.observations
   const rejected = first!.readings.slice(0, 1).map((r) => ({ ...r, rejected: true }))
-  for (const o of backend.state.observations.slice(6, 58)) o.readings = rejected
+  for (const o of backend.state.observations.slice(SEED_MEDIA.length, 58)) o.readings = rejected
   const { user, requests } = openAsAdmin('/uploads', { backend })
 
   await user.click(screen.getByRole('tab', { name: 'Needs review' }))
@@ -213,7 +213,7 @@ test('an admin has a list of the uploads that need a review, paged like the othe
   expect(query()).toEqual({ tab: 'review' })
   await user.click(await loadMore())
   // Nothing was read in the last two.
-  await waitFor(async () => expect((await rows('Needs review')).at(-1)).toBe('old-52.png'))
+  await waitFor(async () => expect((await rows('Needs review')).at(-1)).toBe('old-51.png'))
   expect(sentQueries(requests)).toEqual([{ needs_review: 'true' }, { needs_review: 'true', cursor: expect.any(String) }])
 })
 
@@ -236,7 +236,29 @@ test("a member doesn't have the list of uploads that need a review, also not wit
 // ---- Rows ----
 
 const [BOSTON, BOSTON_MISREAD, CAPE_TOWN] = SEED_MEDIA
+const WITHOUT_KNOWN_SCREEN = SEED_MEDIA[6]
 const row = async (file: string) => within(await list('All uploads')).findByRole('listitem', { name: file })
+
+test('an upload has a badge with its language, or one that says that it has no known screen', async () => {
+  openAsMember('/uploads?tab=all')
+
+  expect(within(await row(BOSTON.file)).getByText('English')).toBeInTheDocument()
+  expect(within(await row(BOSTON.file)).queryByText('No known screen')).not.toBeInTheDocument()
+  expect(within(await row(WITHOUT_KNOWN_SCREEN.file)).getByText('No known screen')).toBeInTheDocument()
+  expect(within(await row(WITHOUT_KNOWN_SCREEN.file)).queryByText('English')).not.toBeInTheDocument()
+})
+
+test.each(['queued', 'processing', 'failed'] as const)('an upload that is %s has neither of these badges', async (status) => {
+  const backend = createFakeBackend()
+  // They keep their language and screens, so that only the status can be the reason.
+  for (const o of backend.state.observations) o.status = status
+  openAsMember('/uploads?tab=all', { backend })
+
+  for (const { file } of [BOSTON, WITHOUT_KNOWN_SCREEN]) {
+    expect(within(await row(file)).queryByText('English')).not.toBeInTheDocument()
+    expect(within(await row(file)).queryByText('No known screen')).not.toBeInTheDocument()
+  }
+})
 
 test('the uploads this device has an edit token for are marked as yours', async () => {
   storeUploads({ token: 'uwe_a', ids: [BOSTON.id] }, { token: null, ids: [CAPE_TOWN.id], editable: false })
@@ -296,6 +318,7 @@ test("this device's uploads are followed in the list of all uploads too", async 
   await passSeconds(10)
 
   await waitFor(async () => expect(await row('a.png')).toHaveTextContent('Done'))
+  expect(await row('a.png')).toHaveTextContent('English')
 })
 
 test('a recording of this device gets its picture in the list of all uploads once it was read', async () => {

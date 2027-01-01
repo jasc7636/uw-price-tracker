@@ -4,12 +4,17 @@
   "description": "What the OCR worker read from one observation (an uploaded image or video), as it hands it to the database's complete_job. The worker produces it and the server validates it against this schema. The claimed job and attempt aren't part of it: complete_job takes them as arguments, like fail_job.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["processing_ms", "screens", "cities", "warnings", "readings"],
+  "required": ["processing_ms", "language", "screens", "cities", "warnings", "readings"],
   "properties": {
     "processing_ms": {
       "description": "Wall-clock time the worker spent on the observation, in milliseconds.",
       "type": "integer",
       "minimum": 0
+    },
+    "language": {
+      "description": "The code of the language that the game was read in, as in the rules file. It applies to all frames of a video. Null when no frame shows a known screen.",
+      "type": ["string", "null"],
+      "minLength": 1
     },
     "screens": {
       "description": "The screens seen, in the order first seen; unknown when a frame shows none of the known screens.",

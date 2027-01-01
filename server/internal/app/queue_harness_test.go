@@ -163,6 +163,7 @@ type observation struct {
 	UploadedAt   string    `json:"uploaded_at"`
 	CapturedAt   string    `json:"captured_at"`
 	CurrentCycle bool      `json:"current_cycle"`
+	Language     *string   `json:"language"`
 	Screens      []string  `json:"screens"`
 	Cities       []string  `json:"cities"`
 	Error        *string   `json:"error"`
@@ -358,7 +359,7 @@ func sqlState(err error) string {
 // ---------- Prepared result documents ----------
 
 // resultDoc is a result document with the given readings, as the worker
-// would hand it to complete_job.
+// would hand it to complete_job. Without readings, no screen was recognised.
 func resultDoc(readings ...map[string]any) map[string]any {
 	screens := []any{}
 	cities := []any{}
@@ -375,11 +376,13 @@ func resultDoc(readings ...map[string]any) map[string]any {
 			}
 		}
 	}
+	var language any = "en"
 	if readings == nil {
-		readings = []map[string]any{}
+		readings, language, screens = []map[string]any{}, nil, []any{"unknown"}
 	}
 	return map[string]any{
 		"processing_ms": 240,
+		"language":      language,
 		"screens":       screens,
 		"cities":        cities,
 		"warnings":      []any{},

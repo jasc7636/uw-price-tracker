@@ -1109,6 +1109,14 @@ components:
       type: string
       enum: [purchase, sell, products_info, unknown]
 
+    Language:
+      type: string
+      description: |
+        ISO 639-1 code of a language that the game can be read in. The list,
+        with the languages' English names, is in the shared rules file.
+      enum:
+        - en
+
     Editor:
       type: string
       enum: [uploader, admin]
@@ -1445,6 +1453,7 @@ components:
         - uploaded_at
         - captured_at
         - current_cycle
+        - language
         - screens
         - cities
         - summary
@@ -1480,6 +1489,14 @@ components:
           format: date-time
         current_cycle:
           type: boolean
+        language:
+          allOf:
+            - $ref: '#/components/schemas/Language'
+          nullable: true
+          description: |
+            The language that the game was read in. Null when no known screen
+            was seen, and for uploads that aren't `done`. Editing readings
+            doesn't change it.
         screens:
           type: array
           items:

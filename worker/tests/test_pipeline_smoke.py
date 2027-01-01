@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
-from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, write_rules
+from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, bundled_rules_data, write_rules
 
 from uncharted_waters_ocr.debug import DebugSink
 from uncharted_waters_ocr.models import MARKET_SCREENS, ImageResult, MarketCard, PricedGood, Screen
@@ -484,6 +484,17 @@ def test_label_read_with_stray_marks_around_it_is_confirmed() -> None:
     result = Pipeline(engine).process(IMGS / "snapshot_101.jpg")
 
     assert result.screen == "products_info", result.warnings
+
+
+def test_screens_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None:
+    (english,) = bundled_rules_data()["languages"]
+    labels = english["labels"] | {"products_info": "Warenkunde"}
+    rules = load_rules(write_rules(tmp_path, languages=[english | {"labels": labels}]))
+
+    def screen(title: str) -> str:
+        return Pipeline(FixedTextEngine(title), rules=rules).process(IMGS / "snapshot_101.jpg").screen
+
+    assert (screen("Warenkunde"), screen("Products Info")) == ("products_info", "unknown")
 
 
 def test_part_of_a_label_is_not_confirmed() -> None:

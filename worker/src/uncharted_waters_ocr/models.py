@@ -96,6 +96,8 @@ class ImageResult(BaseModel):
     fallback_engine: str | None = None
     """The engine that reads a patch again when the first engine's read can't be trusted."""
     screen: Screen = "unknown"
+    language: str | None = None
+    """The code of the language the screen was read in, as in the rules file; None for an unknown screen."""
     city_raw: str | None = None
     city_matched: str | None = None
     city_score: float | None = None

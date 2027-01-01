@@ -9,6 +9,7 @@ import recording from '@testmedia/screencapture_after_reset.mp4'
 import productsInfo from '@testmedia/snapshot_201.jpg'
 import { setupWorker } from 'msw/browser'
 import { createFakeBackend } from './backend'
+import sellGoods from './fixtures/sell_goods.jpg'
 import { SEED, SEED_MEDIA } from './seed'
 
 const MEDIA: Record<(typeof SEED_MEDIA)[number]['file'], string> = {
@@ -18,6 +19,7 @@ const MEDIA: Record<(typeof SEED_MEDIA)[number]['file'], string> = {
   'Screenshot_20251103-175010.png': capeTown2,
   'snapshot_201.jpg': productsInfo,
   'screencapture_after_reset.mp4': recording,
+  'sell_goods.jpg': sellGoods,
 }
 
 /** The addresses of the pictures, by their path in this folder. */

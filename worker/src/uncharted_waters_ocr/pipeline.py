@@ -104,8 +104,10 @@ class Pipeline:
             image, dx, dy = trim_bars(image)
 
             with _stage(result, "classify"):
-                classification = classify(image, self._engine, self._fallback)
+                classification = classify(image, self._rules.language.labels, self._engine, self._fallback)
             result.screen = classification.screen
+            if result.screen != "unknown":
+                result.language = self._rules.language.code
             result.warnings.extend(classification.warnings)
             log.debug("%s: %s, regions %s", path, classification.screen, classification.regions)
 

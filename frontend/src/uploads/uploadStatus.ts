@@ -12,4 +12,8 @@ export const UPLOAD_STATUS: Record<UploadStatus, { label: string; tone: BadgeTon
   failed: { label: 'Failed', tone: 'conflict', icon: 'alert' },
 }
 
+/** The upload was read, but shows none of the screens that prices are read from. */
+export const hasNoKnownScreen = ({ status, screens }: Pick<ObservationSummary, 'status' | 'screens'>) =>
+  status === 'done' && screens.length > 0 && screens.every((screen) => screen === 'unknown')
+
 export const isUploadStatus = (name: string | null): name is UploadStatus => name != null && Object.hasOwn(UPLOAD_STATUS, name)

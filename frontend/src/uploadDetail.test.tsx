@@ -20,6 +20,7 @@ const [BOSTON, BOSTON_LATER] = SEED_MEDIA
  * of Medicine on the first.
  */
 const RECORDING = SEED_MEDIA[5]
+const WITHOUT_KNOWN_SCREEN = SEED_MEDIA[6]
 
 /** What was scrolled to, in order. */
 let scrolledTo: Element[] = []
@@ -37,13 +38,14 @@ const card = async (name: string) => within(await screen.findByRole('listitem', 
 
 // ---- The upload and its readings ----
 
-test('an upload shows its file, kind, status, times, cities and screens', async () => {
+test('an upload shows its file, kind, status, language, times, cities and screens', async () => {
   openAsMember(`/uploads/${BOSTON.id}`)
 
   expect(await screen.findByRole('heading', { level: 1, name: BOSTON.file })).toBeInTheDocument()
   const about = within(screen.getByRole('region', { name: 'About this upload' }))
   expect(about.getByText('Screenshot')).toBeInTheDocument()
   expect(about.getByText('Done')).toBeInTheDocument()
+  expect(about.getByText('English')).toBeInTheDocument()
   expect(about.getByText(/^uploaded \d+ \w+.* · captured \d+ \w+/)).toBeInTheDocument()
   expect(about.getByText('Boston')).toBeInTheDocument()
   expect(about.getByText('Purchase tab')).toBeInTheDocument()
@@ -556,7 +558,7 @@ function backendWithRecording(change: Partial<StoredObservation>) {
   Object.assign(backend.state.observations[5]!, change)
   return backend
 }
-const UNREAD: Partial<StoredObservation> = { readings: [], pictureTimes: [], cities: [], screens: [], processing_ms: null }
+const UNREAD: Partial<StoredObservation> = { readings: [], pictureTimes: [], cities: [], language: null, screens: [], processing_ms: null }
 const LATER = 'The pictures will be here once the recording was read.'
 const NONE = 'There are no pictures of this recording.'
 
@@ -662,7 +664,7 @@ test('how long the upload took, and which engine read each field, are in a secti
 /** A backend whose Boston screenshot is not read yet, or could not be. */
 function backendWith(change: Partial<ReturnType<typeof createFakeBackend>['state']['observations'][number]>) {
   const backend = createFakeBackend()
-  Object.assign(backend.state.observations[0]!, { readings: [], cities: [], screens: [], processing_ms: null }, change)
+  Object.assign(backend.state.observations[0]!, { readings: [], cities: [], language: null, screens: [], processing_ms: null }, change)
   return backend
 }
 
@@ -708,10 +710,29 @@ test('a failed upload gives its reason', async () => {
   expect(screen.getByText('Failed')).toBeInTheDocument()
 })
 
-test('an upload in which nothing was found says so', async () => {
-  openAsMember(`/uploads/${BOSTON.id}`, { backend: backendWith({ status: 'done' }) })
+const NO_READINGS = 'No readings were found in this file.'
+const NO_KNOWN_SCREEN = "No market or Products Info screen was recognised. The game's language may not be supported."
 
-  expect(await screen.findByText('No readings were found in this file.')).toBeInTheDocument()
+test.each<[string, Partial<StoredObservation>]>([
+  ['a known screen', { language: 'en', screens: ['unknown', 'purchase'] }],
+  // A recording without a still moment.
+  ['no screen at all', {}],
+])('an upload with %s but without readings says that there are none', async (_, seen) => {
+  openAsMember(`/uploads/${BOSTON.id}`, { backend: backendWith({ status: 'done', ...seen }) })
+
+  expect(await screen.findByText(NO_READINGS)).toBeInTheDocument()
+  expect(screen.queryByText(NO_KNOWN_SCREEN)).not.toBeInTheDocument()
+  expect(screen.queryByText('No known screen')).not.toBeInTheDocument()
+})
+
+test('an upload without a known screen says so, and that the language may be the reason', async () => {
+  openAsMember(`/uploads/${WITHOUT_KNOWN_SCREEN.id}`)
+
+  expect(await screen.findByText(NO_KNOWN_SCREEN)).toBeInTheDocument()
+  expect(screen.queryByText(NO_READINGS)).not.toBeInTheDocument()
+  const about = within(screen.getByRole('region', { name: 'About this upload' }))
+  expect(about.getByText('No known screen')).toBeInTheDocument()
+  expect(about.queryByText('English')).not.toBeInTheDocument()
 })
 
 test('an upload whose file is gone says so, and keeps its readings', async () => {

@@ -273,7 +273,7 @@ def main() -> int:
 def upload_and_check(
     client: Client, name: str, data: bytes, timeout: float, in_chunks: bool = False
 ) -> str | None:
-    """Upload one file, wait until it's processed, and check that its prices are current.
+    """Upload one file, wait until it's processed, and check its language and that its prices are current.
 
     Returns the observation's ID, or None if something is wrong.
     """
@@ -300,7 +300,10 @@ def upload_and_check(
         return None
     accepted = [r for r in observation["readings"] if r["status"] != "rejected"]
     print(f"observation done in {observation['processing_ms']} ms: {len(observation['readings'])} readings, "
-          f"{len(accepted)} accepted, cities {observation['cities']}")
+          f"{len(accepted)} accepted, cities {observation['cities']}, language {observation['language']}")
+    if observation["language"] != "en":
+        print(f"FAIL the language is {observation['language']!r}, not 'en'")
+        return None
 
     prices = client.call("GET", "/prices")
     ours = [p for p in prices["prices"] if (p.get("price_source") or {}).get("observation_id") == oid]

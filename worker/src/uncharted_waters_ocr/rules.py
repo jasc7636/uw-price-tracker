@@ -57,6 +57,31 @@ class Range:
 
 
 @dataclass(frozen=True, slots=True)
+class Labels:
+    """The fixed texts of the game in one language, spelled as the game shows them."""
+
+    products_info: str
+    purchase: str
+    sell: str
+    price: str
+    weight: str
+    specialties: str
+    shareable_goods: str
+    profit: str | None = None
+    """None while unknown: the line is then recognised by its form."""
+
+
+@dataclass(frozen=True, slots=True)
+class Language:
+    """A language of the game."""
+
+    code: str
+    name: str
+    """In English."""
+    labels: Labels
+
+
+@dataclass(frozen=True, slots=True)
 class Rules:
     """The contents of a rules file (see the schema for what each field means)."""
 
@@ -66,6 +91,12 @@ class Rules:
     price_check: PriceCheck
     stock: Range
     name_match_threshold: float
+    languages: tuple[Language, ...]
+
+    @property
+    def language(self) -> Language:
+        """The language that the game is read in: the first one, as long as there is only English."""
+        return self.languages[0]
 
 
 def load_rules(path: Path | Traversable | None = None) -> Rules:
@@ -93,6 +124,7 @@ def load_rules(path: Path | Traversable | None = None) -> Rules:
         price_check=data["price_check"],
         stock=Range(**data["stock"]),
         name_match_threshold=float(data["name_match_threshold"]),
+        languages=tuple(Language(lang["code"], lang["name"], Labels(**lang["labels"])) for lang in data["languages"]),
     )
 
 

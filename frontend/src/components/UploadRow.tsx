@@ -11,6 +11,7 @@ import { Badge } from './Badge'
 import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
+import { LanguageBadge } from './LanguageBadge'
 import styles from './UploadRow.module.scss'
 
 /** A small picture of the upload: the screenshot, or the recording's first frame with readings. Without one, an icon. */
@@ -146,6 +147,7 @@ export function UploadRow({ upload, onChange }: { upload: ObservationSummary; on
         <Badge tone={status.tone} icon={status.icon}>
           {status.label}
         </Badge>
+        <LanguageBadge upload={upload} />
         {editor && (
           <Badge tone="neutral" icon="pencil">
             {editor === 'uploader' ? 'Yours' : 'Editable'}

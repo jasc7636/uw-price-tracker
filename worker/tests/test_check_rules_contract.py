@@ -1,9 +1,10 @@
-"""The contract check fails when the API contract's City or Item enum differs from the rules file."""
+"""The contract check fails when the API contract's City, Item or Language enum differs from the rules file."""
 
 import contextlib
 import importlib.util
 import io
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -26,19 +27,25 @@ check = load_script()
 
 CITIES = ["Stockholm", "St. George’s", "Athens"]
 ITEMS = ["Agate", "Porcelain", "Tea Leaves"]
+LANGUAGES = ("en", "de")
 
 
-def write_files(tmp_path: Path, cities: list[str], items: list[str]) -> tuple[Path, Path]:
-    """A contract with ``cities`` and ``items`` as its enums, and rules with ``CITIES`` and ``ITEMS``."""
+def write_files(
+    tmp_path: Path, cities: list[str], items: list[str], languages: Sequence[str] = LANGUAGES
+) -> tuple[Path, Path]:
+    """A contract with these enums, and rules with ``CITIES``, ``ITEMS`` and ``LANGUAGES``."""
     contract = tmp_path / "openapi.yaml"
     lines = ["openapi: 3.1.0", "components:", "  schemas:", "    City:", "      type: string", "      enum:"]
     lines += [f"        - {city}" for city in cities]
     lines += ["    Item:", "      type: string", "      enum:"]
     lines += [f"        - {item}" for item in items]
+    lines += ["    Language:", "      type: string", "      enum:"]
+    lines += [f"        - {code}" for code in languages]
     contract.write_text("\n".join(lines) + "\n", encoding="utf-8")
     rules = tmp_path / "rules.json"
     rules_items = [{"name": item, "weight": None, "base_price": None} for item in ITEMS]
-    rules.write_text(json.dumps({"cities": CITIES, "items": rules_items}, ensure_ascii=False), encoding="utf-8")
+    content = {"cities": CITIES, "items": rules_items, "languages": [{"code": code} for code in LANGUAGES]}
+    rules.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
     return contract, rules
 
 
@@ -67,6 +74,13 @@ def test_item_only_in_the_contract_fails(tmp_path: Path) -> None:
 
     assert code == 1
     assert "Item: not in the rules file: 'Silk'" in output
+
+
+def test_language_missing_from_the_contract_fails(tmp_path: Path) -> None:
+    code, output = run(*write_files(tmp_path, CITIES, ITEMS, ["en"]))
+
+    assert code == 1
+    assert "Language: missing from the contract: 'de'" in output
 
 
 def test_same_names_in_another_order_fail(tmp_path: Path) -> None:

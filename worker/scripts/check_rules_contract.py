@@ -1,10 +1,10 @@
-"""Check that the API contract's City and Item enums equal the rules file's cities and goods.
+"""Check that the API contract's City, Item and Language enums equal the rules file's cities, goods and languages.
 
 Run from the worker folder (CI runs it on every change):
 
     python scripts/check_rules_contract.py [--contract ../api/openapi.yaml] [--rules ../rules/rules.json]
 
-Exits 0 when both lists match, names and order, and 1 with what differs otherwise.
+Exits 0 when all three lists match, names and order, and 1 with what differs otherwise.
 """
 
 import argparse
@@ -30,13 +30,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     problems = [
         *_compare("City", _enum(contract, "City"), rules["cities"]),
         *_compare("Item", _enum(contract, "Item"), [item["name"] for item in rules["items"]]),
+        *_compare("Language", _enum(contract, "Language"), [language["code"] for language in rules["languages"]]),
     ]
     if problems:
         print(f"{args.contract} differs from {args.rules}:", file=sys.stderr)
         for problem in problems:
             print(f"- {problem}", file=sys.stderr)
         return 1
-    print(f"{args.contract}: City and Item enums match {args.rules}")
+    print(f"{args.contract}: City, Item and Language enums match {args.rules}")
     return 0
 
 

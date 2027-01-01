@@ -24,6 +24,8 @@ A goods cell in the Products Info popup holds the item name over
 ``<price>(<pct>%)``, or over a red "Specialties", or is an empty "Shareable goods"
 placeholder; ``priced_good_from_lines`` reads the priced ones with the same row
 grouping and number rules, and skips the others.
+
+The labels are those of the rules file.
 """
 
 import re
@@ -39,7 +41,6 @@ from uncharted_waters_ocr.rules import Rules, default_rules
 from uncharted_waters_ocr.validation import match_item, normalise
 
 Label = Literal["price", "profit", "weight"]
-_LABELS: tuple[Label, ...] = ("price", "profit", "weight")
 
 _LABEL_MIN_SCORE = 70.0
 """A row's start is taken as a label from this fuzzy score (0-100) on. "Prlce" scores
@@ -182,9 +183,6 @@ def market_card_from_lines(
     return card
 
 
-_PLACEHOLDERS = ("specialties", "shareable goods", "shareable", "goods")
-"""What the Products Info popup's cells without a price say: "<item>" over a red
-"Specialties", or an empty "Shareable goods" placeholder (on one or two lines)."""
 _PLACEHOLDER_MIN_SCORE = 70.0
 """A row reads as a placeholder from this fuzzy score (0-100) on; "Speclalties" scores 91."""
 _MIN_UNREADABLE_PRICE_CHARS = 3
@@ -249,12 +247,20 @@ def _set_price(target: MarketCard | PricedGood, price: _Row) -> None:
     target.confidence["price"] = target.confidence["price_pct"] = price.confidence
 
 
+def _placeholders(rules: Rules) -> list[str]:
+    """What the Products Info popup's cells without a price say: "<item>" over a red
+    "Specialties", or an empty "Shareable goods" placeholder (on one or two lines)."""
+    labels = rules.language.labels
+    shareable = normalise(labels.shareable_goods)
+    return [normalise(labels.specialties), shareable, *shareable.split()]
+
+
 def _is_placeholder(text: str, rules: Rules) -> bool:
     """The row reads as "Specialties" or "Shareable goods" (or part of it) better than as an item."""
     words = normalise(_letter_words(text)).strip(".,:;!|")
     if not words:
         return False
-    score = max(fuzz.ratio(words, placeholder) for placeholder in _PLACEHOLDERS)
+    score = max(fuzz.ratio(words, placeholder) for placeholder in _placeholders(rules))
     return score >= _PLACEHOLDER_MIN_SCORE and score > _item_score(text, rules)
 
 
@@ -326,10 +332,15 @@ def _split_label(text: str, rules: Rules) -> tuple[Label | None, str]:
     """
     stripped = text.lstrip()
     folded = stripped.casefold()
+    labels = rules.language.labels
+    candidates: dict[Label, str | None] = {"price": labels.price, "profit": labels.profit, "weight": labels.weight}
     best: tuple[float, Label | None, int] = (0.0, None, 0)
-    for candidate in _LABELS:
-        for length in (len(candidate) - 1, len(candidate), len(candidate) + 1):
-            score = fuzz.ratio(folded[:length], candidate)
+    for candidate, shown in candidates.items():
+        if shown is None:
+            continue
+        expected = shown.casefold()
+        for length in (len(expected) - 1, len(expected), len(expected) + 1):
+            score = fuzz.ratio(folded[:length], expected)
             if score > best[0]:
                 best = (score, candidate, length)
     score, label, length = best

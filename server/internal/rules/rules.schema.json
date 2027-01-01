@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Uncharted Waters game rules",
-  "description": "Game data that the server and the OCR worker validate readings against. Item names must be unique; the loaders check that too, since JSON Schema can't.",
+  "description": "Game data that the server and the OCR worker validate readings against, and the texts by which the worker recognises the screens. Item names must be unique; the loaders check that too, since JSON Schema can't.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["cities", "items", "price_pct", "price_check", "stock", "name_match_threshold"],
+  "required": ["cities", "items", "price_pct", "price_check", "stock", "name_match_threshold", "languages"],
   "properties": {
     "$schema": {
       "description": "Path or URL of this schema, for editors.",
@@ -40,6 +40,12 @@
       "type": "number",
       "minimum": 0,
       "maximum": 100
+    },
+    "languages": {
+      "description": "The languages of the game that the OCR worker reads. The cities and goods above have their English names.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/language" }
     }
   },
   "$defs": {
@@ -64,6 +70,39 @@
           "type": ["integer", "null"],
           "minimum": 1
         }
+      }
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "name", "labels"],
+      "properties": {
+        "code": {
+          "description": "The ISO 639-1 code. The result document and the API have it as the language of an upload.",
+          "type": "string",
+          "pattern": "^[a-z]{2}$"
+        },
+        "name": {
+          "description": "The language's English name, which the web app shows.",
+          "$ref": "#/$defs/name"
+        },
+        "labels": { "$ref": "#/$defs/labels" }
+      }
+    },
+    "labels": {
+      "description": "The fixed texts of the game that the worker looks for, spelled as the game shows them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["products_info", "purchase", "sell", "price", "weight", "specialties", "shareable_goods"],
+      "properties": {
+        "products_info": { "description": "The title of the popup with the prices of many cities.", "$ref": "#/$defs/name" },
+        "purchase": { "description": "The market's left button.", "$ref": "#/$defs/name" },
+        "sell": { "description": "The market's right button.", "$ref": "#/$defs/name" },
+        "price": { "description": "In front of the price on a market card.", "$ref": "#/$defs/name" },
+        "weight": { "description": "In front of the weight on a market card.", "$ref": "#/$defs/name" },
+        "specialties": { "description": "In the popup, in place of the price of a city's specialty.", "$ref": "#/$defs/name" },
+        "shareable_goods": { "description": "In the popup, in a cell without a good.", "$ref": "#/$defs/name" },
+        "profit": { "description": "In front of the profit on a card of the Sell tab. Left out while unknown; the line is then recognised by its form.", "$ref": "#/$defs/name" }
       }
     },
     "range": {

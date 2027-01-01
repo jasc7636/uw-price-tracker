@@ -157,7 +157,7 @@ describe('rotating the links', () => {
     const { admin_url } = (await (await rotate(SEED.adminToken)).json()) as AllianceLinks
 
     const list = (await (await get('/observations', admin_url.split('#')[1])).json()) as ObservationList
-    expect(list.observations).toHaveLength(6)
+    expect(list.observations).toHaveLength(SEED_MEDIA.length)
     expect((await get(`/observations/${seededId(0)}`, 'uwe_first', { method: 'DELETE' })).status).toBe(204)
     expect((await get('/alliances', SEED.secondMemberToken)).status).toBe(200)
   })
@@ -241,7 +241,7 @@ describe('prices', () => {
 
   test('the alliance stats count this cycle', async () => {
     const alliance = (await (await get('/alliances')).json()) as Alliance
-    expect(alliance.stats).toMatchObject({ observations: 6, observations_processing: 0, conflicts: 1 })
+    expect(alliance.stats).toMatchObject({ observations: 7, observations_processing: 0, conflicts: 1 })
     expect(alliance.stats.prices).toBeGreaterThan(20)
   })
 })
@@ -293,10 +293,10 @@ describe('observations', () => {
 
   test('the list has every observation without its readings, newest upload first', async () => {
     const page = await list()
-    expect(ids(page)).toEqual([5, 4, 3, 2, 1, 0].map(seededId))
+    expect(ids(page)).toEqual([6, 5, 4, 3, 2, 1, 0].map(seededId))
     expect(page.next_cursor ?? null).toBeNull()
-    expect(page.observations[4]).toMatchObject({ file_name: 'Screenshot_20250403-214939.png', summary: { conflict: 1 } })
-    expect(page.observations[4]).not.toHaveProperty('readings')
+    expect(page.observations[5]).toMatchObject({ file_name: 'Screenshot_20250403-214939.png', summary: { conflict: 1 } })
+    expect(page.observations[5]).not.toHaveProperty('readings')
   })
 
   test('the list filters by city and good', async () => {
@@ -305,30 +305,30 @@ describe('observations', () => {
   })
 
   test('the list filters by cycle', async () => {
-    expect(ids(await list('?cycle=current'))).toHaveLength(6)
+    expect(ids(await list('?cycle=current'))).toHaveLength(SEED_MEDIA.length)
     backend.clock.set('2026-12-01T14:00:00Z')
     expect(ids(await list('?cycle=current'))).toEqual([])
-    expect(ids(await list('?cycle=all'))).toHaveLength(6)
+    expect(ids(await list('?cycle=all'))).toHaveLength(SEED_MEDIA.length)
   })
 
   test('the list is paged', async () => {
     const first = await list('?limit=4')
-    expect(ids(first)).toEqual([5, 4, 3, 2].map(seededId))
+    expect(ids(first)).toEqual([6, 5, 4, 3].map(seededId))
     const second = await list(`?limit=4&cursor=${first.next_cursor}`)
-    expect(ids(second)).toEqual([1, 0].map(seededId))
+    expect(ids(second)).toEqual([2, 1, 0].map(seededId))
     expect(second.next_cursor ?? null).toBeNull()
   })
 
   test('a cursor still leads to the next page when the upload it came from is gone', async () => {
     const { next_cursor } = await list('?limit=4')
-    await get(`/observations/${seededId(2)}`, SEED.adminToken, { method: 'DELETE' })
-    expect(ids(await list(`?limit=4&cursor=${next_cursor}`))).toEqual([1, 0].map(seededId))
+    await get(`/observations/${seededId(3)}`, SEED.adminToken, { method: 'DELETE' })
+    expect(ids(await list(`?limit=4&cursor=${next_cursor}`))).toEqual([2, 1, 0].map(seededId))
   })
 
   test('the list filters by status', async () => {
     backend.state.observations[2]!.status = 'failed'
     expect(ids(await list('?status=failed'))).toEqual([seededId(2)])
-    expect(ids(await list('?status=done'))).toEqual([5, 4, 3, 1, 0].map(seededId))
+    expect(ids(await list('?status=done'))).toEqual([6, 5, 4, 3, 1, 0].map(seededId))
     expect(ids(await list('?status=queued'))).toEqual([])
   })
 
@@ -341,7 +341,7 @@ describe('observations', () => {
 
     // The second one has the disputed price of Pearls.
     expect(ids(await list('?needs_review=true'))).toEqual([4, 1, 0].map(seededId))
-    expect(ids(await list('?needs_review=false'))).toEqual([5, 3, 2].map(seededId))
+    expect(ids(await list('?needs_review=false'))).toEqual([6, 5, 3, 2].map(seededId))
   })
 
   const REFUSED = ['city=Atlantis', 'item=Moonstone', 'cycle=last', 'status=lost', 'needs_review=maybe', 'limit=0', 'limit=201', 'cursor=x']
@@ -387,7 +387,7 @@ describe('observations', () => {
     const recording = backend.state.observations[5]!
     const preview = async () => {
       const { preview_url } = (await (await get(`/observations/${seededId(5)}`)).json()) as Observation
-      expect((await list()).observations[0]).toMatchObject({ id: seededId(5), preview_url })
+      expect((await list()).observations[1]).toMatchObject({ id: seededId(5), preview_url })
       return preview_url
     }
     expect(await preview()).toBe(`/api/v1/observations/${seededId(5)}/frames/2733`)
@@ -409,7 +409,7 @@ describe('observations', () => {
 
   test('screenshots have no preview', async () => {
     const screenshots = (await list()).observations.filter((o) => o.kind === 'image')
-    expect(screenshots.map((o) => o.preview_url)).toEqual([null, null, null, null, null])
+    expect(screenshots.map((o) => o.preview_url)).toEqual(Array(SEED_MEDIA.length - 1).fill(null))
   })
 
   test('there are only pictures of the frames that readings have a place in, for the alliance', async () => {
@@ -530,7 +530,7 @@ describe('uploads', () => {
 
     const refused = await upload([pngFile('b.png'), pngFile('c.png')])
     expect(refused).toMatchObject({ status: 429, retryAfter: '30', body: { type: '/problems/queue-full', detail: expect.stringContaining('at most 2 files') } })
-    expect((await (await get('/observations')).json()).observations).toHaveLength(7)
+    expect((await (await get('/observations')).json()).observations).toHaveLength(SEED_MEDIA.length + 1)
 
     expect((await upload([pngFile('b.png'), pngFile('a.png')])).status).toBe(202)
     expect((await upload([pngFile('a.png')])).status).toBe(429)

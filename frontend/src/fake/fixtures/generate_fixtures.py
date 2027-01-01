@@ -1,5 +1,6 @@
-"""Run the real OCR worker over the tracked test media and write what the fake
-backend is seeded from: the result documents, and the pictures of the
+"""Run the real OCR worker over the tracked test media, and over sell_goods.jpg in
+this folder, which shows no known screen. Write what the fake backend is seeded
+from: the result documents, and the pictures of the
 recording's frames as ``frames/<frame_ms>ms.jpg``. Run from worker/, where
 the engines find their models:
 
@@ -20,12 +21,13 @@ from uncharted_waters_ocr.video import video_settings_from_environment
 ROOT = Path(__file__).resolve().parents[4]
 IMGS = ROOT / "worker" / "tests" / "imgs"
 FILES = [
-    "Screenshot_20250403-212831.png",
-    "Screenshot_20250403-214939.png",
-    "Screenshot_20251103-174706.png",
-    "Screenshot_20251103-175010.png",
-    "snapshot_201.jpg",
-    "screencapture_after_reset.mp4",
+    IMGS / "Screenshot_20250403-212831.png",
+    IMGS / "Screenshot_20250403-214939.png",
+    IMGS / "Screenshot_20251103-174706.png",
+    IMGS / "Screenshot_20251103-175010.png",
+    IMGS / "snapshot_201.jpg",
+    IMGS / "screencapture_after_reset.mp4",
+    Path(__file__).with_name("sell_goods.jpg"),
 ]
 
 
@@ -38,10 +40,10 @@ def main() -> None:
     processor = ObservationProcessor(pipeline, video_settings_from_environment())
     out = {}
     pictures = {}
-    for name in FILES:
-        print("processing", name, file=sys.stderr)
-        processed = processor.process(IMGS / name)
-        out[name] = json.loads(processed.document.model_dump_json())
+    for file in FILES:
+        print("processing", file.name, file=sys.stderr)
+        processed = processor.process(file)
+        out[file.name] = json.loads(processed.document.model_dump_json())
         pictures |= processed.pictures
     target = Path(__file__).with_name("result-documents.json")
     target.write_text(json.dumps(out, indent=1), encoding="utf-8")

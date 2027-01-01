@@ -475,6 +475,12 @@ export interface components {
         Item: "Agate" | "Alcohol" | "Bananas" | "Carpets" | "Cloth" | "Diamonds" | "Dye" | "Firearms" | "Fish" | "Gold" | "Leather" | "Meat" | "Medicine" | "Paper" | "Peanuts" | "Pearls" | "Porcelain" | "Tea Leaves" | "Tin" | "Tobacco";
         /** @enum {string} */
         Screen: "purchase" | "sell" | "products_info" | "unknown";
+        /**
+         * @description ISO 639-1 code of a language that the game can be read in. The list,
+         *     with the languages' English names, is in the shared rules file.
+         * @enum {string}
+         */
+        Language: "en";
         /** @enum {string} */
         Editor: "uploader" | "admin";
         /**
@@ -710,6 +716,12 @@ export interface components {
             /** Format: date-time */
             captured_at: string;
             current_cycle: boolean;
+            /**
+             * @description The language that the game was read in. Null when no known screen
+             *     was seen, and for uploads that aren't `done`. Editing readings
+             *     doesn't change it.
+             */
+            language: components["schemas"]["Language"] | null;
             screens: components["schemas"]["Screen"][];
             cities: components["schemas"]["City"][];
             summary: components["schemas"]["ObservationCounts"];

@@ -54,6 +54,7 @@ def test_writes_one_record_per_input_and_fails_on_bad_files(engine: str, tmp_pat
     records = [json.loads(line) for line in proc.stdout.splitlines()]
     assert [r["file"] for r in records] == [str(good), str(missing), str(corrupt)]
     assert all(r["engine"] == engine for r in records)
+    assert [r["language"] for r in records] == ["en", None, None]
     assert records[0]["errors"] == []
     assert records[1]["errors"] != []
     assert records[2]["errors"] != []

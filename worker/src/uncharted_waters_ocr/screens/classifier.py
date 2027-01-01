@@ -7,6 +7,8 @@ aspect ratio or margin; OCR then confirms their labels:
 - Market screen: two gold buttons side by side near the bottom, reading
   "Purchase" and "Sell". The active tab is the brighter, more saturated one.
 
+The labels are those of the rules file.
+
 All sizes are relative to the image width, never fixed pixel positions.
 """
 
@@ -22,6 +24,7 @@ from rapidfuzz import fuzz
 from uncharted_waters_ocr import metrics, tracing
 from uncharted_waters_ocr.models import Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine
+from uncharted_waters_ocr.rules import Labels
 from uncharted_waters_ocr.validation import normalise
 
 log = logging.getLogger(__name__)
@@ -45,7 +48,8 @@ _MIN_VIVIDNESS_GAP = 20.0
 uncertain. On the test images the gap is about 70."""
 
 RegionKind = Literal["title_bar", "button"]
-Label = Literal["Products Info", "Purchase", "Sell"]
+Label = Literal["products_info", "purchase", "sell"]
+"""Which of the rules' labels a region has. Each is also the name of the screen it stands for."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,8 +79,10 @@ class Classification:
     warnings: list[str] = field(default_factory=list)
 
 
-def classify(image: Image, engine: OcrEngine, fallback: OcrEngine | None = None) -> Classification:
-    """Classify one BGR screenshot, using ``engine`` to confirm candidate labels.
+def classify(
+    image: Image, labels: Labels, engine: OcrEngine, fallback: OcrEngine | None = None
+) -> Classification:
+    """Classify one BGR screenshot, using ``engine`` to confirm candidates as one of ``labels``.
 
     When a gold button pair's labels don't name the market's tabs as ``engine`` reads
     them, ``fallback`` (if given) reads them again: in small recordings Tesseract often
@@ -84,18 +90,17 @@ def classify(image: Image, engine: OcrEngine, fallback: OcrEngine | None = None)
     """
     hsv = cast(Image, cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
 
-    title_regions = _find_title_bar(image, hsv, engine)
+    title_regions = _find_title_bar(image, hsv, labels, engine)
     if any(r.confirmed for r in title_regions):
         return Classification("products_info", title_regions)
 
-    button_regions, button_problem = _find_market_buttons(image, hsv, engine, fallback)
+    button_regions, button_problem = _find_market_buttons(image, hsv, labels, engine, fallback)
     regions = title_regions + button_regions
-    active = [r for r in button_regions if r.active]
-    if active:
-        screen: Screen = "purchase" if active[0].label == "Purchase" else "sell"
-        return Classification(screen, regions, [button_problem] if button_problem else [])
+    active = next((r.label for r in button_regions if r.active), None)
+    if active is not None:
+        return Classification(active, regions, [button_problem] if button_problem else [])
 
-    title_problem = _describe_title_failure(title_regions)
+    title_problem = _describe_title_failure(title_regions, labels)
     return Classification(
         "unknown",
         regions,
@@ -106,7 +111,7 @@ def classify(image: Image, engine: OcrEngine, fallback: OcrEngine | None = None)
 # --- Products Info popup -------------------------------------------------------------
 
 
-def _find_title_bar(image: Image, hsv: Image, engine: OcrEngine) -> list[Region]:
+def _find_title_bar(image: Image, hsv: Image, labels: Labels, engine: OcrEngine) -> list[Region]:
     width = image.shape[1]
     mask = cv2.inRange(hsv, _NAVY_LOW, _NAVY_HIGH)
     # Closing fills the gaps the title text and the bar's pattern leave in the mask.
@@ -133,24 +138,24 @@ def _find_title_bar(image: Image, hsv: Image, engine: OcrEngine) -> list[Region]
         line = engine.read_line(image[bar.y : bar.y + bar.height, bar.x :])
         metrics.record_read(engine.name)
         text = line.text if line else None
-        confirmed = text is not None and _score(text, "Products Info") >= _LABEL_MIN_SCORE
-        regions.append(Region("title_bar", bar, text, label="Products Info" if confirmed else None))
+        confirmed = text is not None and _score(text, labels.products_info) >= _LABEL_MIN_SCORE
+        regions.append(Region("title_bar", bar, text, label="products_info" if confirmed else None))
         if confirmed:
             break
     return regions
 
 
-def _describe_title_failure(regions: list[Region]) -> str:
+def _describe_title_failure(regions: list[Region], labels: Labels) -> str:
     if not regions:
-        return "no Products Info title bar found"
-    return f"no title bar reads 'Products Info' (OCR read {_quote_reads(r.text for r in regions)})"
+        return f"no {labels.products_info} title bar found"
+    return f"no title bar reads {labels.products_info!r} (OCR read {_quote_reads(r.text for r in regions)})"
 
 
 # --- Market screen -------------------------------------------------------------------
 
 
 def _find_market_buttons(
-    image: Image, hsv: Image, engine: OcrEngine, fallback: OcrEngine | None = None
+    image: Image, hsv: Image, labels: Labels, engine: OcrEngine, fallback: OcrEngine | None = None
 ) -> tuple[list[Region], str]:
     """Find and confirm the Purchase/Sell buttons; also returns a problem description, or ""."""
     height, width = image.shape[:2]
@@ -170,32 +175,35 @@ def _find_market_buttons(
 
     pair = _best_pair(candidates)
     if pair is None:
-        return [], f"no pair of gold Purchase/Sell buttons in the bottom band ({len(candidates)} button-like candidates)"
+        return [], (
+            f"no pair of gold {labels.purchase}/{labels.sell} buttons in the bottom band "
+            f"({len(candidates)} button-like candidates)"
+        )
 
     texts = [_read_button(image, box, engine) for box in pair]
-    labels = _market_labels([_button_label(text) for text in texts])
+    found = _market_labels([_button_label(text, labels) for text in texts])
     reads = f"OCR read {_quote_reads(texts)}"
-    if labels is None and fallback is not None:
+    if found is None and fallback is not None:
         with tracing.stage("fallback", reads=len(pair)):
             texts = [_read_button(image, box, fallback) for box in pair]
         metrics.record_fallback("button_labels", reads=len(pair))
-        labels = _market_labels([_button_label(text) for text in texts])
+        found = _market_labels([_button_label(text, labels) for text in texts])
         reads += f"; {fallback.name} read {_quote_reads(texts)}"
-    if labels is None:
+    if found is None:
         regions = [Region("button", box, text) for box, text in zip(pair, texts, strict=True)]
-        return regions, f"gold button pair found but labels aren't Purchase + Sell ({reads})"
+        return regions, f"gold button pair found but labels aren't {labels.purchase} + {labels.sell} ({reads})"
 
     vividness = [_vividness(hsv, box) for box in pair]
     active_index = int(np.argmax(vividness))
-    log.debug("buttons %s, vividness %s", labels, vividness)
+    log.debug("buttons %s, vividness %s", found, vividness)
     regions = [
         Region("button", box, text, label=label, active=index == active_index)
-        for index, (box, text, label) in enumerate(zip(pair, texts, labels, strict=True))
+        for index, (box, text, label) in enumerate(zip(pair, texts, found, strict=True))
     ]
     problem = ""
     if abs(vividness[0] - vividness[1]) < _MIN_VIVIDNESS_GAP:
         problem = (
-            f"active tab uncertain: {labels[0]} and {labels[1]} buttons look alike "
+            f"active tab uncertain: {labels.purchase} and {labels.sell} buttons look alike "
             f"(saturation + brightness {vividness[0]:.0f} vs {vividness[1]:.0f})"
         )
     return regions, problem
@@ -233,7 +241,7 @@ def _read_button(image: Image, box: Box, engine: OcrEngine) -> str | None:
     return line.text if line else None
 
 
-_MARKET_LABELS: tuple[Label, Label] = ("Purchase", "Sell")
+_MARKET_LABELS: tuple[Label, Label] = ("purchase", "sell")
 """The market's buttons, left to right."""
 
 
@@ -250,12 +258,12 @@ def _market_labels(read: list[Label | None]) -> list[Label] | None:
     return list(_MARKET_LABELS)
 
 
-def _button_label(text: str | None) -> Label | None:
+def _button_label(text: str | None, labels: Labels) -> Label | None:
     if text is None:
         return None
-    candidates: tuple[Label, ...] = ("Purchase", "Sell")
-    label = max(candidates, key=lambda candidate: _score(text, candidate))
-    return label if _score(text, label) >= _LABEL_MIN_SCORE else None
+    scores: dict[Label, float] = {"purchase": _score(text, labels.purchase), "sell": _score(text, labels.sell)}
+    label = max(scores, key=scores.__getitem__)
+    return label if scores[label] >= _LABEL_MIN_SCORE else None
 
 
 def _vividness(hsv: Image, box: Box) -> float:
