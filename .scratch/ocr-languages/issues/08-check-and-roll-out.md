@@ -44,10 +44,10 @@ Checked on 2027-01-01 with the code of commit `d14eb89`.
 
 | City | Spanish: missing | German: missing |
 | --- | --- | --- |
-| **Because of steady scrolling** | **25** | **13** |
+| **Because of steady scrolling** | **23** | **13** |
 | St. George's | | Alcohol, Carpets, Porcelain, Peanuts, Diamonds |
 | Calicut | | Pearls, Diamonds |
-| Hangzhou | Meat, Medicine, Pearls, Peanuts | Pearls, Peanuts |
+| Hangzhou | Pearls, Peanuts | Pearls, Peanuts |
 | Marseille | Fish, Peanuts | |
 | Jamaica | Fish, Tobacco | Fish, Tobacco |
 | Santo Domingo | Fish, Meat | Fish, Meat |
@@ -59,13 +59,14 @@ Checked on 2027-01-01 with the code of commit `d14eb89`.
 | Basrah | Tin, Agate | |
 | Kolkata | Tin, Diamonds | |
 | Edo | Agate, Carpets | |
-| **For other reasons** | **22** | **7** |
+| **For other reasons** | **24** | **7** |
 | Alexandria | all 10: the title isn't read at 0.24 s | Paper: its icon isn't found |
 | St. George's | all 8: only opened cards on the screen | Medicine: only opened cards on the screen |
 | Calicut | all 4: only opened cards on the screen | |
+| Hangzhou | Meat, Medicine: only opened cards on the screen | |
 | Marseille | | Peanuts: its icon isn't found |
 | Nantes | | Paper: its icon isn't found. Firearms: the city's name isn't found because of that |
 | Edo | | Agate, Carpets: the title isn't read at 21.49 s |
 
-- **"Because of steady scrolling"** means that no frame that the worker reads shows the good completely with its city. The Spanish recording has no such frame from 6.2 to 18.2 s, and the German one from 3.2 to 16.2 s.
+- **"Because of steady scrolling"** means that no frame that the worker reads shows the good's name and price in full, together with its city. Where only the bottom of the icon is hidden, as for Hangzhou in the Spanish frame at 6.2 s, the good counts under the other reasons. The Spanish recording has no such frame from 6.2 to 18.2 s, and the German one from 3.2 to 16.2 s.
 - **The other reasons** have tickets: `.scratch/steady-scroll/issues/01-opened-cards-and-missed-cells.md` for icons, names and opened cards, and 02 for titles.
