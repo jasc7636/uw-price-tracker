@@ -89,7 +89,7 @@ export function SourceSheet({ price, onClose }: { price: Price | null; onClose: 
                   )}
                   {price.edited_by && (
                     <Badge tone="edited" icon="pencil">
-                      Corrected
+                      Checked
                     </Badge>
                   )}
                 </div>
@@ -97,7 +97,7 @@ export function SourceSheet({ price, onClose }: { price: Price | null; onClose: 
                   {price.readings === 1
                     ? 'One reading this cycle.'
                     : price.conflict
-                      ? `${price.readings} readings this cycle; some disagree. ${price.edited_by ? 'The correction wins.' : 'The most confident value wins.'}`
+                      ? `${price.readings} readings this cycle; some disagree. ${price.edited_by ? 'The checked value wins.' : 'The most confident value wins.'}`
                       : `${price.readings} readings this cycle, all agreeing.`}
                 </p>
               </header>

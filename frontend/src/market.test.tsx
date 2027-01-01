@@ -435,6 +435,21 @@ test('a disputed price shows all of its readings, loading an upload only when it
   expect(source.queryByRole('region', { name: `Readings in ${SECOND.file}` })).not.toBeInTheDocument()
 })
 
+test('a disputed price that somebody corrected or confirmed is called checked, in the list and in its source', async () => {
+  const backend = createFakeBackend()
+  const pearls = backend.state.observations[1]!.readings.find((r) => r.item?.value === 'Pearls')!
+  Object.assign(pearls, { edited_by: 'uploader', edited_at: new Date().toISOString() })
+  const { user } = openAsMember('/prices', { backend })
+
+  const row = within(await screen.findByRole('row', { name: /^Pearls Boston/ }))
+  await user.hover(row.getByText('Checked'))
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Checked by the uploader; a checked price wins over OCR.')
+
+  const source = await openSource(user, 'Pearls')
+  expect(source.getByText('Checked')).toBeInTheDocument()
+  expect(source.getByText(/some disagree\. The checked value wins\.$/)).toBeInTheDocument()
+})
+
 test('a rejected reading of a disputed price is listed with its reason', async () => {
   const backend = createFakeBackend()
   const pearls = backend.state.observations[1]!.readings.find((r) => r.item?.value === 'Pearls')!

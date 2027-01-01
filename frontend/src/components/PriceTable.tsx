@@ -21,10 +21,10 @@ function Flags({ price }: { price: Price }) {
         </Tooltip>
       )}
       {price.edited_by && (
-        <Tooltip content={`Corrected by ${price.edited_by === 'admin' ? 'an admin' : 'the uploader'}; the correction wins over OCR.`}>
+        <Tooltip content={`Checked by ${price.edited_by === 'admin' ? 'an admin' : 'the uploader'}; a checked price wins over OCR.`}>
           <span tabIndex={0}>
             <Badge tone="edited" icon="pencil">
-              Corrected
+              Checked
             </Badge>
           </span>
         </Tooltip>
