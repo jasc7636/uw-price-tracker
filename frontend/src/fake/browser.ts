@@ -5,6 +5,7 @@ import boston1 from '@testmedia/Screenshot_20250403-212831.png'
 import boston2 from '@testmedia/Screenshot_20250403-214939.png'
 import capeTown1 from '@testmedia/Screenshot_20251103-174706.png'
 import capeTown2 from '@testmedia/Screenshot_20251103-175010.png'
+import germanPurchase from '@testmedia/german_purchase.jpg'
 import recording from '@testmedia/screencapture_after_reset.mp4'
 import productsInfo from '@testmedia/snapshot_201.jpg'
 import { setupWorker } from 'msw/browser'
@@ -20,6 +21,7 @@ const MEDIA: Record<(typeof SEED_MEDIA)[number]['file'], string> = {
   'snapshot_201.jpg': productsInfo,
   'screencapture_after_reset.mp4': recording,
   'sell_goods.jpg': sellGoods,
+  'german_purchase.jpg': germanPurchase,
 }
 
 /** The addresses of the pictures, by their path in this folder. */

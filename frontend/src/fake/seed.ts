@@ -52,6 +52,7 @@ export const SEED_MEDIA = [
   { file: 'snapshot_201.jpg', id: '01JF0BN3K5M7P9R1T3V5X7Z9B5', at: 0.7 },
   { file: 'screencapture_after_reset.mp4', id: '01JF0BR7D9F1H3K5M7P9S1V3X6', at: 0.86 },
   { file: 'sell_goods.jpg', id: '01JF0BV1C3E5G7J9M1N3Q5S7T9', at: 0.93 },
+  { file: 'german_purchase.jpg', id: '01JF0BX5E7G9J1M3N5Q7S9T1V4', at: 0.96 },
 ] as const
 
 const CONTENT_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' }

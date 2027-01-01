@@ -24,24 +24,20 @@ Reading:
 
 Tests:
 
-- [ ] Two new tracked JPEGs with hand-labelled ground truth: the Purchase tab (from the German screenshot) and Products Info (from the German recording, with "Schusswa…"). Player names in them are blacked out, in the opened lists and in the chat.
+- [x] Two new tracked JPEGs with hand-labelled ground truth: the Purchase tab (from the German screenshot) and Products Info (from the German recording, with "Schusswa…"). Player names in them are blacked out, in the opened lists and in the chat.
 - [ ] The user has looked at both images and their labels before they are committed.
-- [ ] Each of them gets German, and every city, good and number is right. Meat has its stock of 6064.
-- [ ] A video made from German images gets German, also with a frame without a known screen in it. A frame that fits both languages gets its names from the language that the other frames decide, if it comes before the language is clear.
+- [x] Each of them gets German, and every city, good and number is right. Meat has its stock of 6064.
+- [x] A video made from German images gets German, also with a frame without a known screen in it. A frame that fits both languages gets its names from the language that the other frames decide, if it comes before the language is clear.
 - [x] A recording whose language isn't clear within 12 frames gives the same readings as one in which it is.
 - [x] The lead of 3 is checked with the real scoring on the ten recordings and the three English ones. The number of frames that each needed is noted in this ticket.
 - [x] "Achat" is Agate in German, and no good in English.
-- [ ] The fake backend has a German upload, and the web app shows its badge.
+- [x] The fake backend has a German upload, and the web app shows its badge.
 - [ ] The English images and the real recording keep their results, and get English. The time for the real recording is about that before ticket 04, which added a third decoding (35 s instead of 36 s on the development machine, 52 s instead of 61 s on a single core).
 - [x] The worker's README describes how the language is decided, and which frames are kept in memory until then, and how to add another one.
 
 ## Comments
 
-- **Waiting for the user:** both images and their labels exist, but aren't committed, and neither is what needs them. Once the user has looked at them, the open boxes can be ticked, except for the one about the English results (see below). Uncommitted are:
-  - `worker/tests/imgs/german_purchase.jpg` and `german_products_info.jpg`, with their labels in `worker/tests/ground_truth/`, and `worker/tests/test_language_images.py`,
-  - the fake backend's German upload (`frontend/src/fake/`, without `routes.ts` and the like), the frontend tests that count the seeded uploads, and a line in the frontend's README.
-
-  With these files, all tests pass: both images get German and every city, good and number is right, also as a video and with an unknown screen in it. The web app shows the badge "German".
+- **Waiting for the user:** the two images and their labels are committed at the user's request, but the user hasn't confirmed them yet and does that together with those of tickets 06 and 07. Claude compared every label with the pictures and found no mistake. The box about the English results is open too (see below).
 - **No player names had to be blacked out.** Neither picture has an opened list or the chat in it. The Products Info image is the frame at 16.9 s of the German recording.
 - **The real recording has one more rejected reading,** 133 instead of 132. All accepted readings have the same values as before. At 31.5 s, `tessdata_fast` reads "éanuts" on a card without a city. Now that accents are ignored, that fits Peanuts well enough, so the second engine doesn't read it again. The same card was read as "Peanuts" in another frame. Rejected readings are only merged if their raw texts are the same, so there are two now. The two rules of this ticket, to ignore accents on both sides and to keep the results, contradict each other here. The box is open because of it.
 - **The tracked English images** give the same result documents as before, byte by byte (without the time). The two other English recordings have the same readings and pictures. Only the wording of the warning about an unknown screen changed.
@@ -73,6 +69,8 @@ Tests:
 
   Started at each of the 245 frames with a known screen instead of the first, none got a wrong language, and 6 frames were still enough. With a lead of 1 or 2 that is so too. With 0.5, two starts get a wrong language, other than the spec says. With 4, two never get a clear one.
 - **Until tickets 06 and 07,** an upload in one of the other nine languages can be taken for English or German, and its names then mostly don't match. With only these two in the rules file, six of the nine other recordings get one of them as the clear language.
-- **Found, not fixed:** in the German recording at 18.5 s, the cell of Nantes' Paper isn't found in the picture. The city's name is then looked for in the wrong place and read as "Oo", so Nantes' Firearms are rejected and the Paper is missing. That is in the part that finds the cells, which this ticket doesn't change and which knows no language. The "not listed" badge on the icon and the light colour of the paper may be the reason.
+- **Found, not fixed:** in the German recording at 18.5 s, the cell of Nantes' Paper isn't found, and Nantes' Firearms are rejected. `.scratch/steady-scroll/issues/01-opened-cards-and-missed-cells.md` is about this. The causes:
+  - **The cell:** a good's icon counts if at least 75 % of its square is dark. The "not listed" badge covers the corner, and the light paper touches it there. The outline then runs around the paper, and only 55 % are left. Measured by the outline's convex hull instead, it is 88 %.
+  - **The name:** it is looked for from the leftmost cell that was found. Here that is the one in the right-hand column, so most of the name is missed, and "Oo" is read.
 - **The profit label isn't counted** for the language. It is only known in English so far, which would be ahead by it.
 - **From the review:** a bug while looking for the language now only costs the readings of its frame, not the whole recording. Worker and server now ignore exactly the same accents. A new test compares a recording whose frames are decoded again with the same one whose frames are kept, and everything is equal.

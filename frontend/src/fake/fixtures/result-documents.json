@@ -1,6 +1,6 @@
 {
  "Screenshot_20250403-212831.png": {
-  "processing_ms": 365,
+  "processing_ms": 344,
   "language": "en",
   "screens": [
    "purchase"
@@ -605,7 +605,7 @@
   ]
  },
  "Screenshot_20250403-214939.png": {
-  "processing_ms": 324,
+  "processing_ms": 322,
   "language": "en",
   "screens": [
    "purchase"
@@ -1275,7 +1275,7 @@
   ]
  },
  "Screenshot_20251103-174706.png": {
-  "processing_ms": 312,
+  "processing_ms": 319,
   "language": "en",
   "screens": [
    "sell"
@@ -1816,7 +1816,7 @@
   ]
  },
  "Screenshot_20251103-175010.png": {
-  "processing_ms": 337,
+  "processing_ms": 318,
   "language": "en",
   "screens": [
    "sell"
@@ -2357,7 +2357,7 @@
   ]
  },
  "snapshot_201.jpg": {
-  "processing_ms": 150,
+  "processing_ms": 147,
   "language": "en",
   "screens": [
    "products_info"
@@ -2814,7 +2814,7 @@
   ]
  },
  "screencapture_after_reset.mp4": {
-  "processing_ms": 35134,
+  "processing_ms": 37573,
   "language": "en",
   "screens": [
    "unknown",
@@ -2832,89 +2832,89 @@
   "warnings": [
    "0.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "1.73 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "12.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods GN 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "13.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods QW 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "21.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods CN .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "12.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods GN 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "13.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods QW 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "21.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods CN .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "31.50 s: city title plate not found; city unknown",
    "33.50 s: city title plate not found; city unknown",
-   "36.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods Qe *'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "39.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GQ. _'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "41.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods (Qa -\"'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "43.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods CN \u2014'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "47.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GQ. ad ;'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "51.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods \u2018CN 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "53.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods Qe .'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "36.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods Qe *'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "39.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GQ. _'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "41.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods (Qa -\"'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "43.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods CN \u2014'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "47.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GQ. ad ;'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "51.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods \u2018CN 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "53.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods Qe .'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "54.50 s: city 'Ba' matches no known city well enough (best score 50.0)",
    "55.73 s: city title plate not found; city unknown",
    "61.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "63.00 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "64.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Alliance', 'vent Ch'; rapidocr read 'Alliance', 'Event Chat')",
-   "77.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Alliance', 'EventCh -'; rapidocr read 'Alliance', 'Event Chat')",
-   "81.73 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'DM', 'Alliance'; rapidocr read 'DM', 'Alliance')",
+   "64.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Alliance', 'vent Ch'; rapidocr read 'Alliance', 'Event Chat')",
+   "77.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Alliance', 'EventCh -'; rapidocr read 'Alliance', 'Event Chat')",
+   "81.73 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'DM', 'Alliance'; rapidocr read 'DM', 'Alliance')",
    "92.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "97.00 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "97.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Tips GN \u201c\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "97.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Tips GN \u201c\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "100.00 s: city 'Cal' matches no known city well enough (best score 60.0)",
-   "106.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods GN -'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "106.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods GN -'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "116.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "127.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods CN 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "127.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods CN 7'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "147.73 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "149.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "150.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "157.00 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "158.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Alliance', 'vent Ch'; rapidocr read 'Alliance', 'Event Chat')",
+   "158.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Alliance', 'vent Ch'; rapidocr read 'Alliance', 'Event Chat')",
    "170.00 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "174.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "176.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "177.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Tips Gu\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "182.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods tN -*'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "177.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Tips Gu\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "182.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods tN -*'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "187.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "191.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods Gre. \u00b0'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "193.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GQ. -'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "191.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods Gre. \u00b0'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "193.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GQ. -'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "195.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "196.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'DM Kingdom', '~\u2014 |'; rapidocr read 'DMKingdom', 'AllianceEvent Cha')",
-   "197.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Alliance', 'vent C'; rapidocr read 'Alliance', 'Event Chat')",
+   "196.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'DM Kingdom', '~\u2014 |'; rapidocr read 'DMKingdom', 'AllianceEvent Cha')",
+   "197.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Alliance', 'vent C'; rapidocr read 'Alliance', 'Event Chat')",
    "200.00 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "200.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "203.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "206.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Tips Ge. \u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "216.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Warehouse', '_ Upgrade'; rapidocr read 'Warehouse', 'Upgrade')",
-   "218.50 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Oo', 'Oo'; rapidocr read 'CLN', 'ST')",
-   "220.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'a', \"ia ' 2\"; rapidocr read 'AN', nothing)",
-   "225.73 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Warehouse', 'Upgrade'; rapidocr read 'Warehouse', 'Upgrade')",
-   "227.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'Warehouse', 'Upgrade'; rapidocr read 'Warehouse', 'Upgrade')",
-   "242.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods CN . }'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "253.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GN i'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "256.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GaN .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "206.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Tips Ge. \u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "216.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Warehouse', '_ Upgrade'; rapidocr read 'Warehouse', 'Upgrade')",
+   "218.50 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Oo', 'Oo'; rapidocr read 'CLN', 'ST')",
+   "220.00 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'a', \"ia ' 2\"; rapidocr read 'AN', nothing)",
+   "225.73 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Warehouse', 'Upgrade'; rapidocr read 'Warehouse', 'Upgrade')",
+   "227.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'Warehouse', 'Upgrade'; rapidocr read 'Warehouse', 'Upgrade')",
+   "242.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods CN . }'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "253.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GN i'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "256.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GaN .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "261.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "262.00 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "263.73 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "266.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "268.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Tes WG,'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "287.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods \u2018ON >'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "287.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods (GN >'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "293.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GN \u201c'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "296.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods GN a'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "268.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Tes WG,'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "287.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods \u2018ON >'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "287.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods (GN >'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "293.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GN \u201c'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "296.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods GN a'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "298.73 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "299.50 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'DM', 'Kingdom'; rapidocr read 'DM', 'Kingdom')",
-   "300.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell (OCR read 'DM', 'Alliance'; rapidocr read 'DM', 'Alliance')",
+   "299.50 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'DM', 'Kingdom'; rapidocr read 'DM', 'Kingdom')",
+   "300.23 s: screen not recognised: no Products Info title bar found; gold button pair found but labels aren't Purchase + Sell in any language (OCR read 'DM', 'Alliance'; rapidocr read 'DM', 'Alliance')",
    "305.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "306.50 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Tips (GH. \u00bb'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "311.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods \u2018GN a'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "311.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods Cc. .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "314.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods \u2018aN \u00b0'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "320.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods (Gr. .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "321.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods (GQr. .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "323.23 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Buy Goods a ~/'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "306.50 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Tips (GH. \u00bb'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
+   "311.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods \u2018GN a'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "311.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods Cc. .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "314.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods \u2018aN \u00b0'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "320.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods (Gr. .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "321.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods (GQr. .'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "323.23 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Buy Goods a ~/'); no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "327.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "330.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
-   "330.73 s: screen not recognised: no title bar reads 'Products Info' (OCR read 'Insufficient items rw \u2019 |'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "330.73 s: screen not recognised: no title bar reads as Products Info in any language (OCR read 'Insufficient items rw \u2019 |'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "331.73 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (1 button-like candidates)",
    "332.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "339.23 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
    "340.50 s: screen not recognised: no Products Info title bar found; no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "346.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read nothing); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
-   "361.00 s: screen not recognised: no title bar reads 'Products Info' (OCR read ': cree 25', 'Be'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)"
+   "346.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read nothing); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)",
+   "361.00 s: screen not recognised: no title bar reads as Products Info in any language (OCR read ': cree 25', 'Be'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)"
   ],
   "readings": [
    {
@@ -4317,21 +4317,21 @@
     "city": null,
     "item": {
      "value": "Peanuts",
-     "raw": "Peanuts",
-     "confidence": 0.99925,
-     "engine": "rapidocr"
+     "raw": "\u00e9anuts",
+     "confidence": 0.7623910522460937,
+     "engine": "tessdata_fast"
     },
     "price": {
      "value": 108,
      "raw": " 108 (98%)",
-     "confidence": 0.99968,
-     "engine": "rapidocr"
+     "confidence": 0.8609093475341797,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
      "value": 98,
      "raw": " 108 (98%)",
-     "confidence": 0.99968,
-     "engine": "rapidocr"
+     "confidence": 0.8609093475341797,
+     "engine": "tessdata_fast"
     },
     "stock": {
      "value": 29675,
@@ -4354,7 +4354,6 @@
      }
     ],
     "warnings": [
-     "engines disagree: tessdata_fast read '\u00e9anuts / Price 108 (98%) / Weight 10', kept rapidocr's 'Peanuts / Price 108 (98%) / Weight 10'",
      "engines disagree: tessdata_fast read '2.', kept rapidocr's '29.675K'"
     ],
     "rejected": true,
@@ -5390,6 +5389,52 @@
     "warnings": [
      "engines disagree: tessdata_fast read 'hol / Price 780 (92%) / Weight 65', kept rapidocr's 'Alcohol / Price 780(92%) / Weight 65'",
      "engines disagree: tessdata_fast read '711K', kept rapidocr's '7.115K'"
+    ],
+    "rejected": true,
+    "reason": "city_unmatched"
+   },
+   {
+    "city": null,
+    "item": {
+     "value": "Peanuts",
+     "raw": "Peanuts",
+     "confidence": 0.9204047393798828,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 108,
+     "raw": " 108 (98%)",
+     "confidence": 0.9577056121826172,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 98,
+     "raw": " 108 (98%)",
+     "confidence": 0.9577056121826172,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 29675,
+     "raw": "29.675K",
+     "confidence": 0.97973,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": 55733,
+      "bbox": [
+       10,
+       893,
+       224,
+       100
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [
+     "engines disagree: tessdata_fast read '29.65', kept rapidocr's '29.675K'"
     ],
     "rejected": true,
     "reason": "city_unmatched"
@@ -10217,15 +10262,567 @@
    }
   ]
  },
+ "german_purchase.jpg": {
+  "processing_ms": 516,
+  "language": "de",
+  "screens": [
+   "purchase"
+  ],
+  "cities": [
+   "Hangzhou"
+  ],
+  "warnings": [],
+  "readings": [
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Leather",
+     "raw": "Leder",
+     "confidence": 0.966671371459961,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 190,
+     "raw": " 190 (95%)",
+     "confidence": 0.9637268829345703,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 95,
+     "raw": " 190 (95%)",
+     "confidence": 0.9637268829345703,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 3570,
+     "raw": "3570",
+     "confidence": 0.9674327850341797,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       727,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Tobacco",
+     "raw": "Tabak",
+     "confidence": 0.965455551147461,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 476,
+     "raw": " 476 (95%)",
+     "confidence": 0.9535465240478516,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 95,
+     "raw": " 476 (95%)",
+     "confidence": 0.9535465240478516,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 1932,
+     "raw": "1932",
+     "confidence": 0.9686186218261719,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       727,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Alcohol",
+     "raw": "Alkohol",
+     "confidence": 0.99983,
+     "engine": "rapidocr"
+    },
+    "price": {
+     "value": 827,
+     "raw": " 827 (97%)",
+     "confidence": 0.96189,
+     "engine": "rapidocr"
+    },
+    "price_pct": {
+     "value": 97,
+     "raw": " 827 (97%)",
+     "confidence": 0.96189,
+     "engine": "rapidocr"
+    },
+    "stock": {
+     "value": 1281,
+     "raw": "1281",
+     "confidence": 0.9676852416992188,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       963,
+       501,
+       214
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Gold",
+     "raw": "Gold |",
+     "confidence": 0.6151863098144531,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 889,
+     "raw": " 889 (99%)",
+     "confidence": 0.9579336547851562,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 99,
+     "raw": " 889 (99%)",
+     "confidence": 0.9579336547851562,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 1260,
+     "raw": "1260",
+     "confidence": 0.9665747833251953,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       963,
+       501,
+       214
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Bananas",
+     "raw": "Bananen ;",
+     "confidence": 0.21520187377929687,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 50,
+     "raw": " 50 (100%)",
+     "confidence": 0.8965618896484375,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 100,
+     "raw": " 50 (100%)",
+     "confidence": 0.8965618896484375,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 9240,
+     "raw": "9240",
+     "confidence": 0.9666039276123047,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       1200,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Medicine",
+     "raw": "Medizin",
+     "confidence": 0.99995,
+     "engine": "rapidocr"
+    },
+    "price": {
+     "value": 151,
+     "raw": " 151 (101%)",
+     "confidence": 0.98364,
+     "engine": "rapidocr"
+    },
+    "price_pct": {
+     "value": 101,
+     "raw": " 151 (101%)",
+     "confidence": 0.98364,
+     "engine": "rapidocr"
+    },
+    "stock": {
+     "value": 4477,
+     "raw": "4477",
+     "confidence": 0.97718,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       1200,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Meat",
+     "raw": "Fleisch",
+     "confidence": 0.9686418914794922,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 92,
+     "raw": " 92 (102%)",
+     "confidence": 0.9513485717773438,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 102,
+     "raw": " 92 (102%)",
+     "confidence": 0.9513485717773438,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 6064,
+     "raw": "6064",
+     "confidence": 0.9608732604980469,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       1436,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Porcelain",
+     "raw": "Porzellan .",
+     "confidence": 0.5377035140991211,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 834,
+     "raw": " 834 (104%)",
+     "confidence": 0.9504225921630859,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 104,
+     "raw": " 834 (104%)",
+     "confidence": 0.9504225921630859,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 1310,
+     "raw": "1310",
+     "confidence": 0.9691732025146484,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       1436,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Dye",
+     "raw": "Farbe",
+     "confidence": 0.9211817169189453,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 318,
+     "raw": " 318 (106%)",
+     "confidence": 0.9629518890380859,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 106,
+     "raw": " 318 (106%)",
+     "confidence": 0.9629518890380859,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 2658,
+     "raw": "2658",
+     "confidence": 0.968141098022461,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       1672,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Fish",
+     "raw": "Fisch",
+     "confidence": 0.9645330810546875,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 75,
+     "raw": " 75 (107%)",
+     "confidence": 0.8812184143066406,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 107,
+     "raw": " 75 (107%)",
+     "confidence": 0.8812184143066406,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 7198,
+     "raw": "7198",
+     "confidence": 0.97832,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       1672,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Paper",
+     "raw": "Papier |",
+     "confidence": 0.715300064086914,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 110,
+     "raw": " 110 (85%)",
+     "confidence": 0.8988233947753906,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 85,
+     "raw": " 110 (85%)",
+     "confidence": 0.8988233947753906,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 0,
+     "raw": null,
+     "confidence": null,
+     "engine": null
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       26,
+       1908,
+       505,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   }
+  ]
+ },
  "sell_goods.jpg": {
-  "processing_ms": 14,
+  "processing_ms": 15,
   "language": null,
   "screens": [
    "unknown"
   ],
   "cities": [],
   "warnings": [
-   "screen not recognised: no title bar reads 'Products Info' (OCR read 'Sell Goods Gr. +\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)"
+   "screen not recognised: no title bar reads as Products Info in any language (OCR read 'Sell Goods Gr. +\u201d'); no pair of gold Purchase/Sell buttons in the bottom band (0 button-like candidates)"
   ],
   "readings": []
  }

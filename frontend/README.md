@@ -445,8 +445,8 @@ in-memory state that follows `api/openapi.yaml`: tokens and roles, problem+json
 errors, cycles and consensus. A request no handler answers fails the test.
 
 - It is seeded with two alliances (`SEED` in `src/fake/seed.ts` has their
-  tokens). The first has the worker's real OCR results for the tracked test media in
-  `worker/tests/imgs`, which are all in English, and for `src/fake/fixtures/sell_goods.jpg`,
+  tokens). The first has the worker's real OCR results for tracked test media in
+  `worker/tests/imgs`, one of them in German and the others in English, and for `src/fake/fixtures/sell_goods.jpg`,
   a frame of the recording without a known screen.
   `src/fake/fixtures/generate_fixtures.py` writes them,
   and the worker's pictures of the recording's frames (`src/fake/fixtures/frames/`).

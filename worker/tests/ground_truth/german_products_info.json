@@ -1,0 +1,71 @@
+{
+  "file": "german_products_info.jpg",
+  "language": "de",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Rio de Janeiro",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Tin",
+          "price": 380,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Tea Leaves",
+          "price": 480,
+          "price_pct": 107
+        }
+      ]
+    },
+    {
+      "city_matched": "Luanda",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Gold",
+          "price": 984,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Firearms",
+          "price": 1196,
+          "price_pct": 109
+        }
+      ]
+    },
+    {
+      "city_matched": "Lisbon",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Firearms",
+          "price": 1172,
+          "price_pct": 107
+        },
+        {
+          "item_matched": "Agate",
+          "price": 1038,
+          "price_pct": 104
+        }
+      ]
+    },
+    {
+      "city_matched": "Seville",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Firearms",
+          "price": 1177,
+          "price_pct": 107
+        }
+      ]
+    },
+    {
+      "city_matched": "Nantes",
+      "partial": true,
+      "goods": []
+    }
+  ]
+}

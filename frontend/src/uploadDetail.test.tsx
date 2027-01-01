@@ -311,7 +311,7 @@ test('the readings of a recording are grouped by city, in the order of the recor
   expect(cardsIn('Added by hand')).toEqual(['Meat in Basrah'])
   expect(cityGroup('Added by hand').queryByRole('button', { name: /^Open the frame/ })).not.toBeInTheDocument()
   // Each reading has one card.
-  expect(screen.getAllByRole('button', { name: / in / })).toHaveLength(132)
+  expect(screen.getAllByRole('button', { name: / in / })).toHaveLength(133)
 })
 
 test('the readings of a screenshot are one list without groups', async () => {

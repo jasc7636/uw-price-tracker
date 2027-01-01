@@ -27,6 +27,7 @@ FILES = [
     IMGS / "Screenshot_20251103-175010.png",
     IMGS / "snapshot_201.jpg",
     IMGS / "screencapture_after_reset.mp4",
+    IMGS / "german_purchase.jpg",
     Path(__file__).with_name("sell_goods.jpg"),
 ]
 
