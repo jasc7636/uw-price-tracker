@@ -4,7 +4,7 @@
 
 **Blocked by:** `.scratch/ocr-languages/issues/08-check-and-roll-out.md` (the language work is finished and checked)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] With only opened cards on the screen, their names and goods are read. The height of a collapsed card is no longer taken from an opened one.
 - [x] An opened card at the top of the list has its name, if that is visible.
@@ -62,7 +62,7 @@ The second fix alone brings back Firearms in Nantes, but not Paper. Both are nee
 
 Done on 2027-01-01. The rules are in the worker's README, "Products Info: cards, names and cells".
 
-- **Still open:** the user has to look at the five new images and their labels. Nothing is committed before that.
+- **The five new images** were shown to the user before the commit. Player names and portraits are painted over in the colour of the box around them.
 - **The ten recordings** have 522 accepted readings instead of 286. None is lost, and no price differs between the recordings. All other tracked images and the real recording give exactly the same documents.
 
 | Recording | Accepted before | After | Rejected before | After |
