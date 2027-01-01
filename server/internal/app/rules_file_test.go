@@ -39,6 +39,18 @@ func sharedRules(t *testing.T, changes map[string]any) string {
 	return string(out)
 }
 
+// sharedLanguages returns the languages of the shared rules file: English, then German.
+func sharedLanguages(t *testing.T) []map[string]any {
+	t.Helper()
+	var doc struct {
+		Languages []map[string]any `json:"languages"`
+	}
+	if err := json.Unmarshal([]byte(sharedRules(t, nil)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Languages
+}
+
 // unknownPorcelainRules writes the shared rules file with Porcelain's weight
 // and base price unknown (null) and returns its path.
 func unknownPorcelainRules(t *testing.T) string {
@@ -71,7 +83,7 @@ func TestTheServerRefusesARulesFileThatViolatesItsSchema(t *testing.T) {
 		"not JSON":            "{",
 		"misspelt key":        sharedRules(t, map[string]any{"price_pct": map[string]any{"min": 85, "maks": 110}}),
 		"unknown price check": sharedRules(t, map[string]any{"price_check": "tolerance"}),
-		"good listed twice":   sharedRules(t, map[string]any{"items": []any{dye, dye}}),
+		"good listed twice":   sharedRules(t, map[string]any{"items": []any{dye, dye}, "languages": sharedLanguages(t)[:1]}),
 		"no languages":        sharedRules(t, map[string]any{"languages": []any{}}),
 		"range the wrong way": sharedRules(t, map[string]any{"stock": map[string]any{"min": 10, "max": 1}}),
 	} {
@@ -83,6 +95,46 @@ func TestTheServerRefusesARulesFileThatViolatesItsSchema(t *testing.T) {
 	}
 	if err := startWithRules(t, sharedRules(t, nil)); err != nil {
 		t.Errorf("starting with the shared rules file: %v", err)
+	}
+}
+
+func TestTheServerRefusesARulesFileWithWrongNamesInALanguage(t *testing.T) {
+	// german returns the languages with a name in German changed, or removed if shown is nil.
+	german := func(kind, name string, shown any) []map[string]any {
+		languages := sharedLanguages(t)[:2]
+		names := languages[1][kind].(map[string]any)
+		if names[name] = shown; shown == nil {
+			delete(names, name)
+		}
+		return languages
+	}
+	withoutItems := sharedLanguages(t)[:2]
+	delete(withoutItems[1], "items")
+	named := sharedLanguages(t)[:2]
+	named[0]["cities"] = named[1]["cities"]
+	twice := append(sharedLanguages(t)[:2], sharedLanguages(t)[1])
+
+	for name, tc := range map[string]struct {
+		languages []map[string]any
+		want      string
+	}{
+		"city missing":          {german("cities", "Hamburg", nil), `languages[1].cities: German has no name for "Hamburg"`},
+		"good missing":          {german("items", "Agate", nil), `languages[1].items: German has no name for "Agate"`},
+		"unknown city":          {german("cities", "Atlantis", "Atlantis"), `languages[1].cities: German has a name for "Atlantis", which isn't in cities`},
+		"unknown good":          {german("items", "Rum", "Rum"), `languages[1].items: German has a name for "Rum", which isn't in items`},
+		"same name":             {german("items", "Gold", "Perlen"), `languages[1].items: "Gold" and "Pearls" have the same name in German: "Perlen" and "Perlen"`},
+		"same but for accents":  {german("items", "Gold", "pérlen"), `languages[1].items: "Gold" and "Pearls" have the same name in German: "pérlen" and "Perlen"`},
+		"same but for a stroke": {german("cities", "Edo", "Łondon"), `languages[1].cities: "London" and "Edo" have the same name in German: "London" and "Łondon"`},
+		"no goods":              {withoutItems, `missing property 'items'`},
+		"English with names":    {named, `languages[0].cities: English has no names of its own, they are in cities`},
+		"language listed twice": {twice, `languages: the code "de" is listed twice`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := startWithRules(t, sharedRules(t, map[string]any{"languages": tc.languages}))
+			if err == nil || !strings.Contains(err.Error(), "rules file") || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("starting: %v, want an error with %q", err, tc.want)
+			}
+		})
 	}
 }
 

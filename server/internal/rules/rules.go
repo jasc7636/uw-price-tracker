@@ -18,8 +18,12 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 //go:embed rules.json
@@ -81,7 +85,20 @@ type file struct {
 	PriceCheck         string  `json:"price_check"`
 	Stock              Range   `json:"stock"`
 	NameMatchThreshold float64 `json:"name_match_threshold"`
+	// Only checked here: the worker reads the game with them.
+	Languages []language `json:"languages"`
 }
+
+// language is a language of the game, with what it calls each city and good,
+// by their canonical names. English has none: the canonical names are its own.
+type language struct {
+	Code   string            `json:"code"`
+	Name   string            `json:"name"`
+	Cities map[string]string `json:"cities"`
+	Items  map[string]string `json:"items"`
+}
+
+const english = "en"
 
 // Load reads and checks the rules file at path, or the embedded copy when
 // path is empty. The error names the file and every problem found.
@@ -118,7 +135,8 @@ func parse(data []byte) (*Rules, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, err
 	}
-	// What the schema can't express: unique item names, ranges in order.
+	// What the schema can't express: unique item names, ranges in order, and
+	// complete languages.
 	var problems []error
 	r := &Rules{
 		Cities:             f.Cities,
@@ -139,10 +157,91 @@ func parse(data []byte) (*Rules, error) {
 			problems = append(problems, fmt.Errorf("%s: min %d is above max %d", name, rg.Min, rg.Max))
 		}
 	}
+	problems = append(problems, f.languageProblems()...)
 	if err := errors.Join(problems...); err != nil {
 		return nil, err
 	}
 	return r, nil
+}
+
+// languageProblems returns what is wrong with the languages: a code that
+// occurs twice, and names that are missing, belong to nothing, or are those of
+// two cities or goods. The worker checks the same (rules.py).
+func (f *file) languageProblems() []error {
+	var problems []error
+	items := make([]string, len(f.Items))
+	for i, it := range f.Items {
+		items[i] = it.Name
+	}
+	codes := map[string]int{}
+	for i, l := range f.Languages {
+		if codes[l.Code]++; codes[l.Code] == 2 {
+			problems = append(problems, fmt.Errorf("languages: the code %q is listed twice", l.Code))
+		}
+		for _, k := range []struct {
+			kind      string
+			canonical []string
+			names     map[string]string
+		}{{"cities", f.Cities, l.Cities}, {"items", items, l.Items}} {
+			place, names := fmt.Sprintf("languages[%d].%s", i, k.kind), k.names
+			if l.Code == english {
+				if names != nil {
+					problems = append(problems, fmt.Errorf("%s: %s has no names of its own, they are in %s", place, l.Name, k.kind))
+				}
+				place, names = k.kind, make(map[string]string, len(k.canonical))
+				for _, name := range k.canonical {
+					names[name] = name
+				}
+			}
+			for _, problem := range nameProblems(l.Name, k.kind, k.canonical, names) {
+				problems = append(problems, fmt.Errorf("%s: %s", place, problem))
+			}
+		}
+	}
+	return problems
+}
+
+// nameProblems checks the names of the cities or goods (kind) in a language
+// against the canonical ones.
+func nameProblems(language, kind string, canonical []string, names map[string]string) []string {
+	var problems []string
+	first := map[string]string{} // the canonical name by the compared one
+	for _, name := range canonical {
+		shown, ok := names[name]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("%s has no name for %q", language, name))
+			continue
+		}
+		other, taken := first[compared(shown)]
+		if taken && other != name {
+			problems = append(problems, fmt.Sprintf("%q and %q have the same name in %s: %q and %q",
+				other, name, language, names[other], shown))
+			continue
+		}
+		first[compared(shown)] = name
+	}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if !slices.Contains(canonical, name) {
+			problems = append(problems, fmt.Sprintf("%s has a name for %q, which isn't in %s", language, name, kind))
+		}
+	}
+	return problems
+}
+
+// plain are the letters that Unicode doesn't take for accented forms of
+// another, and typographic apostrophes.
+var plain = strings.NewReplacer("ł", "l", "ı", "i", "’", "'", "‘", "'", "`", "'")
+
+// compared returns a name as the worker compares it with what it read (text.py):
+// case-folded, without accents, and with single spaces.
+func compared(name string) string {
+	letters := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(cases.Fold().String(name)))
+	return strings.Join(strings.Fields(plain.Replace(letters)), " ")
 }
 
 func compileSchema() (*jsonschema.Schema, error) {

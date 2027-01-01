@@ -267,7 +267,7 @@ If `MONITOR_DB_PASSWORD` is set, the server also creates the role `uw_monitor` a
 
 ## Rules file
 
-The game data comes from the shared rules file [`../rules/rules.json`](../rules/rules.json). The server builds in a copy of it and of its schema (`internal/rules/`; a test fails while the copies differ, and the image copies the shared files over them). `RULES_FILE` names another rules file. At startup the file is checked against the built-in schema, and for what the schema can't express (each good listed once, ranges in order); a file that fails stops the server with the problems. Its `languages` are for the worker and the web app; the server only checks their form.
+The game data comes from the shared rules file [`../rules/rules.json`](../rules/rules.json). The server builds in a copy of it and of its schema (`internal/rules/`; a test fails while the copies differ, and the image copies the shared files over them). `RULES_FILE` names another rules file. At startup the file is checked against the built-in schema, and for what the schema can't express (each good listed once, ranges in order, no language listed twice, and each language with a name of its own for every city and good, accents ignored); a file that fails stops the server with the problems. Its `languages` are for the worker and the web app; the server only checks them.
 
 ## Operator commands
 

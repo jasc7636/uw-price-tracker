@@ -5,7 +5,7 @@ Every function takes the ``Rules`` to check against, by default ``default_rules(
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -13,6 +13,7 @@ from rapidfuzz import fuzz, process
 
 from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.rules import ItemInfo, Rules, default_rules
+from uncharted_waters_ocr.text import normalise
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,28 +27,25 @@ class NameMatch:
     """The best score (0-100) even when nothing is matched; None when there was nothing to match."""
 
 
-def normalise(text: str) -> str:
-    """Case-folded, typographic apostrophes made straight, whitespace collapsed."""
-    text = text.replace("’", "'").replace("‘", "'").replace("`", "'")
-    return " ".join(text.casefold().split())
+def match_name(raw: str | None, names: Mapping[str, str], threshold: float) -> NameMatch:
+    """Match ``raw`` against ``names`` by edit-distance similarity, and give the canonical name.
 
-
-def match_name(raw: str | None, names: Sequence[str], threshold: float) -> NameMatch:
-    """Match ``raw`` against ``names`` by normalised edit-distance similarity."""
-    if raw is None or not normalise(raw):
+    ``names`` are those of a language, normalised, by their canonical names (see ``Language``).
+    """
+    if raw is None or not (wanted := normalise(raw)):
         return NameMatch(None, None)
-    best = process.extractOne(raw, names, scorer=fuzz.ratio, processor=normalise)
+    best = process.extractOne(wanted, names, scorer=fuzz.ratio)
     if best is None:
         return NameMatch(None, None)
-    name, score, _ = best
+    _, score, name = best
     # Threshold on the exact score; rounding is for the output only.
     return NameMatch(name if score >= threshold else None, round(float(score), 1))
 
 
 def match_city(raw: str | None, rules: Rules | None = None) -> NameMatch:
-    """Match an OCR read of a city name against the rules' cities."""
+    """Match an OCR read of a city name against the cities' names in the rules' language."""
     rules = default_rules() if rules is None else rules
-    return match_name(raw, rules.cities, rules.name_match_threshold)
+    return match_name(raw, rules.language.cities, rules.name_match_threshold)
 
 
 CUT_OFF_ENDING = r"[.…]+"
@@ -59,7 +57,7 @@ _MIN_VISIBLE_LETTERS = 3
 
 
 def match_item(raw: str | None, rules: Rules | None = None) -> NameMatch:
-    """Match an OCR read of a good's name against the rules' goods.
+    """Match an OCR read of a good's name against the goods' names in the rules' language.
 
     A name that ends in "…" or in full stops is cut off: its visible part has to fit the
     beginning of exactly one good. Each name is compared up to the length of that part; a
@@ -70,7 +68,7 @@ def match_item(raw: str | None, rules: Rules | None = None) -> NameMatch:
     before the full stop tells that it is a speck, as in "Fish ."; without one, none is matched.
     """
     rules = default_rules() if rules is None else rules
-    names, threshold = tuple(rules.items), rules.name_match_threshold
+    names, threshold = rules.language.items, rules.name_match_threshold
     ending = _CUT_OFF.search(raw) if raw is not None else None
     if raw is None or ending is None:
         return match_name(raw, names, threshold)
@@ -81,10 +79,9 @@ def match_item(raw: str | None, rules: Rules | None = None) -> NameMatch:
         # One or two letters are only enough for a good whose full name they are.
         return full if may_be_full and full.score == 100 else NameMatch(None, full.score)
 
-    known = {name: normalise(name) for name in names}
-    scores = {name: fuzz.ratio(visible, n[: len(visible)]) for name, n in known.items() if len(n) >= len(visible)}
+    scores = {name: fuzz.ratio(visible, n[: len(visible)]) for name, n in names.items() if len(n) >= len(visible)}
     if may_be_full and full.matched is not None:
-        exact = fuzz.ratio(visible, known[full.matched])
+        exact = fuzz.ratio(visible, names[full.matched])
         others = max((score for name, score in scores.items() if name != full.matched), default=0.0)
         if exact > others or (exact == others and ending[1]):
             return NameMatch(full.matched, round(max(exact, scores.get(full.matched, 0.0)), 1))

@@ -48,9 +48,6 @@ icon isn't white, and the stat numbers further right are well beyond this."""
 _MIN_GLYPHS = 2
 """The shortest city name, "Edo", has 3 letters; one stray blob isn't a name."""
 
-CITY_ALLOWLIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .'’"
-"""Characters a city name can contain."""
-
 
 def find_title_plate(image: Image) -> Box | None:
     """The box around the city name on a market screen, in full-image pixels; None if not found."""
@@ -74,8 +71,8 @@ def find_title_plate(image: Image) -> Box | None:
     return None
 
 
-def read_title_plate(image: Image, plate: Box, engine: OcrEngine) -> TextLine | None:
-    """Read the city name inside ``plate`` (as found by ``find_title_plate``).
+def read_title_plate(image: Image, plate: Box, engine: OcrEngine, characters: str) -> TextLine | None:
+    """Read the city name inside ``plate`` (as found by ``find_title_plate``), which has only ``characters``.
 
     The name starts at the screen's left edge, so it's read from there: in small or
     compressed images the first letters may not be bright enough to be found as glyphs,
@@ -85,7 +82,7 @@ def read_title_plate(image: Image, plate: Box, engine: OcrEngine) -> TextLine | 
     height, width = image.shape[:2]
     top, bottom = max(plate.y - pad, 0), min(plate.y + plate.height + pad, height)
     left, right = 0, min(plate.x + plate.width + pad, width)
-    return engine.read_line(image[top:bottom, left:right], CITY_ALLOWLIST)
+    return engine.read_line(image[top:bottom, left:right], characters)
 
 
 def _chain_from(start: Box, glyphs: list[Box]) -> list[Box]:

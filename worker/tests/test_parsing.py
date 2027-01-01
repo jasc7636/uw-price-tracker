@@ -1,14 +1,15 @@
 """Seam B: OCR text lines of a market card's text area in, typed card fields out; no engine needed."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from conftest import bundled_rules_data, write_rules
+from conftest import LANGUAGES, bundled_rules_data, shown_names, without_accents, write_rules
 
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.parsing import market_card_from_lines, parse_stock
-from uncharted_waters_ocr.rules import load_rules
+from uncharted_waters_ocr.rules import default_rules, load_rules
 
 ROW_HEIGHT = 30
 
@@ -411,7 +412,7 @@ def test_stock_at_the_edges_of_the_display_format(text: str, stock: int) -> None
 
 
 def test_lines_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None:
-    (english,) = bundled_rules_data()["languages"]
+    english, *_ = bundled_rules_data()["languages"]
     labels = english["labels"] | {"price": "Kosten", "weight": "Gewicht"}
     rules = load_rules(write_rules(tmp_path, languages=[english | {"labels": labels}]))
 
@@ -422,8 +423,23 @@ def test_lines_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None
     assert (card.price, card.price_pct, card.weight) == (1222, 102, 80)
 
 
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_a_card_is_read_in_every_language(language: dict[str, Any]) -> None:
+    rules = default_rules().in_language(language["code"])
+    labels = language["labels"]
+    dye = shown_names(language, "items")["Dye"]
+
+    # The weight comes first, so that only the labels tell the two apart.
+    lines = (dye, f"{labels['weight']} 20", f"{labels['price']} 319 (106%)")
+    for texts in (lines, [without_accents(line) for line in lines]):
+        card = market_card_from_lines(rows(*texts), rules=rules)
+
+        assert card is not None
+        assert (card.item_raw, card.item_matched, card.price, card.price_pct, card.weight) == (texts[0], "Dye", 319, 106, 20)
+
+
 def test_a_profit_without_a_known_label_is_recognised_by_its_form(tmp_path: Path) -> None:
-    (english,) = bundled_rules_data()["languages"]
+    english, *_ = bundled_rules_data()["languages"]
     del english["labels"]["profit"]
     rules = load_rules(write_rules(tmp_path, languages=[english]))
 

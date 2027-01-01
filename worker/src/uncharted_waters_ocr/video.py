@@ -14,8 +14,8 @@ hold one frame for seconds, is sampled as often as any other.
 Two images differ by the share of thumbnail pixels whose grey level changed noticeably.
 Small changes (a timer ticking) don't count, a list scrolled by a single row does. The
 selection runs on thumbnails only; ``read_frames`` decodes the video again and returns the
-chosen frames one by one, so that no more than one full-size frame is held at a time. It is
-called twice: to read the frames, and to interpret what was read.
+chosen frames one by one, so that only the frames the caller keeps are held in full size. It is
+called once, or twice for a recording whose language isn't clear soon enough.
 """
 
 import math

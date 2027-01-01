@@ -1,12 +1,22 @@
 """Seam B: the game data comes from the shared rules file, checked against its JSON Schema."""
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from conftest import REPO_ROOT, bundled_rules_data, write_rules
 
-from uncharted_waters_ocr.rules import BUNDLED_RULES, BUNDLED_SCHEMA, ItemInfo, Labels, Range, RulesError, load_rules
+from uncharted_waters_ocr.rules import (
+    BUNDLED_RULES,
+    BUNDLED_SCHEMA,
+    ItemInfo,
+    Labels,
+    Language,
+    Range,
+    RulesError,
+    load_rules,
+)
 
 SPEC_ITEMS = {
     "Agate": (100, 1000), "Alcohol": (65, 850), "Bananas": (4, 50), "Carpets": (30, 400),
@@ -48,7 +58,7 @@ def test_bundled_rules_hold_the_limits() -> None:
 
 
 def test_bundled_rules_hold_english_with_its_labels() -> None:
-    (english,) = load_rules().languages
+    english, *_ = load_rules().languages
 
     assert (english.code, english.name) == ("en", "English")
     assert english.labels == Labels(
@@ -63,8 +73,99 @@ def test_bundled_rules_hold_english_with_its_labels() -> None:
     )
 
 
+def names_shown(language: Language) -> dict[str, str]:
+    """The language's names of cities and goods by their canonical names, as they are compared: see ``normalise``."""
+    return {**language.cities, **language.items}
+
+
+def test_bundled_rules_hold_german_with_its_names() -> None:
+    (german,) = [language for language in load_rules().languages if language.code == "de"]
+
+    assert german.name == "German"
+    assert (german.labels.products_info, german.labels.purchase, german.labels.sell) == ("Produktinfo", "Kaufen", "Verkaufen")
+    names = names_shown(german)
+    assert (names["Panama City"], names["Athens"]) == ("panama-stadt", "athen")
+    assert (names["Agate"], names["Peanuts"], names["Tea Leaves"]) == ("achat", "erdnusse", "tee")
+
+
+def test_every_language_has_every_city_and_good() -> None:
+    rules = load_rules()
+
+    for language in rules.languages:
+        assert set(language.cities) == set(rules.cities) and set(language.items) == set(rules.items), language.name
+
+
+def test_the_english_names_are_the_canonical_ones() -> None:
+    english, *_ = load_rules().languages
+
+    assert names_shown(english)["Rio de Janeiro"] == "rio de janeiro"
+    assert names_shown(english)["Agate"] == "agate"
+
+
+def test_rules_are_english_until_another_language_is_chosen() -> None:
+    rules = load_rules()
+
+    assert rules.language.code == "en"
+    assert rules.in_language("de").language.name == "German"
+
+
+def _german() -> dict[str, Any]:
+    (german,) = [language for language in bundled_rules_data()["languages"] if language["code"] == "de"]
+    return cast(dict[str, Any], german)
+
+
+@pytest.mark.parametrize(
+    ("kind", "changes", "expected"),
+    [
+        ("cities", {"Hamburg": None}, r"$.languages[1].cities: German has no name for 'Hamburg'"),
+        ("items", {"Agate": None}, r"$.languages[1].items: German has no name for 'Agate'"),
+        ("cities", {"Atlantis": "Atlantis"}, r"$.languages[1].cities: German has a name for 'Atlantis', which isn't in $.cities"),
+        ("items", {"Rum": "Rum"}, r"$.languages[1].items: German has a name for 'Rum', which isn't in $.items"),
+        ("items", {"Gold": "Perlen"}, r"$.languages[1].items: 'Gold' and 'Pearls' have the same name in German: 'Perlen'"),
+        ("items", {"Gold": "pérlen"}, r"$.languages[1].items: 'Gold' and 'Pearls' have the same name in German: 'pérlen' and 'Perlen'"),
+        ("cities", {"Edo": "Łondon"}, r"$.languages[1].cities: 'London' and 'Edo' have the same name in German: 'London' and 'Łondon'"),
+    ],
+    ids=["city-missing", "good-missing", "unknown-city", "unknown-good", "same-name", "same-but-for-accents", "l-with-stroke"],
+)  # fmt: skip
+def test_wrong_names_of_a_language_are_refused(
+    tmp_path: Path, kind: str, changes: dict[str, str | None], expected: str
+) -> None:
+    english, *_ = bundled_rules_data()["languages"]
+    german = _german()
+    german[kind] = {name: shown for name, shown in (german[kind] | changes).items() if shown is not None}
+
+    with pytest.raises(RulesError) as raised:
+        load_rules(write_rules(tmp_path, languages=[english, german]))
+
+    assert [line for line in str(raised.value).splitlines()[1:]] == [f"- {expected}"]
+
+
+def test_english_cities_that_differ_only_in_accents_are_refused(tmp_path: Path) -> None:
+    with pytest.raises(RulesError, match=r"\$\.cities: 'Edo' and 'Édo' have the same name in English"):
+        load_rules(write_rules(tmp_path, cities=["Edo", "Édo"]))
+
+
+def test_a_language_listed_twice_is_refused(tmp_path: Path) -> None:
+    english, *_ = bundled_rules_data()["languages"]
+
+    with pytest.raises(RulesError, match=r"\$\.languages: the code 'de' is listed twice"):
+        load_rules(write_rules(tmp_path, languages=[english, _german(), _german() | {"name": "Austrian"}]))
+
+
+@pytest.mark.parametrize("kind", ["cities", "items"])
+def test_only_english_has_no_names_of_its_own(tmp_path: Path, kind: str) -> None:
+    english, *_ = bundled_rules_data()["languages"]
+    german = _german()
+    names = german.pop(kind)
+
+    with pytest.raises(RulesError, match=rf"\$\.languages\[1\]: '{kind}' is a required property"):
+        load_rules(write_rules(tmp_path / "german", languages=[english, german]))
+    with pytest.raises(RulesError, match=rf"\$\.languages\[0\]\.{kind}"):
+        load_rules(write_rules(tmp_path / "english", languages=[english | {kind: names}]))
+
+
 def test_language_without_a_label_for_the_profit_is_loaded(tmp_path: Path) -> None:
-    (english,) = bundled_rules_data()["languages"]
+    english, *_ = bundled_rules_data()["languages"]
     del english["labels"]["profit"]
 
     (language,) = load_rules(write_rules(tmp_path, languages=[english])).languages
@@ -73,7 +174,7 @@ def test_language_without_a_label_for_the_profit_is_loaded(tmp_path: Path) -> No
 
 
 def test_language_without_another_label_is_refused(tmp_path: Path) -> None:
-    (english,) = bundled_rules_data()["languages"]
+    english, *_ = bundled_rules_data()["languages"]
     del english["labels"]["sell"]
 
     with pytest.raises(RulesError, match=r"\$\.languages\[0\]\.labels: 'sell' is a required property"):

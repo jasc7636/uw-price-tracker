@@ -9,7 +9,7 @@ A trace of an upload goes on in the worker like this::
         load, classify, segment, ocr, fallback
       read frame         videos only, one per frame that is read
         classify, segment, ocr, fallback
-      interpret frame    videos only, one per frame, after the last one was read
+      interpret frame    videos only, one per frame, at once or when the language is known
         ocr, fallback
       save result
 

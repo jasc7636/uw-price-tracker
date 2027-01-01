@@ -28,9 +28,9 @@ The cities, the goods with their weights and base prices, the plausible percenta
 
 - The package ships a copy of both files in `src/uncharted_waters_ocr/data/` as its default, so the CLI and the tests work without configuration. After editing the shared file, copy it there too: a test fails while the copies differ. The Docker image copies the shared files over the bundled ones.
 - `RULES_FILE=/path/to/rules.json` makes the CLI use another rules file. The schema always comes from the package.
-- A rules file that doesn't match the schema (or lists a good twice, or has a range whose min is above its max) stops the CLI at startup with exit code 2 and every problem found.
+- A rules file that doesn't match the schema (or lists a good twice, has a range whose min is above its max, or has a language with incomplete or unclear names, see "Languages") stops the CLI at startup with exit code 2 and every problem found.
 - A `null` weight or base price skips the check that needs it. Every good is known at the moment; Porcelain (weight 57, base price 800) was read off the screenshots later than the others.
-- `languages` has one entry so far, English: its code, its English name, and the labels the worker looks for (the popup's title, the market's two buttons, the words in front of price, profit and weight, and the popup's "Specialties" and "Shareable goods"). None of them are in the code. `profit` may be left out: the profit line is then recognised by its form. The cities and goods have their English names.
+- `languages` has the languages of the game that the worker reads, at the moment English and German; see "Languages".
 - Stock: the game shows 1 to 99999 as a number and "Sold out" for 0, so a stock outside 1-99999 gets a warning, except 0 on a sold-out card.
 - Price check `rounded_pct`: a price is consistent when `price × 100 ÷ base price` is at most 0.51 away from the percentage read. The game shows the percentage rounded, and every labelled example reading passes. An exact half fits both percentages beside it: most are shown rounded up (`876` of 800 as 110%), but `812` of 800 as 101%, probably because the game calculates with floating-point numbers. With the current base prices, no price other than the exact halves fits two percentages. The server checks the same.
 - `python scripts/check_rules_contract.py` checks that the `City`, `Item` and `Language` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities, goods and language codes (and their order). CI runs it.
@@ -40,7 +40,7 @@ The cities, the goods with their weights and base prices, the plausible percenta
 The worker turns one uploaded file into one result document, the JSON it will hand to the database's `complete_job`. It's defined by the shared JSON Schema [`../api/result-document.schema.json`](../api/result-document.schema.json), which the server validates it against. The package bundles a copy in `src/uncharted_waters_ocr/data/` (a test fails while the copies differ; the Docker image copies the shared file over it).
 
 - `ObservationProcessor(Pipeline(engine)).process(path)` returns the `document` of one image or video, and for a video the `pictures` of its frames (see "Screen recordings"). The document has `processing_ms`, the `language`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
-- `language` is the code of the language the game was read in, as in the rules file, or null when no frame shows a known screen. That is always `en` or null for now. It is one value for the whole upload, also for a video. The CLI's records have it per image.
+- `language` is the code of the language the game was read in, as in the rules file, or null when no frame shows a known screen. It is one value for the whole upload, also for a video (see "Languages"). The CLI's records have it per image. Names in `value` are always the English ones, and `raw` is the text as it was read.
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
 - Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read (see "Sold out").
@@ -62,14 +62,49 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 
 ## Two steps: reading, then interpreting
 
-The worker first reads the text of a whole upload, and only then makes values of it (`uncharted_waters_ocr/pipeline.py`). So what all frames of a recording say can be known before the first name is matched. This is a preparation for other languages: the language is to be decided there, once per upload.
+The worker first reads the text of an image, and then makes values of it (`uncharted_waters_ocr/pipeline.py`). In between, the language of the upload is found out (see "Languages"), because the second step only compares names with those of one language.
 
-1. **Reading,** `Pipeline.read(image)`: finds out which screen the image shows, finds its parts, and reads each part with the first engine. The result is an `ImageText` (`uncharted_waters_ocr/image_text.py`). It has only boxes and lines of text, and nothing of the image, so those of all frames fit in memory. What is decided by colour is decided here too, such as whether a good is sold out.
-2. **Interpreting,** `Pipeline.interpret(text, image)`: matches the names, takes the numbers from the text and checks them. Where the text makes no sense, the fallback engine reads that part of the image again (see "Engine fallback"). That is why this step needs the image once more.
+1. **Reading,** `Pipeline.read(image)`: finds out which screen the image shows, finds its parts, and reads each part with the first engine. The result is an `ImageText` (`uncharted_waters_ocr/image_text.py`). It has only boxes and lines of text, and nothing of the image. What is decided by colour is decided here too, such as whether a good is sold out.
+2. **Interpreting,** `Pipeline.interpret(text, image, language)`: matches the names, takes the numbers from the text and checks them. Where the text makes no sense, the fallback engine reads that part of the image again (see "Engine fallback"). That is why this step needs the image once more.
 
-- **For a recording,** `ObservationProcessor` reads all chosen frames first and then interprets one after the other. In between, in `_read_video`, the text of all frames is known. The video is decoded once more for the second step, so that no more than one full-size frame is in memory at a time.
+- **For a recording,** `ObservationProcessor` reads frames until the language is clear. Then it interprets those, and from there on reads and interprets each frame in one go. Which frames are kept until then is described in "Languages".
 - **For a single image,** `Pipeline.process` does both steps, for uploads and for the command-line tool.
-- **The screen's own labels** are the exception: the popup's title and the market's two buttons are matched in the first step, because the screen decides what there is to read. The fallback engine may read the two buttons again there.
+- **The screen's own labels** are the exception: the popup's title and the market's two buttons are matched in the first step, with those of every language, because the screen decides what there is to read. The fallback engine may read the two buttons again there.
+
+## Languages
+
+The worker reads the game in the languages of the rules file. An upload has one language, which the worker finds out from the text.
+
+- **In the rules file,** each entry of `languages` has a code, an English name, and the labels the worker looks for: the popup's title, the market's two buttons, the words in front of price, profit and weight, and the popup's "Specialties" and "Shareable goods". None of them are in the code. `profit` may be left out: the profit line is then recognised by its form. `cities` and `items` say what the language calls each city and good. English doesn't have them, since the rules file's own names are the English ones.
+- **Checks at startup:** a language must have a name for every city and good, and none for others. No two cities and no two goods of a language may have the same name, and no code may be listed twice. The server checks the same.
+- **Accents and case are ignored** when names and labels are compared, on both sides (`uncharted_waters_ocr/text.py`). The engines often miss accents. This includes letters such as `ł` and `ı`, which Unicode doesn't treat as accented.
+- **Screens** are recognised by the labels of all languages. Both market buttons must fit the same language. One is enough when the other reads as no label at all.
+- **"Specialties" and "Shareable goods"** cells give no reading in any language, also when the label is broken into several lines or within a word.
+
+### How the language is decided
+
+This is in `uncharted_waters_ocr/language.py`, for every upload in the same way:
+
+- **The score** of a language is the sum of how well its labels, cities and goods fit the text, each at most 1. Each counts once, with its best fit, however many frames show it. Only images with a known screen count.
+- **A language is clear** as soon as it leads the second-best one by 3. Later frames don't change it.
+- **If none gets that far,** the best score of the whole upload decides. A tie goes to English, or else to the language that comes first in the rules file.
+- **A word can be a good in one language and none in another:** `Achat` is Agate in German, but no good in English. So a name is only compared with those of the upload's language.
+
+**Measured** with all eleven planned languages in the rules file, on thirteen recordings (ten languages, and three in English). Started at each of their 245 frames with a known screen, none got a wrong language. It was clear after at most 6 frames. With a lead of 0.5, two starts would have given a wrong one, with 1 none. With 4, two starts near the end of a recording would never have got a clear one.
+
+### Frames that are kept until then
+
+- **Up to 12 frames** of a recording wait in memory in full size until the language is clear (`KEPT_FRAMES` in `observation.py`). At 1080×2340 that is at most about 91 MB. In the measured recordings, at most 6 frames were needed.
+- **Frames without a known screen** aren't kept and don't count, since there is nothing to interpret.
+- **Once the language is clear,** the kept frames are interpreted. After that, only one full-size frame is in memory.
+- **If it isn't clear within those 12,** only the text of the following frames is kept until it is. These frames are then decoded once more, up to the last one that is needed.
+
+### Adding a language
+
+1. Add its entry to `languages` in [`../rules/rules.json`](../rules/rules.json), with the labels and all names as the game shows them. Copy the file to `src/uncharted_waters_ocr/data/` and `../server/internal/rules/`. No code has to be changed.
+2. Add its code to the `Language` enum in [`../api/openapi.yaml`](../api/openapi.yaml), at the same place in the order. Generate the API code again (`go generate ./...` in `server/`, `npm run gen:api` in `frontend/`).
+3. Run the tests. Those for labels and "Specialties" cells run for every language in the rules file.
+4. Check with real screenshots and recordings that the language is recognised and every name is read. Test images go to `tests/imgs`, without player names, and their hand-labelled ground truth, which names the `language`, to `tests/ground_truth`. The engines' models must be able to read its letters: both have only been tried with Latin ones.
 
 ## Names that are cut off
 
@@ -108,7 +143,7 @@ Measured on the tracked test images, against `tessdata_fast` alone: stock 59/60 
 
 A file ending in `.mp4` or `.mov` (the server names media files by their detected type) is a screen recording. It goes through frame selection, then the Pipeline's two steps for the chosen frames, then merging (`uncharted_waters_ocr/video.py`, `merging.py`).
 
-- **Decoding:** OpenCV's bundled FFmpeg (in `opencv-python-headless`; no system FFmpeg, no PyAV). Checked in the Docker image with OpenCV 5.1: iPhone-style HEVC `.mov` (`hvc1`, 8- and 10-bit) and Android-style H.264 `.mp4` decode, and rotation metadata is applied, with the same pixels as FFmpeg's own decoder (the test files were made with FFmpeg 8.1 in a throwaway container; none is checked in). The video is decoded three times: to choose frames on small thumbnails, to read the chosen frames, and to interpret them. So no more than one full-size frame is held at a time. Decoding is cheap next to OCR: a few milliseconds per 1080×2340 frame, against a few hundred per frame read.
+- **Decoding:** OpenCV's bundled FFmpeg (in `opencv-python-headless`; no system FFmpeg, no PyAV). Checked in the Docker image with OpenCV 5.1: iPhone-style HEVC `.mov` (`hvc1`, 8- and 10-bit) and Android-style H.264 `.mp4` decode, and rotation metadata is applied, with the same pixels as FFmpeg's own decoder (the test files were made with FFmpeg 8.1 in a throwaway container; none is checked in). The video is decoded twice: to choose frames on small thumbnails, and to read and interpret the chosen ones. Only if the language isn't clear soon enough, some are decoded a third time (see "Languages"). Decoding is cheap next to OCR: a few milliseconds per 1080×2340 frame, against a few hundred per frame read.
 - **Samples:** `VIDEO_SAMPLE_FPS` (default 4) times per second, the frame shown at that moment. Phones record at a variable frame rate and may hold one frame through a whole still moment, so a sample is the latest frame at or before its time, never the next one.
 - **Frame selection:** frames are compared on 96-pixel-wide grayscale thumbnails, by the share of pixels whose grey level changed by more than 24.
   1. A sample is stable when less than 1 % of its pixels changed since the previous sample.
@@ -129,13 +164,13 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - A rejected reading matches only on the frame it was first seen in, so that frame is always kept.
   - Every reading matches on at least one kept frame. If no frame has all three final values, a frame with the final stock is kept as well, so that each value can be seen. Frames are chosen step by step, always the one that adds the most readings, the earlier one on a tie. Then those that the others make unnecessary are dropped. So no kept frame is unnecessary, but a smaller choice may exist.
   - `screen` and `partial` of a reading are those of its first matching place.
-  - The real recording below keeps 27 frames for its 132 readings, 49 of them rejected.
+  - The real recording below keeps 27 frames for its 133 readings, 50 of them rejected.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
 - **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
   - The OCR reads the full-size frames. The boxes of the readings are converted to the pixels of the picture, by the same factor as the picture, rounded and kept inside it. They stay as they are for a frame that isn't made smaller, and for screenshots. This also holds when the picture can't be made or saved.
-  - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a fourth time.
+  - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded once more for them.
 - **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
 
 `tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
@@ -190,8 +225,8 @@ A job continues the trace of the upload request that queued it, so one view show
 | `wait in queue` | from the upload to the first claim. Later attempts don't repeat it |
 | `job attempt` | one attempt at the job, below the upload's request |
 | `choose frames` | videos only: decoding the video and choosing the frames to read, with their number as `frames` |
-| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time |
-| `interpret frame` | videos only, after all frames were read: one frame, with its time as `frame_ms`. In the gaps, the video is decoded a third time and the frames' pictures are made. A frame that couldn't be read has none |
+| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time, and frames are interpreted |
+| `interpret frame` | videos only: one frame, with its time as `frame_ms`. It comes right after its `read frame`, or for the first frames once the language is known (see "Languages"). In the gaps, the frames' pictures are made. A frame that couldn't be read has none |
 | `load`, `classify`, `segment`, `ocr` | below an image or frame: the stages that the result's `timings` have too. A frame has no `load`, and `interpret frame` has only `ocr`: matching the names and the reads by the second engine |
 | `fallback` | below an image or frame: the reads by the second engine, if there were any. Their time is part of `classify` or `ocr` too |
 | `save result` | storing the result document with `complete_job` |

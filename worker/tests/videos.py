@@ -12,6 +12,7 @@ OpenCV's bundled FFmpeg can both write and read on every platform.
 """
 
 import sys
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -19,7 +20,11 @@ from typing import Any, cast
 import cv2
 import numpy as np
 
+from uncharted_waters_ocr.image_text import ImageText
+from uncharted_waters_ocr.models import ImageResult
+from uncharted_waters_ocr.observation import ImageReader
 from uncharted_waters_ocr.ocr import Image
+from uncharted_waters_ocr.rules import Rules
 
 FPS = 8
 """Frames per second of the generated videos; above the worker's default sample rate of 4."""
@@ -98,6 +103,35 @@ def write_video(
 
 def _ms(frame: int, fps: int) -> int:
     return round(frame * 1000 / fps)
+
+
+class FrameWatch:
+    """Reads frames with ``inner`` and counts, each time it is given one, how many are still in memory."""
+
+    def __init__(self, inner: ImageReader) -> None:
+        self._inner = inner
+        self._given: list[weakref.ref[Image]] = []
+        self.held: list[int] = []
+
+    @property
+    def rules(self) -> Rules:
+        return self._inner.rules
+
+    def _watch(self, image: Image) -> None:
+        self._given.append(weakref.ref(image))
+        # A crop keeps its whole frame in memory, so this also finds those that were kept.
+        self.held.append(len({id(frame) for given in self._given if (frame := given()) is not None}))
+
+    def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
+        raise AssertionError("the frames of a video are read and interpreted in two steps")
+
+    def read(self, image: Image, name: str | None = None) -> ImageText:
+        self._watch(image)
+        return self._inner.read(image, name)
+
+    def interpret(self, text: ImageText, image: Image, language: str | None) -> ImageResult:
+        self._watch(image)
+        return self._inner.interpret(text, image, language)
 
 
 if __name__ == "__main__":

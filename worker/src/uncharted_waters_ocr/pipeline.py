@@ -2,10 +2,11 @@
 
 It works in two steps. ``read`` finds out which screen the image shows, finds its parts and
 reads their text with the first engine. Only the market's button labels may be read with the
-fallback engine too, because the screen decides what there is to read. ``interpret`` then matches the names, takes the
-numbers from the text, and reads again with the fallback engine what makes no sense. Between
-the steps, only text is kept, so that what all frames of a recording say can be known before
-the first name is matched. ``process`` does both for a single image.
+fallback engine too, because the screen decides what there is to read. ``interpret`` then
+matches the names with those of the upload's language, takes the numbers from the text, and
+reads again with the fallback engine what makes no sense. Between the steps, the language is
+found out from the text (see ``language``), for which a recording may need several frames.
+``process`` does all of it for a single image.
 """
 
 import logging
@@ -32,6 +33,7 @@ from uncharted_waters_ocr import fallback as patches
 from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.fallback import Chosen, FallbackReader, min_confidence_from_environment
 from uncharted_waters_ocr.image_text import CardText, CellText, CityCardText, ImageText, StockText
+from uncharted_waters_ocr.language import LanguageChoice
 from uncharted_waters_ocr.models import (
     MARKET_SCREENS,
     BBox,
@@ -88,6 +90,7 @@ class Pipeline:
         self._fallback = fallback
         self._debug = debug
         self._rules = default_rules() if rules is None else rules
+        self._labels = [language.labels for language in self._rules.languages]
         if min_confidence is None:
             min_confidence = patches.DEFAULT_MIN_CONFIDENCE if fallback is None else min_confidence_from_environment()
         self._reader = FallbackReader(engine, fallback, min_confidence)
@@ -113,11 +116,14 @@ class Pipeline:
             else:
                 image = source
             self._read(image, text)
-            result = self._result(text)
+            with _total(text.timings):
+                choice = LanguageChoice(self._rules)
+                choice.add(text)
+            result = self._result(text, choice.best())
             self._interpret(text, image, result)
         except Exception as exc:
             log.debug("failed to process %s", text.file, exc_info=True)
-            result = self._result(text) if result is None else result
+            result = self._result(text, None) if result is None else result
             result.errors.append(_describe(exc))
             if not isinstance(exc, ImageLoadError):
                 result.bug = exc
@@ -137,14 +143,16 @@ class Pipeline:
             text.error = _describe(exc)
         return text
 
-    def interpret(self, text: ImageText, image: Image) -> ImageResult:
+    def interpret(self, text: ImageText, image: Image, language: str | None) -> ImageResult:
         """The second step for one image: the values in ``text``, which ``read`` returned for the same ``image``.
 
+        ``language`` is the code of the upload's language. Only an image without a known screen,
+        in which there is nothing to interpret, can do without one.
         Patches whose text makes no sense are read again with the fallback engine. Never
         raises: any failure, also one of ``read``, becomes an error in the result. The result
         has no ``bug``, since an exception would keep the image in memory.
         """
-        result = self._result(text)
+        result = self._result(text, language)
         if text.error is not None:
             result.errors.append(text.error)
             return result
@@ -155,7 +163,7 @@ class Pipeline:
             result.errors.append(_describe(exc))
         return result
 
-    def _result(self, text: ImageText) -> ImageResult:
+    def _result(self, text: ImageText, language: str | None) -> ImageResult:
         """The result of an image as far as it is known before ``text`` is interpreted."""
         result = ImageResult(
             file=text.file,
@@ -167,7 +175,7 @@ class Pipeline:
             result.screen = text.classification.screen
             result.warnings.extend(text.classification.warnings)
         if result.screen != "unknown":
-            result.language = self._rules.language.code
+            result.language = language
         return result
 
     # --- the first step: reading ---------------------------------------------------------
@@ -179,7 +187,7 @@ class Pipeline:
             text.screen_area = Box(left, top, screen.shape[1], screen.shape[0])
 
             with _stage(text.timings, "classify"):
-                classification = classify(screen, self._rules.language.labels, self._engine, self._fallback)
+                classification = classify(screen, self._labels, self._engine, self._fallback)
             text.classification = classification
             log.debug("%s: %s, regions %s", text.file, classification.screen, classification.regions)
 
@@ -196,7 +204,7 @@ class Pipeline:
             return
         text.title_plate = plate
         with _stage(text.timings, "ocr", reads=1):
-            text.city = read_title_plate(screen, plate, self._engine)
+            text.city = read_title_plate(screen, plate, self._engine, self._rules.city_characters)
 
     def _read_cards(self, screen: Image, classification: Classification, text: ImageText) -> None:
         """Read the market screen's item cards, whether or not their text turns out to make sense."""
@@ -237,7 +245,7 @@ class Pipeline:
             name = None
             if region.name_area is not None:
                 with _stage(text.timings, "ocr", reads=1):
-                    name = read_city_name(screen, region, self._engine)
+                    name = read_city_name(screen, region, self._engine, self._rules.city_characters)
             cells = []
             for cell in region.cells:
                 with _stage(text.timings, "segment"):
@@ -252,20 +260,21 @@ class Pipeline:
         """Fill in ``result`` with the values in ``text``, and write the debug image."""
         assert text.classification is not None, "a text without an error has a classification"
         with _total(result.timings):
+            rules = self._rules if result.language is None else self._rules.in_language(result.language)
             area = text.screen_area
             screen = image[area.y : area.y + area.height, area.x : area.x + area.width]
             overlays = classification_overlays(text.classification)
             if result.screen in MARKET_SCREENS:
-                overlays.extend(self._interpret_city(screen, text, result))
-                overlays.extend(self._interpret_cards(screen, text, result))
+                overlays.extend(self._interpret_city(screen, text, result, rules))
+                overlays.extend(self._interpret_cards(screen, text, result, rules))
             elif result.screen == "products_info":
-                overlays.extend(self._interpret_city_cards(screen, text, result))
+                overlays.extend(self._interpret_city_cards(screen, text, result, rules))
 
             if self._debug is not None:
                 self._debug.write(Path(text.file), screen, overlays, caption=f"screen: {result.screen}")
             _move_boxes(result, area.x, area.y)
 
-    def _interpret_city(self, screen: Image, text: ImageText, result: ImageResult) -> list[Overlay]:
+    def _interpret_city(self, screen: Image, text: ImageText, result: ImageResult, rules: Rules) -> list[Overlay]:
         """Fill in the market screen's city; returns the debug overlays for it."""
         plate = text.title_plate
         if plate is None:
@@ -275,19 +284,19 @@ class Pipeline:
         with _stage(result.timings, "ocr"):
             chosen = self._reader.choose(
                 text.city,
-                lambda line: patches.city_name(line, self._rules),
-                lambda engine: read_title_plate(screen, plate, engine),
+                lambda line: patches.city_name(line, rules),
+                lambda engine: read_title_plate(screen, plate, engine, rules.city_characters),
             )
         line = chosen.value
         if line is None:
             result.warnings.append("city title plate unreadable; city unknown")
             return [title_plate_overlay(plate, None, None)]
 
-        _set_city(result, line, chosen.engine, result.warnings, self._rules)
+        _set_city(result, line, chosen.engine, result.warnings, rules)
         result.city_warnings.extend(chosen.warnings)
         return [title_plate_overlay(plate, line.text, result.city_matched)]
 
-    def _interpret_cards(self, screen: Image, text: ImageText, result: ImageResult) -> list[Overlay]:
+    def _interpret_cards(self, screen: Image, text: ImageText, result: ImageResult, rules: Rules) -> list[Overlay]:
         """Fill in the market screen's item cards; returns the debug overlays for them."""
         if not text.cards:
             result.warnings.append("no item cards found")
@@ -299,7 +308,7 @@ class Pipeline:
             with _stage(result.timings, "ocr"):
                 chosen = self._reader.choose(
                     card_text.lines,
-                    lambda lines: patches.card_text(lines, region.partial, self._rules),
+                    lambda lines: patches.card_text(lines, region.partial, rules),
                     lambda engine: engine.read_block(card_text_crop(screen, region)),
                     partial=region.partial,
                 )
@@ -314,7 +323,7 @@ class Pipeline:
             _record_read(card, chosen)
             if card_text.stock is not None:
                 overlays.extend(self._interpret_stock(screen, region, card_text.stock, card, result.timings))
-            validate(card, self._rules)
+            validate(card, rules)
             result.cards.append(card)
         return overlays
 
@@ -353,7 +362,7 @@ class Pipeline:
             card.warnings.append(f"stock strip unreadable ({seen}); stock unknown")
         return [stock_overlay(strip, card)]
 
-    def _interpret_city_cards(self, screen: Image, text: ImageText, result: ImageResult) -> list[Overlay]:
+    def _interpret_city_cards(self, screen: Image, text: ImageText, result: ImageResult, rules: Rules) -> list[Overlay]:
         """Fill in the popup's city rows; returns the debug overlays for them."""
         if not text.city_cards:
             result.warnings.append("no city cards found in the Products Info popup")
@@ -361,7 +370,7 @@ class Pipeline:
 
         overlays = []
         for city_card in text.city_cards:
-            row, row_overlays = self._interpret_city_card(screen, city_card, result.timings)
+            row, row_overlays = self._interpret_city_card(screen, city_card, result.timings, rules)
             overlays.extend(city_row_overlays(city_card.region, row))
             overlays.extend(row_overlays)
             if row is not None:
@@ -369,7 +378,7 @@ class Pipeline:
         return overlays
 
     def _interpret_city_card(
-        self, screen: Image, city_card: CityCardText, timings: Timings
+        self, screen: Image, city_card: CityCardText, timings: Timings, rules: Rules
     ) -> tuple[PopupCityRow | None, list[Overlay]]:
         """The row of one city card; None when neither its city name nor any priced good is readable."""
         region = city_card.region
@@ -380,14 +389,14 @@ class Pipeline:
             with _stage(timings, "ocr"):
                 name = self._reader.choose(
                     city_card.name,
-                    lambda line: patches.city_name(line, self._rules),
-                    lambda engine: read_city_name(screen, region, engine),
+                    lambda line: patches.city_name(line, rules),
+                    lambda engine: read_city_name(screen, region, engine, rules.city_characters),
                     partial=region.partial,
                 )
             if name.value is None:
                 row.warnings.append("city name unreadable; city unknown")
             else:
-                _set_city(row, name.value, name.engine, row.warnings, self._rules)
+                _set_city(row, name.value, name.engine, row.warnings, rules)
                 row.warnings.extend(name.warnings)
 
         overlays = []
@@ -397,7 +406,7 @@ class Pipeline:
                 # Partial like the readings it gives: a good of a cut-off city row is never read again.
                 chosen = self._reader.choose(
                     cell_text.lines,
-                    lambda lines: patches.goods_cell(lines, cell.partial, self._rules),
+                    lambda lines: patches.goods_cell(lines, cell.partial, rules),
                     lambda engine: engine.read_block(cell_text_crop(screen, cell)),
                     partial=region.partial,
                 )
@@ -407,7 +416,7 @@ class Pipeline:
             if good is not None:
                 good.bbox = _bbox(cell.box)
                 _record_read(good, chosen)
-                validate(good, self._rules)
+                validate(good, rules)
                 row.goods.append(good)
         log.debug("city card at %s: %r -> %s", region.box, row.city_raw, row.city_matched)
         if row.city_raw is None and not row.goods:

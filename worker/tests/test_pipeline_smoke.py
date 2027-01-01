@@ -487,7 +487,7 @@ def test_label_read_with_stray_marks_around_it_is_confirmed() -> None:
 
 
 def test_screens_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None:
-    (english,) = bundled_rules_data()["languages"]
+    english, *_ = bundled_rules_data()["languages"]
     labels = english["labels"] | {"products_info": "Warenkunde"}
     rules = load_rules(write_rules(tmp_path, languages=[english | {"labels": labels}]))
 

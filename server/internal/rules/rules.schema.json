@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Uncharted Waters game rules",
-  "description": "Game data that the server and the OCR worker validate readings against, and the texts by which the worker recognises the screens. Item names must be unique; the loaders check that too, since JSON Schema can't.",
+  "description": "Game data that the server and the OCR worker validate readings against, and the texts by which the worker recognises the screens. The loaders also check what JSON Schema can't: item names and language codes are unique, English has no names of its own, and any other language has one name for every city and every good, unique within the language when accents are ignored.",
   "type": "object",
   "additionalProperties": false,
   "required": ["cities", "items", "price_pct", "price_check", "stock", "name_match_threshold", "languages"],
@@ -42,7 +42,7 @@
       "maximum": 100
     },
     "languages": {
-      "description": "The languages of the game that the OCR worker reads. The cities and goods above have their English names.",
+      "description": "The languages of the game that the OCR worker reads. The cities and goods above have their English names, which are also those in every result. If an upload fits several languages equally well, the first one here counts, and English before all others.",
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/language" }
@@ -86,8 +86,22 @@
           "description": "The language's English name, which the web app shows.",
           "$ref": "#/$defs/name"
         },
-        "labels": { "$ref": "#/$defs/labels" }
-      }
+        "labels": { "$ref": "#/$defs/labels" },
+        "cities": {
+          "description": "The name of every city as the game shows it in this language, by its English name. English has none, because those above are its names.",
+          "$ref": "#/$defs/translations"
+        },
+        "items": {
+          "description": "The name of every good as the game shows it in this language, by its English name. English has none.",
+          "$ref": "#/$defs/translations"
+        }
+      },
+      "if": { "properties": { "code": { "const": "en" } } },
+      "else": { "required": ["cities", "items"] }
+    },
+    "translations": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/name" }
     },
     "labels": {
       "description": "The fixed texts of the game that the worker looks for, spelled as the game shows them.",

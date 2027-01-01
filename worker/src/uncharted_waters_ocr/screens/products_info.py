@@ -22,7 +22,6 @@ import cv2
 
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
 from uncharted_waters_ocr.preprocess import rescale_and_pad
-from uncharted_waters_ocr.screens.market import CITY_ALLOWLIST
 
 # The cards' beige (OpenCV HSV), as on the market screen but a little more saturated
 # at the card's top rim. The gaps between cards are dark (V ~40-50) and stay out.
@@ -165,12 +164,12 @@ def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
     return regions
 
 
-def read_city_name(image: Image, card: CityCardRegion, engine: OcrEngine) -> TextLine | None:
-    """Read the city name of ``card``; None when it is hidden or nothing was read."""
+def read_city_name(image: Image, card: CityCardRegion, engine: OcrEngine, characters: str) -> TextLine | None:
+    """Read the city name of ``card``, which has only ``characters``; None when it is hidden or nothing was read."""
     if card.name_area is None:
         return None
     crop = rescale_and_pad(_crop(image, card.name_area), _NAME_TEXT_HEIGHT * card.collapsed_height)
-    return engine.read_line(crop, CITY_ALLOWLIST)
+    return engine.read_line(crop, characters)
 
 
 def cell_text_crop(image: Image, cell: GoodsCell) -> Image:

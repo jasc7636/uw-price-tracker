@@ -1,14 +1,16 @@
 """Seam B: OCR text lines of a Products Info goods cell in, a priced good (or nothing) out; no engine needed."""
 
+from itertools import combinations, pairwise
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from conftest import bundled_rules_data, write_rules
+from conftest import LANGUAGES, bundled_rules_data, shown_names, without_accents, write_rules
 
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.parsing import priced_good_from_lines
-from uncharted_waters_ocr.rules import load_rules
+from uncharted_waters_ocr.rules import default_rules, load_rules
 
 ROW_HEIGHT = 30
 
@@ -148,7 +150,7 @@ def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:
 
 
 def test_cells_without_a_price_are_recognised_by_the_labels_of_the_rules(tmp_path: Path) -> None:
-    (english,) = bundled_rules_data()["languages"]
+    english, *_ = bundled_rules_data()["languages"]
     labels = english["labels"] | {"specialties": "Xylophon", "shareable_goods": "Bunte Kisten"}
     rules = load_rules(write_rules(tmp_path, languages=[english | {"labels": labels}]))
 
@@ -156,6 +158,36 @@ def test_cells_without_a_price_are_recognised_by_the_labels_of_the_rules(tmp_pat
         assert priced_good_from_lines(cell, rules=rules) is None
     unreadable = priced_good_from_lines(rows("Leather", "Specialties"), rules=rules)
     assert unreadable is not None and unreadable.warnings, "the English label isn't one of these rules"
+
+
+def _broken(label: str) -> list[tuple[str, ...]]:
+    """``label`` on one, two and three lines, wherever it is broken, and with one word per line."""
+    breaks = [(), *combinations(range(1, len(label)), 1), *combinations(range(1, len(label)), 2)]
+    lines = [[label[start:end].strip() for start, end in pairwise((0, *places, len(label)))] for places in breaks]
+    return [tuple(line for line in broken if line) for broken in (*lines, label.split())]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("label", ["specialties", "shareable_goods"])
+def test_cells_without_a_price_are_skipped_however_their_label_is_broken(language: dict[str, Any], label: str) -> None:
+    rules = default_rules().in_language(language["code"])
+    leather = shown_names(language, "items")["Leather"]
+    above = (leather,) if label == "specialties" else ()
+
+    for lines in _broken(language["labels"][label]):
+        for texts in (lines, [without_accents(line) for line in lines]):
+            assert priced_good_from_lines(rows(*above, *texts), rules=rules) is None, texts
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_no_good_is_taken_for_a_cell_without_a_price(language: dict[str, Any]) -> None:
+    rules = default_rules().in_language(language["code"])
+
+    for name, shown in shown_names(language, "items").items():
+        good = priced_good_from_lines(rows(shown, "190(95%)"), rules=rules)
+        assert good is not None and good.item_matched == name
+        for visible in range(3, len(shown)):
+            assert priced_good_from_lines(rows(f"{shown[:visible]}…", "190(95%)"), rules=rules) is not None, shown
 
 
 def test_goods_price_in_thousands() -> None:

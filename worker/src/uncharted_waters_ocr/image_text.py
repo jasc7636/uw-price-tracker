@@ -1,6 +1,6 @@
 """What was read in one image, before any name in it is matched: the result of the Pipeline's first step.
 
-The texts of all frames of a recording are held at the same time, so they must stay small:
+The texts of all frames of a recording may be held at the same time, so they must stay small:
 boxes and lines of text, never a part of the image. Where a patch has to be read again, the
 Pipeline cuts it out of the image once more, by the boxes here.
 """
@@ -8,7 +8,7 @@ Pipeline cuts it out of the image once more, by the boxes here.
 from dataclasses import dataclass, field
 from typing import Literal
 
-from uncharted_waters_ocr.models import Timings
+from uncharted_waters_ocr.models import Screen, Timings
 from uncharted_waters_ocr.ocr import Box, TextLine
 from uncharted_waters_ocr.screens.classifier import Classification
 from uncharted_waters_ocr.screens.market import CardRegion
@@ -73,3 +73,7 @@ class ImageText:
     error: str | None = None
     """Why the image couldn't be read. There are no values in it then. Only a text, since an
     exception would keep the image in memory."""
+
+    @property
+    def screen(self) -> Screen:
+        return "unknown" if self.classification is None else self.classification.screen

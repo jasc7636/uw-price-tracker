@@ -26,7 +26,7 @@ A goods cell in the Products Info popup holds the item name over
 placeholder; ``priced_good_from_lines`` reads the priced ones with the same row
 grouping and number rules, and skips the others.
 
-The labels are those of the rules file.
+The labels and the names are those of the rules' language.
 """
 
 import re
@@ -39,7 +39,8 @@ from rapidfuzz import fuzz
 from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.ocr import TextLine
 from uncharted_waters_ocr.rules import Rules, default_rules
-from uncharted_waters_ocr.validation import CUT_OFF_ENDING, match_item, normalise
+from uncharted_waters_ocr.text import fold, normalise
+from uncharted_waters_ocr.validation import CUT_OFF_ENDING, match_item
 
 Label = Literal["price", "profit", "weight"]
 
@@ -104,9 +105,10 @@ class _Layout:
         labelled: dict[Label, _Field] = {}
         text_rows, numeric_rows = [], []
         for index, row in enumerate(rows):
-            label, rest = _split_label(row.text, rules)
+            label = _starting_label(row.text, rules)
             if label is not None:
-                labelled.setdefault(label, _Field(index, _Row(rest, row.confidence)))
+                rest = _Row(row.text.lstrip()[label.length :], row.confidence)
+                labelled.setdefault(label.name, _Field(index, rest))
                 continue
             numbers = _numbers(row.text)
             if not numbers:
@@ -184,8 +186,36 @@ def market_card_from_lines(
     return card
 
 
+def card_fits(lines: Sequence[TextLine], rules: Rules) -> dict[str, float]:
+    """How well a market card's text fits the rules' language: the score (0-100) of each label that
+    a row starts with, and of the good it names, by the good's canonical name.
+
+    The profit's label is left out. It is only known in some languages, which would be ahead by it.
+    """
+    rows = _group_rows(lines)
+    labels = [label for row in rows if (label := _starting_label(row.text, rules)) is not None]
+    fits = {label.name: label.score for label in labels if label.name != "profit"}
+    name = _Layout.of(rows, rules).name()
+    return fits | (_good_fits([name.row], rules) if name is not None else {})
+
+
+def cell_fits(lines: Sequence[TextLine], rules: Rules) -> dict[str, float]:
+    """As ``card_fits``, for a goods cell of the Products Info popup. It has a name also where it has no price."""
+    rows = _group_rows(lines)
+    return _placeholder_fits(rows, rules) | _good_fits(rows, rules)
+
+
+def _good_fits(rows: list[_Row], rules: Rules) -> dict[str, float]:
+    """The good that one of the rows names best, with its score; nothing when none is matched."""
+    matches = [match_item(_letter_words(row.text), rules) for row in rows]
+    known = {match.matched: match.score for match in matches if match.matched is not None and match.score is not None}
+    return dict([max(known.items(), key=lambda fit: fit[1])]) if known else {}
+
+
 _PLACEHOLDER_MIN_SCORE = 70.0
 """A row reads as a placeholder from this fuzzy score (0-100) on; "Speclalties" scores 91."""
+_MIN_PLACEHOLDER_WORD = 4
+"""A row that reads as one word of "Shareable goods" is enough, if the word has at least this many letters."""
 _MIN_UNREADABLE_PRICE_CHARS = 3
 """An unread price line must have at least this many characters; fewer is a speck."""
 
@@ -228,9 +258,16 @@ def priced_good_from_lines(
 
 
 def shows_placeholder(lines: Sequence[TextLine], rules: Rules | None = None) -> bool:
-    """The Products Info goods cell reads "Specialties" or "Shareable goods": it has no price."""
+    """The Products Info goods cell reads "Specialties" or "Shareable goods": it has no price.
+
+    The label may be spread over several lines, and broken within a word ("Especialidad / es").
+    """
     rules = default_rules() if rules is None else rules
-    return any(_is_placeholder(row.text, rules) for row in _group_rows(lines))
+    rows = _group_rows(lines)
+    words = [word for word in normalise(rules.language.labels.shareable_goods).split() if len(word) >= _MIN_PLACEHOLDER_WORD]
+    return bool(_placeholder_fits(rows, rules)) or any(
+        _placeholder_score(row.text, word, rules) is not None for row in rows for word in words
+    )
 
 
 def _set_item(target: MarketCard | PricedGood, name: _Row, rules: Rules) -> None:
@@ -248,21 +285,28 @@ def _set_price(target: MarketCard | PricedGood, price: _Row) -> None:
     target.confidence["price"] = target.confidence["price_pct"] = price.confidence
 
 
-def _placeholders(rules: Rules) -> list[str]:
-    """What the Products Info popup's cells without a price say: "<item>" over a red
-    "Specialties", or an empty "Shareable goods" placeholder (on one or two lines)."""
+def _placeholder_fits(rows: list[_Row], rules: Rules) -> dict[str, float]:
+    """Which of the labels of cells without a price the rows show, on one or several of them, with its score."""
     labels = rules.language.labels
-    shareable = normalise(labels.shareable_goods)
-    return [normalise(labels.specialties), shareable, *shareable.split()]
+    fits: dict[str, float] = {}
+    for start in range(len(rows)):
+        for end in range(start + 1, len(rows) + 1):
+            text = " ".join(row.text for row in rows[start:end])
+            for name, label in (("specialties", labels.specialties), ("shareable_goods", labels.shareable_goods)):
+                score = _placeholder_score(text, label, rules)
+                if score is not None:
+                    fits[name] = max(score, fits.get(name, 0.0))
+    return fits
 
 
-def _is_placeholder(text: str, rules: Rules) -> bool:
-    """The row reads as "Specialties" or "Shareable goods" (or part of it) better than as an item."""
-    words = normalise(_letter_words(text)).strip(".,:;!|")
-    if not words:
-        return False
-    score = max(fuzz.ratio(words, placeholder) for placeholder in _placeholders(rules))
-    return score >= _PLACEHOLDER_MIN_SCORE and score > _item_score(text, rules)
+def _placeholder_score(text: str, label: str, rules: Rules) -> float | None:
+    """How well ``text`` reads as ``label``; None unless it does so well enough, and better than as an item.
+
+    Spaces don't count: where the game breaks the label, there may or may not be one.
+    """
+    letters = normalise(_letter_words(text)).replace(" ", "").strip(".,:;!|")
+    score = fuzz.ratio(letters, normalise(label).replace(" ", ""))
+    return score if score >= _PLACEHOLDER_MIN_SCORE and score > _item_score(text, rules) else None
 
 
 _STOCK = re.compile(r"(\d+)(?:[.,](\d+))?\s*([KkMm])?")
@@ -325,35 +369,44 @@ def _group_rows(lines: Sequence[TextLine]) -> list[_Row]:
     return rows
 
 
-def _split_label(text: str, rules: Rules) -> tuple[Label | None, str]:
-    """The label the row starts with, if any, and the text after it.
+@dataclass(frozen=True, slots=True)
+class _StartingLabel:
+    """The label that a row starts with."""
+
+    name: Label
+    length: int
+    """How many characters of the row it is, from the first that isn't a space."""
+    score: float
+
+
+def _starting_label(text: str, rules: Rules) -> _StartingLabel | None:
+    """The label the row starts with, if any.
 
     The label may be glued to its number ("Price1222"), so the row's first few
     characters are compared, one shorter or longer than the label too.
     """
     stripped = text.lstrip()
-    folded = stripped.casefold()
     labels = rules.language.labels
     candidates: dict[Label, str | None] = {"price": labels.price, "profit": labels.profit, "weight": labels.weight}
     best: tuple[float, Label | None, int] = (0.0, None, 0)
     for candidate, shown in candidates.items():
         if shown is None:
             continue
-        expected = shown.casefold()
+        expected = fold(shown)
         for length in (len(expected) - 1, len(expected), len(expected) + 1):
-            score = fuzz.ratio(folded[:length], expected)
+            score = fuzz.ratio(fold(stripped[:length]), expected)
             if score > best[0]:
                 best = (score, candidate, length)
     score, label, length = best
     if label is None or score < _LABEL_MIN_SCORE:
-        return None, text
+        return None
     # "Porce(lain)" scores as high against "price" as a misread "Prlce": a row that
     # reads better as a known item is that item's name. On a tie ("Prlce." is as close to the
     # beginning of Porcelain), it is the label if it has a number, as every labelled row does.
     item_score = _item_score(stripped, rules)
     if item_score > score or (item_score == score and not _numbers(stripped)):
-        return None, text
-    return label, stripped[length:]
+        return None
+    return _StartingLabel(label, length, score)
 
 
 def _numbers(text: str) -> list[_Number]:

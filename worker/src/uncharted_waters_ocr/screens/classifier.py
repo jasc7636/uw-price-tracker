@@ -7,13 +7,14 @@ aspect ratio or margin; OCR then confirms their labels:
 - Market screen: two gold buttons side by side near the bottom, reading
   "Purchase" and "Sell". The active tab is the brighter, more saturated one.
 
-The labels are those of the rules file.
+The labels are those of every language in the rules file. Which language it is isn't decided
+here: similar titles and equal buttons can fit several.
 
 All sizes are relative to the image width, never fixed pixel positions.
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, cast
 
@@ -25,7 +26,7 @@ from uncharted_waters_ocr import metrics, tracing
 from uncharted_waters_ocr.models import Screen
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine
 from uncharted_waters_ocr.rules import Labels
-from uncharted_waters_ocr.validation import normalise
+from uncharted_waters_ocr.text import normalise
 
 log = logging.getLogger(__name__)
 
@@ -80,9 +81,9 @@ class Classification:
 
 
 def classify(
-    image: Image, labels: Labels, engine: OcrEngine, fallback: OcrEngine | None = None
+    image: Image, languages: Sequence[Labels], engine: OcrEngine, fallback: OcrEngine | None = None
 ) -> Classification:
-    """Classify one BGR screenshot, using ``engine`` to confirm candidates as one of ``labels``.
+    """Classify one BGR screenshot, using ``engine`` to confirm candidates as a label of one of ``languages``.
 
     When a gold button pair's labels don't name the market's tabs as ``engine`` reads
     them, ``fallback`` (if given) reads them again: in small recordings Tesseract often
@@ -90,17 +91,17 @@ def classify(
     """
     hsv = cast(Image, cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
 
-    title_regions = _find_title_bar(image, hsv, labels, engine)
+    title_regions = _find_title_bar(image, hsv, languages, engine)
     if any(r.confirmed for r in title_regions):
         return Classification("products_info", title_regions)
 
-    button_regions, button_problem = _find_market_buttons(image, hsv, labels, engine, fallback)
+    button_regions, button_problem = _find_market_buttons(image, hsv, languages, engine, fallback)
     regions = title_regions + button_regions
     active = next((r.label for r in button_regions if r.active), None)
     if active is not None:
         return Classification(active, regions, [button_problem] if button_problem else [])
 
-    title_problem = _describe_title_failure(title_regions, labels)
+    title_problem = _describe_title_failure(title_regions)
     return Classification(
         "unknown",
         regions,
@@ -108,10 +109,20 @@ def classify(
     )
 
 
+def label_fits(classification: Classification, labels: Labels) -> dict[str, float]:
+    """The score (0-100) of each label by which the screen was recognised that fits ``labels`` too."""
+    scores = {
+        region.label: _score(region.text, getattr(labels, region.label))
+        for region in classification.regions
+        if region.label is not None and region.text is not None
+    }
+    return {label: score for label, score in scores.items() if score >= _LABEL_MIN_SCORE}
+
+
 # --- Products Info popup -------------------------------------------------------------
 
 
-def _find_title_bar(image: Image, hsv: Image, labels: Labels, engine: OcrEngine) -> list[Region]:
+def _find_title_bar(image: Image, hsv: Image, languages: Sequence[Labels], engine: OcrEngine) -> list[Region]:
     width = image.shape[1]
     mask = cv2.inRange(hsv, _NAVY_LOW, _NAVY_HIGH)
     # Closing fills the gaps the title text and the bar's pattern leave in the mask.
@@ -138,24 +149,26 @@ def _find_title_bar(image: Image, hsv: Image, labels: Labels, engine: OcrEngine)
         line = engine.read_line(image[bar.y : bar.y + bar.height, bar.x :])
         metrics.record_read(engine.name)
         text = line.text if line else None
-        confirmed = text is not None and _score(text, labels.products_info) >= _LABEL_MIN_SCORE
+        confirmed = text is not None and any(
+            _score(text, labels.products_info) >= _LABEL_MIN_SCORE for labels in languages
+        )
         regions.append(Region("title_bar", bar, text, label="products_info" if confirmed else None))
         if confirmed:
             break
     return regions
 
 
-def _describe_title_failure(regions: list[Region], labels: Labels) -> str:
+def _describe_title_failure(regions: list[Region]) -> str:
     if not regions:
-        return f"no {labels.products_info} title bar found"
-    return f"no title bar reads {labels.products_info!r} (OCR read {_quote_reads(r.text for r in regions)})"
+        return "no Products Info title bar found"
+    return f"no title bar reads as Products Info in any language (OCR read {_quote_reads(r.text for r in regions)})"
 
 
 # --- Market screen -------------------------------------------------------------------
 
 
 def _find_market_buttons(
-    image: Image, hsv: Image, labels: Labels, engine: OcrEngine, fallback: OcrEngine | None = None
+    image: Image, hsv: Image, languages: Sequence[Labels], engine: OcrEngine, fallback: OcrEngine | None = None
 ) -> tuple[list[Region], str]:
     """Find and confirm the Purchase/Sell buttons; also returns a problem description, or ""."""
     height, width = image.shape[:2]
@@ -176,34 +189,34 @@ def _find_market_buttons(
     pair = _best_pair(candidates)
     if pair is None:
         return [], (
-            f"no pair of gold {labels.purchase}/{labels.sell} buttons in the bottom band "
+            "no pair of gold Purchase/Sell buttons in the bottom band "
             f"({len(candidates)} button-like candidates)"
         )
 
     texts = [_read_button(image, box, engine) for box in pair]
-    found = _market_labels([_button_label(text, labels) for text in texts])
+    found = _are_the_markets(texts, languages)
     reads = f"OCR read {_quote_reads(texts)}"
-    if found is None and fallback is not None:
+    if not found and fallback is not None:
         with tracing.stage("fallback", reads=len(pair)):
             texts = [_read_button(image, box, fallback) for box in pair]
         metrics.record_fallback("button_labels", reads=len(pair))
-        found = _market_labels([_button_label(text, labels) for text in texts])
+        found = _are_the_markets(texts, languages)
         reads += f"; {fallback.name} read {_quote_reads(texts)}"
-    if found is None:
+    if not found:
         regions = [Region("button", box, text) for box, text in zip(pair, texts, strict=True)]
-        return regions, f"gold button pair found but labels aren't {labels.purchase} + {labels.sell} ({reads})"
+        return regions, f"gold button pair found but labels aren't Purchase + Sell in any language ({reads})"
 
     vividness = [_vividness(hsv, box) for box in pair]
     active_index = int(np.argmax(vividness))
-    log.debug("buttons %s, vividness %s", found, vividness)
+    log.debug("buttons %s, vividness %s", texts, vividness)
     regions = [
         Region("button", box, text, label=label, active=index == active_index)
-        for index, (box, text, label) in enumerate(zip(pair, texts, found, strict=True))
+        for index, (box, text, label) in enumerate(zip(pair, texts, _MARKET_LABELS, strict=True))
     ]
     problem = ""
     if abs(vividness[0] - vividness[1]) < _MIN_VIVIDNESS_GAP:
         problem = (
-            f"active tab uncertain: {labels.purchase} and {labels.sell} buttons look alike "
+            "active tab uncertain: Purchase and Sell buttons look alike "
             f"(saturation + brightness {vividness[0]:.0f} vs {vividness[1]:.0f})"
         )
     return regions, problem
@@ -245,17 +258,19 @@ _MARKET_LABELS: tuple[Label, Label] = ("purchase", "sell")
 """The market's buttons, left to right."""
 
 
-def _market_labels(read: list[Label | None]) -> list[Label] | None:
-    """The market's labels of the pair (left, right), or None when it isn't the market's.
+def _are_the_markets(texts: Sequence[str | None], languages: Sequence[Labels]) -> bool:
+    """The pair of buttons that read ``texts`` (left, right) is the market's.
 
-    One label read in its place is enough when the other reads as no label at all: in
-    small recordings the inactive tab's short label is often unreadable.
+    Both labels have to fit the same language. One in its place is enough when the other reads
+    as no label of any language: in small recordings the inactive tab's short label is often
+    unreadable.
     """
-    if any(label is not None and label != expected for label, expected in zip(read, _MARKET_LABELS, strict=True)):
-        return None
-    if all(label is None for label in read):
-        return None
-    return list(_MARKET_LABELS)
+    left, right = ([_button_label(text, labels) for labels in languages] for text in texts)
+    if _MARKET_LABELS in zip(left, right, strict=True):
+        return True
+    if any(left) and any(right):
+        return False
+    return _MARKET_LABELS[0] in left or _MARKET_LABELS[1] in right
 
 
 def _button_label(text: str | None, labels: Labels) -> Label | None:

@@ -20,7 +20,8 @@ from videos import read_image, write_video
 from uncharted_waters_ocr.observation import ObservationProcessor
 from uncharted_waters_ocr.ocr import Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
-from uncharted_waters_ocr.screens.market import CITY_ALLOWLIST, STOCK_ALLOWLIST
+from uncharted_waters_ocr.rules import default_rules
+from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
 
 pytestmark = requires_engine("tessdata_fast")
 
@@ -66,7 +67,7 @@ class Tampered:
 
     def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
         line = self._engine.read_line(image, allowlist, white_text)
-        patches: dict[str | None, Patch] = {CITY_ALLOWLIST: "city", STOCK_ALLOWLIST: "stock"}
+        patches: dict[str | None, Patch] = {default_rules().city_characters: "city", STOCK_ALLOWLIST: "stock"}
         patch = patches.get(allowlist)
         if patch is None:
             return line

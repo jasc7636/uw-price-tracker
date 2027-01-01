@@ -102,9 +102,33 @@ def bundled_rules_data() -> dict[str, Any]:
     return data
 
 
+LANGUAGES = [pytest.param(entry, id=entry["name"]) for entry in bundled_rules_data()["languages"]]
+"""The entry of every language in the bundled rules file."""
+
+
+def shown_names(language: dict[str, Any], kind: str) -> dict[str, str]:
+    """What the game shows for each of the ``cities`` or ``items`` in a language, by the English name."""
+    if kind in language:
+        names: dict[str, str] = language[kind]
+        return names
+    english = [entry if kind == "cities" else entry["name"] for entry in bundled_rules_data()[kind]]
+    return {name: name for name in english}
+
+
+def without_accents(shown: str) -> str:
+    """``shown`` as OCR reads it when it misses every accent. The letters are all that the game's languages have."""
+    return shown.translate(str.maketrans("ÁÇÉÜàáãäçèéëíïñóõúüćęğİıłńśŞşż", "ACEUaaaaceeeiinoouucegIilnsSsz"))
+
+
 def write_rules(directory: Path, **changes: object) -> Path:
-    """Write the bundled rules with top-level ``changes`` to ``directory/rules.json``."""
+    """Write the bundled rules with top-level ``changes`` to ``directory/rules.json``.
+
+    With other ``cities`` or ``items``, the only language is English, unless ``languages`` are given:
+    the others have names for the bundled ones.
+    """
     directory.mkdir(parents=True, exist_ok=True)
+    if not changes.keys().isdisjoint({"cities", "items"}):
+        changes = {"languages": bundled_rules_data()["languages"][:1]} | changes
     path = directory / "rules.json"
     path.write_text(json.dumps(bundled_rules_data() | changes, ensure_ascii=False), encoding="utf-8")
     return path

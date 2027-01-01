@@ -70,7 +70,7 @@ def test_result_document_matches_ground_truth(documents: dict[Path, dict[str, An
     truth, doc = ground_truth(image), documents[image]
     expected = _expected_readings(truth)
 
-    assert (doc["screens"], doc["language"]) == ([truth["screen"]], "en")
+    assert (doc["screens"], doc["language"]) == ([truth["screen"]], truth.get("language", "en"))
     cities = [truth["city_matched"]] if truth["screen"] in MARKET_SCREENS else [r["city_matched"] for r in truth["city_rows"]]
     assert doc["cities"] == [city for city in cities if city is not None]
     seen = [(_value(r["city"]), _value(r["item"]), r["partial"]) for r in doc["readings"]]

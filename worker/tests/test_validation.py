@@ -2,13 +2,14 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from conftest import GROUND_TRUTH, write_rules
+from conftest import GROUND_TRUTH, LANGUAGES, shown_names, without_accents, write_rules
 
 from uncharted_waters_ocr.models import MarketCard, PricedGood
-from uncharted_waters_ocr.rules import Rules, load_rules
+from uncharted_waters_ocr.rules import Rules, default_rules, load_rules
 from uncharted_waters_ocr.validation import NameMatch, match_city, match_item, validate
 
 
@@ -66,6 +67,39 @@ def test_item_names_match_like_cities() -> None:
     assert match_item("Tobaco").matched == "Tobacco"
     assert match_item("Dy") == NameMatch("Dye", 80)  # 2 * 2 / 5
     assert match_item("Me") == NameMatch(None, 66.7)  # 2 * 2 / 6 against "Meat"
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_name_of_a_language_is_matched_with_and_without_its_accents(language: dict[str, Any]) -> None:
+    rules = default_rules().in_language(language["code"])
+
+    for name, shown in shown_names(language, "cities").items():
+        assert match_city(shown, rules) == NameMatch(name, 100)
+        assert match_city(without_accents(shown), rules) == NameMatch(name, 100)
+    for name, shown in shown_names(language, "items").items():
+        assert match_item(shown, rules) == NameMatch(name, 100)
+        assert match_item(without_accents(shown), rules) == NameMatch(name, 100)
+
+
+def test_accents_that_ocr_adds_do_not_matter() -> None:
+    assert match_city("Nässaú") == NameMatch("Nassau", 100)
+
+
+def test_names_are_matched_only_in_the_language_of_the_rules() -> None:
+    german = default_rules().in_language("de")
+
+    assert match_item("Achat", german).matched == "Agate"
+    assert match_item("Achat").matched is None
+    assert match_item("Leather", german).matched is None
+    assert match_city("Athen", german).matched == "Athens"
+
+
+@pytest.mark.parametrize("ending", ["…", "...", "..", "."])
+@pytest.mark.parametrize(
+    ("visible", "item"), [("Schusswa", "Firearms"), ("Schu", "Firearms"), ("Schuswa", "Firearms"), ("Erdnu", "Peanuts")]
+)
+def test_cut_off_good_names_are_matched_in_german(visible: str, ending: str, item: str) -> None:
+    assert match_item(visible + ending, default_rules().in_language("de")).matched == item
 
 
 def test_threshold_comes_from_the_rules(tmp_path: Path) -> None:
