@@ -38,6 +38,14 @@ _GOLD_LOW, _GOLD_HIGH = (12, 70, 60), (32, 255, 255)
 # saturated (S ~40) and stays out.
 _NAVY_LOW, _NAVY_HIGH = (100, 60, 35), (130, 255, 115)
 
+_MIN_BAR_RUN = 0.25
+"""Narrower navy parts than this fraction of the image width don't belong to the title bar. It is at
+least 0.56 wide. What can be seen below it of a building or a player's portrait is at most 0.1 wide."""
+
+_BAR_MARGIN = 0.002
+"""The title bar is read with this much above and below it (fraction of the image width). Of 1566
+examples, Tesseract then read nothing known in 12, without it in 28, and with 0.01 in 29."""
+
 _BOTTOM_BAND = 2 / 3
 """Market buttons are searched below this fraction of the image height."""
 
@@ -88,13 +96,14 @@ def classify(
 ) -> Classification:
     """Classify one BGR screenshot, using ``engine`` to confirm candidates as a label of one of ``languages``.
 
-    When a gold button pair's labels don't name the market's tabs as ``engine`` reads
-    them, ``fallback`` (if given) reads them again: in small recordings Tesseract often
-    can't read them. Screens without such a pair are rejected without it.
+    When ``engine`` reads no known title in any candidate for the popup's title bar, or a gold
+    button pair's labels don't name the market's tabs, ``fallback`` (if given) reads them again:
+    Tesseract sometimes reads nothing in a title bar, and often can't read the buttons of small
+    recordings. Screens without such a candidate are rejected without it.
     """
     hsv = cast(Image, cv2.cvtColor(image, cv2.COLOR_BGR2HSV))
 
-    title_regions = _find_title_bar(image, hsv, languages, engine)
+    title_regions, title_problem = _find_title_bar(image, hsv, languages, engine, fallback)
     if any(r.confirmed for r in title_regions):
         return Classification("products_info", title_regions)
 
@@ -104,7 +113,6 @@ def classify(
     if active is not None:
         return Classification(active, regions, [button_problem] if button_problem else [])
 
-    title_problem = _describe_title_failure(title_regions)
     return Classification(
         "unknown",
         regions,
@@ -125,13 +133,24 @@ def label_fits(classification: Classification, labels: Labels) -> dict[str, floa
 # --- Products Info popup -------------------------------------------------------------
 
 
-def _find_title_bar(image: Image, hsv: Image, languages: Sequence[Labels], engine: OcrEngine) -> list[Region]:
+def _find_title_bar(
+    image: Image, hsv: Image, languages: Sequence[Labels], engine: OcrEngine, fallback: OcrEngine | None = None
+) -> tuple[list[Region], str]:
+    """Find and confirm the popup's title bar; also returns a problem description, or ""."""
     width = image.shape[1]
     mask = cv2.inRange(hsv, _NAVY_LOW, _NAVY_HIGH)
     # Closing fills the gaps the title text and the bar's pattern leave in the mask.
-    # The kernel is flat so that the bar doesn't merge with dark content scrolled
-    # up underneath it.
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, _kernel(width // 30, 3))
+    # Opening cuts off dark content that has scrolled up to the bar: buildings and portraits. It
+    # takes long, and each row is opened on its own, so rows with too little navy are left out.
+    run = int(_MIN_BAR_RUN * width)
+    rows = np.count_nonzero(mask, axis=1) >= run
+    opened = np.zeros_like(mask)
+    if rows.any():
+        opened[rows] = cv2.morphologyEx(mask[rows], cv2.MORPH_OPEN, np.ones((1, run), np.uint8))
+    # It also cuts through the bar along dark lines, such as the one above its lower rim. Closing
+    # them keeps the whole bar, whose lower edge is where the list starts.
+    mask = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, _kernel(1, width // 100))
     candidates = []
     for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = cv2.boundingRect(contour)
@@ -142,29 +161,38 @@ def _find_title_bar(image: Image, hsv: Image, languages: Sequence[Labels], engin
         candidates.append(Box(x, y, w, h))
     candidates.sort(key=lambda b: b.width * b.height, reverse=True)
 
-    regions = []
-    for box in candidates[:3]:
-        # The gold close button eats into the right end of the navy area, so the
-        # detected box can stop short of the title; read on to the image edge.
-        bar = Box(box.x, box.y, width - box.x, box.height)
-        # A single-line read: full detection would upscale this thin strip many
-        # times over and take a second.
-        line = engine.read_line(image[bar.y : bar.y + bar.height, bar.x :])
-        metrics.record_read(engine.name)
-        text = line.text if line else None
-        confirmed = text is not None and any(
-            _score(text, labels.products_info) >= _LABEL_MIN_SCORE for labels in languages
-        )
-        regions.append(Region("title_bar", bar, text, label="products_info" if confirmed else None))
-        if confirmed:
-            break
-    return regions
+    if not candidates:
+        return [], "no Products Info title bar found"
+
+    # The gold close button eats into the right end of the navy area, so the
+    # detected box can stop short of the title; read on to the image edge.
+    bars = [Box(box.x, box.y, width - box.x, box.height) for box in candidates[:3]]
+    regions: list[Region] = []
+    for bar in bars:
+        regions.append(_read_title(image, bar, languages, engine))
+        if regions[-1].confirmed:
+            return regions, ""
+    reads = f"OCR read {_quote_reads(r.text for r in regions)}"
+    if fallback is not None:
+        for i, bar in enumerate(bars):
+            with tracing.stage("fallback", reads=1):
+                regions[i] = _read_title(image, bar, languages, fallback)
+            metrics.record_fallback("title_bar")
+            if regions[i].confirmed:
+                return regions, ""
+        reads += f"; {fallback.name} read {_quote_reads(r.text for r in regions)}"
+    return regions, f"no title bar reads as Products Info in any language ({reads})"
 
 
-def _describe_title_failure(regions: list[Region]) -> str:
-    if not regions:
-        return "no Products Info title bar found"
-    return f"no title bar reads as Products Info in any language (OCR read {_quote_reads(r.text for r in regions)})"
+def _read_title(image: Image, bar: Box, languages: Sequence[Labels], engine: OcrEngine) -> Region:
+    # A single-line read: full detection would upscale this thin strip many
+    # times over and take a second.
+    margin = round(_BAR_MARGIN * image.shape[1])
+    line = engine.read_line(image[max(bar.y - margin, 0) : bar.y + bar.height + margin, bar.x :])
+    metrics.record_read(engine.name)
+    text = line.text if line else None
+    confirmed = text is not None and any(_score(text, labels.products_info) >= _LABEL_MIN_SCORE for labels in languages)
+    return Region("title_bar", bar, text, label="products_info" if confirmed else None)
 
 
 # --- Market screen -------------------------------------------------------------------

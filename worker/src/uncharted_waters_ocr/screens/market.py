@@ -5,7 +5,8 @@ lettering, followed by a gold "?" icon, above the shopkeeper's speech bubble. It
 found by colour and contour: a chain of white glyph-sized blobs that starts at the
 left edge of the header. The search window is the generous part of the screen where
 the header is expected; the plate's box comes from the glyphs found, and glyph sizes
-and gaps are relative to the image width, never fixed pixel positions.
+and gaps are relative to the image width, never fixed pixel positions. Where the letters are
+too dim to be found, the name can be read in a wider strip instead (see ``title_strip``).
 
 Item cards are beige panels in a two-column grid between the header and the footer.
 They are found by colour and contour (see ``find_cards``); everything inside a card
@@ -48,6 +49,14 @@ icon isn't white, and the stat numbers further right are well beyond this."""
 _MIN_GLYPHS = 2
 """The shortest city name, "Edo", has 3 letters; one stray blob isn't a name."""
 
+# Where the title usually is, as fractions of the image width, for when its letters weren't found.
+_TITLE_TOP, _TITLE_BOTTOM = 0.04, 0.18
+"""The title's letters lie between 0.05 and 0.165. How high depends on the phone's status bar."""
+_TITLE_RIGHT = 0.65
+"""The icons of the numbers on the right start at 0.68."""
+_TITLE_TEXT_HEIGHT = 0.03
+"""Glyph height of the capitals."""
+
 
 def find_title_plate(image: Image) -> Box | None:
     """The box around the city name on a market screen, in full-image pixels; None if not found."""
@@ -83,6 +92,33 @@ def read_title_plate(image: Image, plate: Box, engine: OcrEngine, characters: st
     top, bottom = max(plate.y - pad, 0), min(plate.y + plate.height + pad, height)
     left, right = 0, min(plate.x + plate.width + pad, width)
     return engine.read_line(image[top:bottom, left:right], characters)
+
+
+def title_strip(image: Image) -> Box:
+    """Where the city name usually is on a market screen: from the left edge up to the numbers on the right."""
+    width = image.shape[1]
+    top = int(_TITLE_TOP * width)
+    return Box(0, top, int(_TITLE_RIGHT * width), int(_TITLE_BOTTOM * width) - top)
+
+
+def read_title_strip(image: Image, engine: OcrEngine, characters: str) -> list[TextLine]:
+    """Every line in the ``title_strip`` that starts at the left edge, top to bottom, with only ``characters``.
+
+    One of them is the city name. Others can be the phone's status bar above it, or the speech
+    bubble below. The engine may find the words of a name one by one, so those of a row are joined.
+    """
+    crop = rescale_and_pad(_crop(image, title_strip(image)), _TITLE_TEXT_HEIGHT * image.shape[1])
+    max_x = _MAX_START_X / _TITLE_RIGHT * crop.shape[1]
+    found = engine.read_block(crop)
+    lines = []
+    for start in sorted((line for line in found if line.box.x <= max_x), key=lambda line: line.box.y):
+        middle = start.box.y + start.box.height / 2
+        row = [line for line in found if line.box.y <= middle <= line.box.y + line.box.height]
+        row.sort(key=lambda line: line.box.x)
+        text = "".join(ch for ch in " ".join(line.text for line in row) if ch in characters).strip()
+        if text:
+            lines.append(TextLine(text, _union([line.box for line in row]), min(line.confidence for line in row)))
+    return lines
 
 
 def _chain_from(start: Box, glyphs: list[Box]) -> list[Box]:

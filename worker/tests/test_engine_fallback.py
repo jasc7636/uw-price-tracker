@@ -8,6 +8,7 @@ result-document schema (Seam 3).
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,6 +23,7 @@ from uncharted_waters_ocr.ocr import Image, OcrEngine, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.rules import default_rules
 from uncharted_waters_ocr.screens.market import STOCK_ALLOWLIST
+from uncharted_waters_ocr.video import ChosenFrame, read_frames
 
 pytestmark = requires_engine("tessdata_fast")
 
@@ -45,7 +47,8 @@ def _unchanged[T](read: T) -> T:
 class Tampered:
     """Wraps an engine: records every patch it reads, and changes what it reads in one kind of patch.
 
-    The screen classifier's reads (title bar, buttons) are passed through and not recorded.
+    The screen classifier's reads (title bar, buttons) are changed by ``label`` and counted in
+    ``labels``. They aren't among the ``reads``.
     """
 
     def __init__(
@@ -55,9 +58,11 @@ class Tampered:
         patch: Patch | None = None,
         line: LineChange = _unchanged,
         block: BlockChange = _unchanged,
+        label: LineChange = _unchanged,
     ) -> None:
         self._engine, self.name, self._patch = engine, name, patch
-        self._line, self._block = line, block
+        self._line, self._block, self._label = line, block, label
+        self.labels = 0
         self.reads: list[tuple[Patch, Image]] = []
 
     def read_block(self, image: Image) -> list[TextLine]:
@@ -70,7 +75,8 @@ class Tampered:
         patches: dict[str | None, Patch] = {default_rules().city_characters: "city", STOCK_ALLOWLIST: "stock"}
         patch = patches.get(allowlist)
         if patch is None:
-            return line
+            self.labels += 1
+            return self._label(line)
         self.reads.append((patch, image))
         return self._line(line) if self._patch == patch else line
 
@@ -153,6 +159,36 @@ def test_title_plate_read_that_names_no_city_is_read_again_and_the_misread_is_a_
         assert any("Xqzvwk" in warning and FIRST in warning for warning in reading["warnings"]), reading["warnings"]
 
 
+def test_title_plate_that_neither_engine_can_read_is_read_in_a_wider_strip(tessdata_fast: OcrEngine) -> None:
+    first = Tampered(tessdata_fast, FIRST, "city", line=misread("Bo"))
+    fallback = Tampered(tessdata_fast, FALLBACK, "city", line=misread("Bo"))
+
+    doc = process(first, fallback, PURCHASE)
+
+    assert len(fallback.images("city")) == 1
+    untampered = untampered_fallback(tessdata_fast, PURCHASE)
+    assert len(fallback.images("text")) == len(untampered.images("text")) + 1
+    assert doc["cities"] == ["Boston"]
+    assert doc["readings"] and not any(reading["rejected"] for reading in doc["readings"])
+    assert {reading["city"]["engine"] for reading in doc["readings"]} == {FALLBACK}
+
+
+def test_wider_strip_without_a_city_changes_nothing(tessdata_fast: OcrEngine) -> None:
+    def without_city(lines: list[TextLine]) -> list[TextLine]:
+        return [replace(line, text="Our offers") if "Boston" in line.text else line for line in lines]
+
+    first = Tampered(tessdata_fast, FIRST, "city", line=misread("Bo", 0.9))
+    misreading = Tampered(tessdata_fast, FALLBACK, "city", line=misread("Xq", 0.2))
+    fallback = Tampered(misreading, FALLBACK, "text", block=without_city)
+
+    doc = process(first, fallback, PURCHASE)
+
+    assert doc["cities"] == []
+    for reading in doc["readings"]:
+        assert reading["reason"] == "city_unmatched"
+        assert (reading["city"]["value"], reading["city"]["raw"], reading["city"]["engine"]) == (None, "Bo", FIRST)
+
+
 SELL = IMGS / "Screenshot_20251103-174706.png"
 """Cape Town, Sell tab: 12 uncut cards that tessdata_fast reads with confidence."""
 
@@ -178,9 +214,47 @@ def test_card_read_that_fails_validation_is_read_again(tessdata_fast: OcrEngine)
         assert any("999%" in warning and FIRST in warning for warning in reading["warnings"]), reading["warnings"]
 
 
+LOST_TITLES = {945: "Basrah", 1005: "Basrah", 1635: "Basrah", 1672: "Basrah", 3000: "Calicut"}
+"""The frames of the real recording in which the title's letters aren't found, or only some of them."""
+
+
+@requires_engine("rapidocr")
+def test_cities_whose_letters_are_too_dim_to_be_found_are_read() -> None:
+    pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
+    chosen = [ChosenFrame(index, ms=0) for index in LOST_TITLES]
+
+    results = [pipeline.process(frame) for _, frame in read_frames(IMGS / "screencapture_after_reset.mp4", chosen)]
+
+    assert [result.city_matched for result in results] == list(LOST_TITLES.values())
+    assert {result.city_engine for result in results} == {"rapidocr"}
+    assert not [warning for result in results for warning in result.warnings if "city" in warning]
+
+
 POPUP = IMGS / "snapshot_101.jpg"
 """Products Info: five uncut city rows with five goods cells (two priced), and Jamaica's
 cut-off row with one more cell last."""
+
+
+@pytest.mark.parametrize("title", [lambda _: None, misread("Qwerty")], ids=["nothing", "no known title"])
+def test_title_bar_without_a_known_title_is_read_again(tessdata_fast: OcrEngine, title: LineChange) -> None:
+    fallback = Tampered(tessdata_fast, FALLBACK)
+    untouched = process(Tampered(tessdata_fast, FIRST), fallback, POPUP)
+    assert fallback.labels == 0, "a title that the first engine reads isn't read again"
+
+    doc = process(Tampered(tessdata_fast, FIRST, label=title), fallback, POPUP)
+
+    assert fallback.labels == 1
+    assert doc["screens"] == ["products_info"]
+    assert doc["readings"] == untouched["readings"] != []
+
+
+def test_title_bar_in_which_neither_engine_reads_a_known_title_is_rejected(tessdata_fast: OcrEngine) -> None:
+    first = Tampered(tessdata_fast, FIRST, label=misread("Buy Goods"))
+
+    doc = process(first, Tampered(tessdata_fast, FALLBACK, label=misread("Buy Goodz")), POPUP)
+
+    assert (doc["screens"], doc["readings"]) == (["unknown"], [])
+    assert any("'Buy Goods'" in warning and "'Buy Goodz'" in warning for warning in doc["warnings"]), doc["warnings"]
 
 
 def with_confidence(confidence: float) -> BlockChange:

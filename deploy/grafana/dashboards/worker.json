@@ -915,7 +915,7 @@
       "id": 17,
       "type": "timeseries",
       "title": "Fallback reads by trigger",
-      "description": "Per minute, by why the first engine wasn't trusted. no_text: it read nothing. unparsed: no known name or no number. invalid: an implausible value. low_confidence: below OCR_FALLBACK_MIN_CONFIDENCE. button_labels: the buttons that tell which screen it is.",
+      "description": "Per minute, by why the first engine wasn't trusted. no_text: it read nothing. unparsed: no known name or no number. invalid: an implausible value. low_confidence: below OCR_FALLBACK_MIN_CONFIDENCE. title_bar and button_labels: the title or the buttons that tell which screen it is.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

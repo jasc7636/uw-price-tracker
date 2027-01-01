@@ -15,6 +15,10 @@ The read that validates is kept; when both or neither validate, the one with the
 confidence (the first on a tie). When the two reads disagree on what the patch says, the
 other engine's text becomes a warning. A patch cut off at the screen's edge (``partial``)
 is never read again: what is missing can't be read by any engine.
+
+The city title plate is the letters that were found, which may be only some of the name, or none.
+When neither read names a city, the fallback engine reads a wider strip around the title's usual
+place, which only counts when it names one.
 """
 
 import logging
@@ -87,22 +91,26 @@ class FallbackReader:
         interpret: Callable[[R], Interpreted[T]],
         read_again: Callable[[OcrEngine], R],
         partial: bool = False,
+        read_wider: Callable[[OcrEngine], Interpreted[T]] | None = None,
     ) -> Chosen[T]:
         """Interpret ``text``, which the first engine read in one patch, and choose between it and the fallback's read.
 
         ``read_again`` reads the same patch with the engine it is given. It is only called if the
-        first read can't be trusted.
+        first read can't be trusted. If neither read is valid, ``read_wider`` reads a larger part of
+        the image, in case the patch has only a part of the text. That read replaces the fallback's
+        if it is valid.
         """
         first = interpret(text)
         metrics.record_read(self._first.name, first.confidence)
         trigger = self._trigger(first)
         if self._fallback is None or partial or trigger is None:
             return Chosen(first.value, self._first.name)
-        with tracing.stage("fallback", reads=1):
-            second = interpret(read_again(self._fallback))
-        metrics.record_read(self._fallback.name, second.confidence)
-        metrics.record_fallback(trigger)
+        second = self._read(self._fallback, trigger, lambda engine: interpret(read_again(engine)))
         log.debug("fallback (%s, confidence %s): %r -> %r", trigger, first.confidence, first.text, second.text)
+        if read_wider is not None and not first.valid and not second.valid:
+            wider = self._read(self._fallback, trigger, read_wider)
+            log.debug("fallback, wider: %r", wider.text)
+            second = wider if wider.valid else second
         if _better(second, first):
             kept, other, engines = second, first, (self._fallback.name, self._first.name)
         else:
@@ -111,6 +119,26 @@ class FallbackReader:
         if other.text is not None and other.key != kept.key:
             warnings.append(f"engines disagree: {engines[1]} read {other.text!r}, kept {engines[0]}'s {kept.text!r}")
         return Chosen(kept.value, engines[0], warnings)
+
+    def read_with_fallback[T](self, read: Callable[[OcrEngine], Interpreted[T]]) -> Chosen[T] | None:
+        """What the fallback ``read``s where no patch was found for the first engine; None unless it is valid.
+
+        It is counted as ``no_text``, as if the first engine had read nothing.
+        """
+        if self._fallback is None:
+            return None
+        found = self._read(self._fallback, "no_text", read)
+        return Chosen(found.value, self._fallback.name) if found.valid else None
+
+    def _read[T](
+        self, fallback: OcrEngine, trigger: Trigger, read: Callable[[OcrEngine], Interpreted[T]]
+    ) -> Interpreted[T]:
+        """One read by the fallback engine, which is counted and timed."""
+        with tracing.stage("fallback", reads=1):
+            result = read(fallback)
+        metrics.record_read(fallback.name, result.confidence)
+        metrics.record_fallback(trigger)
+        return result
 
     def count_unused(self, line: TextLine | None) -> None:
         """Count a read by the first engine that nothing is made of: ``line`` is what it found."""
@@ -145,6 +173,14 @@ def city_name(line: TextLine | None, rules: Rules) -> Interpreted[TextLine | Non
         return _nothing_read(None)
     matched = match_city(line.text, rules).matched
     return Interpreted(line, line.text, line.confidence, "unparsed" if matched is None else "valid", matched)
+
+
+def city_strip(lines: Sequence[TextLine], rules: Rules) -> Interpreted[TextLine | None]:
+    """The lines of a market screen's title strip as read: valid when one of them matches a city.
+
+    The first one that does is the title.
+    """
+    return next((read for line in lines if (read := city_name(line, rules)).valid), _nothing_read(None))
 
 
 def card_text(lines: Sequence[TextLine], partial: bool, rules: Rules) -> Interpreted[MarketCard | None]:

@@ -83,9 +83,7 @@ def test_an_image_gives_its_language_and_every_city_good_and_number(truth: dict[
 @pytest.mark.parametrize("with_unknown", [False, True], ids=["known-screens", "with-an-unknown-screen"])
 @pytest.mark.parametrize("language", BY_LANGUAGE)
 def test_a_video_of_the_images_gives_the_same(language: str, with_unknown: bool, tmp_path: Path) -> None:
-    # One image per screen: in the others, enlarged and compressed, the popup's title bar isn't found yet
-    # (.scratch/steady-scroll/issues/02-titles-are-recognised.md).
-    truths = list({truth["screen"]: truth for truth in reversed(BY_LANGUAGE[language])}.values())
+    truths = BY_LANGUAGE[language]
     images = [_resized(read_image(IMGS / truth["file"])) for truth in truths]
     if with_unknown:
         images.insert(1, np.full_like(images[0], 90))
@@ -95,4 +93,5 @@ def test_a_video_of_the_images_gives_the_same(language: str, with_unknown: bool,
 
     assert doc["language"] == language
     assert ("unknown" in doc["screens"]) == with_unknown
-    assert sorted(map(str, _seen(doc))) == sorted(str(row) for truth in truths for row in _expected(truth))
+    # Several images can show the same good.
+    assert sorted(map(str, _seen(doc))) == sorted({str(row) for truth in truths for row in _expected(truth)})

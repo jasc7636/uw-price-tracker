@@ -45,7 +45,7 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
 - Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read (see "Sold out").
 - Small screens (the 486 px wide screen recording) needed four rules, each tested on two of its frames (`recording_istanbul.png` and `recording_kolkata.png` in `tests/imgs`):
-  - the city name is read from the plate's left edge, since its first letters may be too dim to be found as letters;
+  - the city name is read from the plate's left edge, since its first letters may be too dim to be found as letters. If that gives no city, RapidOCR reads a wider strip (see "Titles");
   - one button label in its place (Purchase left, Sell right) is enough when the other reads as no label at all, and RapidOCR reads the labels again when `tessdata_fast` can't;
   - prices and stocks from 1000 on may be shown in thousands (`1.084K`, `7.115K`; older versions showed stock under 10K as is), and a `%` read as `96` (`(9496)`) is a percentage;
   - a purchase notice (`Agate+3500`, white on a dark band, floating over the cards for a moment) makes the stock strips under it cut off: their stock is unknown, and a video takes it from a frame where it's whole.
@@ -69,7 +69,7 @@ The worker first reads the text of an image, and then makes values of it (`uncha
 
 - **For a recording,** `ObservationProcessor` reads frames until the language is clear. Then it interprets those, and from there on reads and interprets each frame in one go. Which frames are kept until then is described in "Languages".
 - **For a single image,** `Pipeline.process` does both steps, for uploads and for the command-line tool.
-- **The screen's own labels** are the exception: the popup's title and the market's two buttons are matched in the first step, with those of every language, because the screen decides what there is to read. The fallback engine may read the two buttons again there.
+- **The screen's own labels** are the exception: the popup's title and the market's two buttons are matched in the first step, with those of every language, because the screen decides what there is to read. The fallback engine may read them again there (see "Engine fallback").
 
 ## Languages
 
@@ -105,6 +105,26 @@ This is in `uncharted_waters_ocr/language.py`, for every upload in the same way:
 2. Add its code to the `Language` enum in [`../api/openapi.yaml`](../api/openapi.yaml), at the same place in the order. Generate the API code again (`go generate ./...` in `server/`, `npm run gen:api` in `frontend/`).
 3. Run the tests. Those for labels and "Specialties" cells run for every language in the rules file.
 4. Check with real screenshots and recordings that the language is recognised and every name is read. Test images go to `tests/imgs`, without player names, and their hand-labelled ground truth, which names the `language`, to `tests/ground_truth`. The engines' models must be able to read its letters: both have only been tried with Latin ones.
+
+## Titles
+
+Without its title, a whole frame is lost: Products Info isn't recognised as such, and on a market screen every good is rejected.
+
+**Products Info** (`screens/classifier.py`): a wide navy bar with the title.
+
+- **What lies directly below the bar** can be as dark as the bar itself: buildings and players' portraits that are scrolled under it. In the mask of navy pixels, runs narrower than 25 % of the screen's width are therefore removed. The bar is at least 56 % wide, what can be seen below it at most 10 %. So the bar's lower edge, where the list starts, is also the same in every scroll position.
+- **The second try:** when `tessdata_fast` reads no known title in any candidate for the bar, RapidOCR reads them. `tessdata_fast` sometimes reads nothing in a perfectly legible title, and one row of pixels more or less can decide. It is therefore read with a margin of 0.2 % of the width, which worked best.
+- **Measured** on every sixth frame of the ten language recordings: all 3,459 with Products Info are recognised, and none of the 378 others. Before, 52 had no bar, and in 104 the title wasn't read.
+
+**The market's city** (`screens/market.py`): the title plate is where its white letters are found.
+
+- **In small, compressed recordings,** the letters can be too dim, so that only some or none are found ("Ba" for Basrah). When neither engine reads a city in the plate, or there is no plate, RapidOCR reads a wider strip: from the left edge up to the numbers on the right (65 % of the width), and from 4 to 18 % of the width below the top. How high the title is depends on the phone's status bar.
+- **Lines are looked for in the strip,** since it is higher than one. The first one that starts at the left edge and is a city counts. Without one, everything stays as it was read before.
+- **Measured** on all 77 market images and frames: the strip gives the right city in each, also in the 5 frames that had none.
+
+**Other screens** are only read a second time if they have a candidate for the title bar, such as the dialogs Buy Goods and Sell Goods. Measured on the 94 frames without a known screen in the eleven recordings: those 38 take 52 ms instead of 14 ms, the other 56 take 19 ms instead of 17 ms.
+
+Test images: `spanish_products_info_alexandria.png` has a title that `tessdata_fast` can't read, and `turkish_products_info_building.jpg` a building directly below the bar. The market's five frames are in `screencapture_after_reset.mp4`.
 
 ## Products Info: cards, names and cells
 
@@ -159,9 +179,9 @@ Whether a good on the Purchase tab is sold out is decided by the red of the labe
 
 ## Engine fallback
 
-`Pipeline(engine, fallback=other)` reads every patch with `engine`, and reads it again with `other` when `engine`'s read turns out not to be trusted. Except for the button labels, that is decided in the second step (see "Two steps: reading, then interpreting"). The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
+`Pipeline(engine, fallback=other)` reads every patch with `engine`, and reads it again with `other` when `engine`'s read turns out not to be trusted. Except for the title bar and the button labels, that is decided in the second step (see "Two steps: reading, then interpreting"). The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
 
-- **Patches:** the market screen's city title plate, each card's text area and stock strip, each Products Info city name and goods cell, and the market's two button labels. The button labels fall back only when the first engine's reads don't name the market's tabs, so screens without a gold button pair (map, chat, Buy Goods and Sell Goods dialogs) are still rejected after two quick reads (about 15 ms). The Products Info title bar has no fallback.
+- **Patches:** the market screen's city title plate, each card's text area and stock strip, each Products Info city name and goods cell, the Products Info title bar, and the market's two button labels. The title bar falls back only when the first engine reads no known title in it, and the button labels when they don't name the market's tabs, so screens without a title bar or a gold button pair (map, chat) are still rejected without the second engine. For the city title plate, there is a third read in a wider strip (see "Titles").
 - **Triggers:** a patch is read again when the first read (a) holds no text, (b) doesn't parse (no known city or good, no price and percentage, no stock), (c) parses but fails validation (the checks of the reject/warn table, among them a weight that isn't the named good's, and a stock outside the rules' range), or (d) has a confidence below `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50; a value outside 0-1 stops the CLI and the worker at start-up with exit code 2). One minimum applies to every patch. A card's confidence is `min(max(name, weight line), price line)`: the weight is checked against the named good's, so the name and the weight vouch for each other and one sure read of them is enough. A goods cell's is the lower of its name and price line. A goods cell that reads "Specialties" or "Shareable goods" is a valid read.
 - **Why 0.50:** on the tracked images, every wrong read `tessdata_fast` made had confidence 0.000, and from 0.35 to 0.65 the same reads fall back; 0.50 sits in the middle of that band. Higher minimums only add correct reads to RapidOCR's work (13 fallbacks at 0.80, 28 at 0.90, against 9 at 0.50).
 - **Choosing:** the read that validates is kept; if both or neither do, the more confident one (the first on a tie). When the two reads say different things (city, good, price, percentage, weight or stock), the other engine's text is added to the warnings: the card's or good's, the popup row's, or, for the market's title plate, every reading of the screen.
@@ -194,7 +214,7 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - A rejected reading matches only on the frame it was first seen in, so that frame is always kept.
   - Every reading matches on at least one kept frame. If no frame has all three final values, a frame with the final stock is kept as well, so that each value can be seen. Frames are chosen step by step, always the one that adds the most readings, the earlier one on a tie. Then those that the others make unnecessary are dropped. So no kept frame is unnecessary, but a smaller choice may exist.
   - `screen` and `partial` of a reading are those of its first matching place.
-  - The real recording below keeps 27 frames for its 133 readings, 50 of them rejected.
+  - The real recording below keeps 21 frames for its 91 readings, 8 of them rejected.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
 - **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
@@ -284,7 +304,7 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the worker also sends metrics to the col
 | `ocr.fallback.reads`: those that the fallback engine read, which `ocr.reads` has too | `ocr_fallback_reads_total` | `trigger`: why the first engine wasn't trusted (see below) |
 | `ocr.confidence`: confidence of the reads that found text, from 0 to 1 | `ocr_confidence_count`, `…_sum`, `…_bucket` | `engine` |
 
-- **`trigger`** is `no_text`, `unparsed`, `invalid` or `low_confidence`, which are the cases (a) to (d) of "Engine fallback", or `button_labels`: the classifier found two buttons that didn't read as the market's tabs, and had both read again.
+- **`trigger`** is `no_text`, `unparsed`, `invalid` or `low_confidence`, which are the cases (a) to (d) of "Engine fallback", or one of the classifier's: `title_bar`, when what looks like the title bar of Products Info had no known title, and `button_labels`, when two buttons didn't read as the market's tabs, and it had both read again. The wider strip for a city's name counts as `unparsed` or `no_text`.
 - **`ocr.reads` includes the labels that tell which screen it is.** They have no confidence.
 - **Each worker sends its own values,** with its container's ID as the label `service_instance_id`. No label says which job, observation or alliance a value is from, or what was read.
 - **An idle worker keeps sending,** so a worker that has gone missing can be noticed.

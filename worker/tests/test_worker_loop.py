@@ -1067,7 +1067,7 @@ def test_counters_start_at_zero() -> None:
     assert measured.values("job.claims") == {(1,): 0, (2,): 0, (3,): 0}
     assert measured.values("ocr.reads") == {("tessdata_fast",): 0, ("rapidocr",): 0}
     assert measured.values("ocr.fallback.reads") == {
-        (trigger,): 0 for trigger in ("no_text", "unparsed", "invalid", "low_confidence", "button_labels")
+        (trigger,): 0 for trigger in ("no_text", "unparsed", "invalid", "low_confidence", "title_bar", "button_labels")
     }
 
 
@@ -1135,6 +1135,16 @@ def test_fallback_reads_are_counted_by_their_trigger(
     assert triggers.pop(("button_labels",), 0) == buttons
     assert triggers.keys() == {(trigger,)}
     assert triggers[(trigger,)] + buttons == second.reads
+
+
+def test_the_second_read_of_a_title_bar_is_counted(database: Database, tmp_path: Path) -> None:
+    first, second = _Engine("first", lambda line: None), _Engine("second")
+
+    measured = _measured_with(database, tmp_path, IMGS / "turkish_products_info.jpg", "image", first, second)
+
+    triggers = measured.counted("ocr.fallback.reads")
+    assert triggers[("title_bar",)] == 1
+    assert sum(triggers.values()) == second.reads
 
 
 def test_the_time_of_each_stage_is_measured_once_per_image_or_frame(database: Database, tmp_path: Path) -> None:

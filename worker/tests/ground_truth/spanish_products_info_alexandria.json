@@ -1,0 +1,79 @@
+{
+  "file": "spanish_products_info_alexandria.png",
+  "language": "es",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Alexandria",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Tobacco",
+          "price": 531,
+          "price_pct": 106
+        },
+        {
+          "item_matched": "Meat",
+          "price": 93,
+          "price_pct": 103
+        },
+        {
+          "item_matched": "Agate",
+          "price": 1093,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Cloth",
+          "price": 273,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Dye",
+          "price": 326,
+          "price_pct": 109
+        },
+        {
+          "item_matched": "Leather",
+          "price": 215,
+          "price_pct": 108
+        },
+        {
+          "item_matched": "Tea Leaves",
+          "price": 478,
+          "price_pct": 106
+        },
+        {
+          "item_matched": "Peanuts",
+          "price": 115,
+          "price_pct": 105
+        },
+        {
+          "item_matched": "Tin",
+          "price": 342,
+          "price_pct": 98
+        },
+        {
+          "item_matched": "Paper",
+          "price": 127,
+          "price_pct": 98
+        }
+      ]
+    },
+    {
+      "city_matched": "St. George’s",
+      "partial": true,
+      "goods": [
+        {
+          "item_matched": "Tobacco",
+          "price": 540,
+          "price_pct": 108
+        },
+        {
+          "item_matched": "Medicine",
+          "price": 164,
+          "price_pct": 109
+        }
+      ]
+    }
+  ]
+}

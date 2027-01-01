@@ -1,0 +1,43 @@
+{
+  "file": "turkish_products_info_building.jpg",
+  "language": "tr",
+  "screen": "products_info",
+  "city_rows": [
+    {
+      "city_matched": "Edo",
+      "partial": false,
+      "goods": [
+        {
+          "item_matched": "Agate",
+          "price": 1053,
+          "price_pct": 105
+        },
+        {
+          "item_matched": "Carpets",
+          "price": 369,
+          "price_pct": 92
+        }
+      ]
+    },
+    {
+      "city_matched": "Boston",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Nassau",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Panama City",
+      "partial": false,
+      "goods": []
+    },
+    {
+      "city_matched": "Cayenne",
+      "partial": true,
+      "goods": []
+    }
+  ]
+}

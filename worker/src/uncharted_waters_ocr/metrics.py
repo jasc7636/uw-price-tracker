@@ -20,10 +20,11 @@ type Outcome = Literal["done", "unreadable", "internal_error", "taken_over"]
 """How an attempt at a job ended. ``taken_over`` means that another worker has the job by now,
 so this one's result was dropped."""
 
-type Trigger = Literal["no_text", "unparsed", "invalid", "low_confidence", "button_labels"]
+type Trigger = Literal["no_text", "unparsed", "invalid", "low_confidence", "title_bar", "button_labels"]
 """Why the fallback engine read something again: the first four are those of
-``uncharted_waters_ocr.fallback``, in its order. ``button_labels`` is the classifier's: the
-buttons of what looks like a market screen didn't read as its tabs."""
+``uncharted_waters_ocr.fallback``, in its order. The others are the classifier's: what looks like
+the title bar of Products Info had no known title (``title_bar``), and the buttons of what looks
+like a market screen didn't read as its tabs (``button_labels``)."""
 
 KINDS = ("image", "video")
 MAX_ATTEMPTS = 3

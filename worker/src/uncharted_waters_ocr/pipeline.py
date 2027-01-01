@@ -1,8 +1,8 @@
 """The Pipeline: built once with an OCR engine, then turns one image (a path or a decoded image) into one ImageResult.
 
 It works in two steps. ``read`` finds out which screen the image shows, finds its parts and
-reads their text with the first engine. Only the market's button labels may be read with the
-fallback engine too, because the screen decides what there is to read. ``interpret`` then
+reads their text with the first engine. Only the popup's title and the market's button labels may
+be read with the fallback engine too, because the screen decides what there is to read. ``interpret`` then
 matches the names with those of the upload's language, takes the numbers from the text, and
 reads again with the fallback engine what makes no sense. Between the steps, the language is
 found out from the text (see ``language``), for which a recording may need several frames.
@@ -57,6 +57,8 @@ from uncharted_waters_ocr.screens.market import (
     is_sold_out,
     read_stock_strip,
     read_title_plate,
+    read_title_strip,
+    title_strip,
 )
 from uncharted_waters_ocr.screens.products_info import cell_text_crop, find_city_cards, read_city_name
 from uncharted_waters_ocr.rules import Rules, default_rules
@@ -276,25 +278,33 @@ class Pipeline:
 
     def _interpret_city(self, screen: Image, text: ImageText, result: ImageResult, rules: Rules) -> list[Overlay]:
         """Fill in the market screen's city; returns the debug overlays for it."""
+
+        def read_strip(engine: OcrEngine) -> patches.Interpreted[TextLine | None]:
+            return patches.city_strip(read_title_strip(screen, engine, rules.city_characters), rules)
+
         plate = text.title_plate
-        if plate is None:
+        with _stage(result.timings, "ocr"):
+            if plate is None:
+                chosen = self._reader.read_with_fallback(read_strip)
+            else:
+                chosen = self._reader.choose(
+                    text.city,
+                    lambda line: patches.city_name(line, rules),
+                    lambda engine: read_title_plate(screen, plate, engine, rules.city_characters),
+                    read_wider=read_strip,
+                )
+        if chosen is None:
             result.warnings.append("city title plate not found; city unknown")
             return []
-
-        with _stage(result.timings, "ocr"):
-            chosen = self._reader.choose(
-                text.city,
-                lambda line: patches.city_name(line, rules),
-                lambda engine: read_title_plate(screen, plate, engine, rules.city_characters),
-            )
+        area = plate or title_strip(screen)
         line = chosen.value
         if line is None:
             result.warnings.append("city title plate unreadable; city unknown")
-            return [title_plate_overlay(plate, None, None)]
+            return [title_plate_overlay(area, None, None)]
 
         _set_city(result, line, chosen.engine, result.warnings, rules)
         result.city_warnings.extend(chosen.warnings)
-        return [title_plate_overlay(plate, line.text, result.city_matched)]
+        return [title_plate_overlay(area, line.text, result.city_matched)]
 
     def _interpret_cards(self, screen: Image, text: ImageText, result: ImageResult, rules: Rules) -> list[Overlay]:
         """Fill in the market screen's item cards; returns the debug overlays for them."""

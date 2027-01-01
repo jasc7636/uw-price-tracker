@@ -56,12 +56,17 @@ RECORDING_FRAME_PREFIX = "recording_"
 """Test images that are frames of screen recordings, two of them only 486 px wide."""
 
 
+NEEDS_BOTH_ENGINES = "spanish_products_info_alexandria.png"
+"""Tesseract reads nothing in its title, and RapidOCR misreads a city. Together, as in the worker, they read it all."""
+
+
 @pytest.fixture(autouse=True)
-def _tesseract_alone_skips_recording_frames(request: pytest.FixtureRequest) -> None:
+def _skip_frames_that_one_engine_cannot_read(request: pytest.FixtureRequest) -> None:
     """Per-engine tests skip the recording frames for Tesseract without the fallback.
 
     At 486 px Tesseract alone misreads the market's button labels and misses faint names;
     the worker reads these frames with the RapidOCR fallback, which test_observation checks.
+    One frame is skipped for every engine alone (``NEEDS_BOTH_ENGINES``).
     """
     callspec = getattr(request.node, "callspec", None)
     if callspec is None:
@@ -70,6 +75,9 @@ def _tesseract_alone_skips_recording_frames(request: pytest.FixtureRequest) -> N
     image = callspec.params.get("image")
     if engine in TESSERACT_ENGINES and image is not None and Path(str(image)).name.startswith(RECORDING_FRAME_PREFIX):
         pytest.skip(f"{engine} alone, without the worker's RapidOCR fallback, on a recording frame")
+    if engine is not None and image is not None and Path(str(image)).name == NEEDS_BOTH_ENGINES:
+        pytest.skip(f"{engine} alone, on a frame that needs both engines")
+
 
 ENGINE_PARAMS = [pytest.param(name, marks=requires_engine(name), id=name) for name in ENGINE_NAMES]
 """Every engine, each skipped with a reason when it isn't installed."""
