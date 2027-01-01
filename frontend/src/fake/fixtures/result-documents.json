@@ -1,6 +1,6 @@
 {
  "Screenshot_20250403-212831.png": {
-  "processing_ms": 566,
+  "processing_ms": 314,
   "screens": [
    "purchase"
   ],
@@ -604,7 +604,7 @@
   ]
  },
  "Screenshot_20250403-214939.png": {
-  "processing_ms": 635,
+  "processing_ms": 295,
   "screens": [
    "purchase"
   ],
@@ -1273,7 +1273,7 @@
   ]
  },
  "Screenshot_20251103-174706.png": {
-  "processing_ms": 467,
+  "processing_ms": 292,
   "screens": [
    "sell"
   ],
@@ -1813,7 +1813,7 @@
   ]
  },
  "Screenshot_20251103-175010.png": {
-  "processing_ms": 489,
+  "processing_ms": 293,
   "screens": [
    "sell"
   ],
@@ -2353,7 +2353,7 @@
   ]
  },
  "snapshot_201.jpg": {
-  "processing_ms": 227,
+  "processing_ms": 130,
   "screens": [
    "products_info"
   ],
@@ -2809,7 +2809,7 @@
   ]
  },
  "screencapture_after_reset.mp4": {
-  "processing_ms": 55995,
+  "processing_ms": 55900,
   "screens": [
    "unknown",
    "purchase",
@@ -2945,6 +2945,16 @@
     "screen": "purchase",
     "partial": false,
     "locations": [
+     {
+      "frame_ms": 2733,
+      "bbox": [
+       10,
+       361,
+       224,
+       96
+      ],
+      "matches": false
+     },
      {
       "frame_ms": 30500,
       "bbox": [
@@ -3129,6 +3139,16 @@
        96
       ],
       "matches": true
+     },
+     {
+      "frame_ms": 30500,
+      "bbox": [
+       244,
+       468,
+       226,
+       96
+      ],
+      "matches": false
      }
     ],
     "warnings": [
@@ -6667,31 +6687,31 @@
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.937294692993164,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Agate",
-     "raw": "Agale",
-     "confidence": 0.99207,
-     "engine": "rapidocr"
+     "raw": "Agate",
+     "confidence": 0.957094497680664,
+     "engine": "tessdata_fast"
     },
     "price": {
-     "value": 61,
-     "raw": " 061 (85%)",
-     "confidence": 0.91042,
-     "engine": "rapidocr"
+     "value": 851,
+     "raw": " 851 (85%)",
+     "confidence": 0.9541809844970703,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
      "value": 85,
-     "raw": " 061 (85%)",
-     "confidence": 0.91042,
-     "engine": "rapidocr"
+     "raw": " 851 (85%)",
+     "confidence": 0.9541809844970703,
+     "engine": "tessdata_fast"
     },
     "stock": {
-     "value": 6532,
-     "raw": "6.532K",
-     "confidence": 0.95586,
+     "value": 3032,
+     "raw": "3.032K",
+     "confidence": 0.99929,
      "engine": "rapidocr"
     },
     "screen": "purchase",
@@ -6705,47 +6725,64 @@
        224,
        97
       ],
+      "matches": false
+     },
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       10,
+       361,
+       224,
+       96
+      ],
+      "matches": false
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       10,
+       362,
+       224,
+       95
+      ],
       "matches": true
      }
     ],
     "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Price UE 1 (BE%) / Weigttt 100', kept rapidocr's 'Agale / Price 061 (85%) / Weight 100'",
-     "engines disagree: tessdata_fast read '.', kept rapidocr's '6.532K'",
-     "price 61 is 6% of the base price 1000 for Agate, not the 85% read; misread price or percentage"
+     "engines disagree: tessdata_fast read '8', kept rapidocr's '3.032K'"
     ],
-    "rejected": true,
-    "reason": "implausible"
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.937294692993164,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Firearms",
-     "raw": "Fireaims",
-     "confidence": 0.92371,
-     "engine": "rapidocr"
+     "raw": "Firearms",
+     "confidence": 0.9666595458984375,
+     "engine": "tessdata_fast"
     },
     "price": {
-     "value": 1,
-     "raw": " 1 013k (9296)",
-     "confidence": 0.93342,
-     "engine": "rapidocr"
+     "value": 1013,
+     "raw": " 1.013K (92%)",
+     "confidence": 0.9378317260742187,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
-     "value": 13,
-     "raw": " 1 013k (9296)",
-     "confidence": 0.93342,
-     "engine": "rapidocr"
+     "value": 92,
+     "raw": " 1.013K (92%)",
+     "confidence": 0.9378317260742187,
+     "engine": "tessdata_fast"
     },
     "stock": {
      "value": 6135,
      "raw": "6.135K",
-     "confidence": 0.99904,
+     "confidence": 0.99903,
      "engine": "rapidocr"
     },
     "screen": "purchase",
@@ -6759,17 +6796,32 @@
        226,
        97
       ],
+      "matches": false
+     },
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       244,
+       361,
+       226,
+       97
+      ],
+      "matches": true
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       244,
+       361,
+       226,
+       96
+      ],
       "matches": true
      }
     ],
-    "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Prica \u00a7 013K 19295) / Wenj!tt 100', kept rapidocr's 'Fireaims / Price 1 013k (9296) / Weight 100'",
-     "price percentage 13% is outside the plausible 85-110%; misread",
-     "price 1 is 0% of the base price 1100 for Firearms, not the 13% read; misread price or percentage"
-    ],
-    "rejected": true,
-    "reason": "implausible"
+    "warnings": [],
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
@@ -6806,6 +6858,16 @@
     "partial": false,
     "locations": [
      {
+      "frame_ms": 179733,
+      "bbox": [
+       12,
+       468,
+       222,
+       96
+      ],
+      "matches": false
+     },
+     {
       "frame_ms": 190233,
       "bbox": [
        10,
@@ -6839,31 +6901,31 @@
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.937294692993164,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Diamonds",
      "raw": "Diamonds",
-     "confidence": 0.99625,
-     "engine": "rapidocr"
+     "confidence": 0.9673020935058594,
+     "engine": "tessdata_fast"
     },
     "price": {
-     "value": 1,
-     "raw": " 1 121K (9340)",
-     "confidence": 0.89409,
-     "engine": "rapidocr"
+     "value": 1121,
+     "raw": " 1.121K (93%)",
+     "confidence": 0.9390909576416016,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
-     "value": 121,
-     "raw": " 1 121K (9340)",
-     "confidence": 0.89409,
-     "engine": "rapidocr"
+     "value": 93,
+     "raw": " 1.121K (93%)",
+     "confidence": 0.9390909576416016,
+     "engine": "tessdata_fast"
     },
     "stock": {
      "value": 5832,
      "raw": "5.832K",
-     "confidence": 0.99395,
+     "confidence": 0.99701,
      "engine": "rapidocr"
     },
     "screen": "purchase",
@@ -6877,47 +6939,65 @@
        226,
        96
       ],
+      "matches": false
+     },
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       244,
+       468,
+       226,
+       96
+      ],
       "matches": true
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       244,
+       468,
+       226,
+       96
+      ],
+      "matches": false
      }
     ],
     "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Price 1 121K (934n) / Wenghi 80', kept rapidocr's 'Diamonds / Price 1 121K (9340) / Weight 80'",
-     "price percentage 121% is outside the plausible 85-110%; misread",
-     "price 1 is 0% of the base price 1200 for Diamonds, not the 121% read; misread price or percentage"
+     "stock strip covered by a purchase notice; stock unknown",
+     "engines disagree: tessdata_fast read 'K', kept rapidocr's '5.832K'"
     ],
-    "rejected": true,
-    "reason": "implausible"
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.937294692993164,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Fish",
      "raw": "Fish",
-     "confidence": 0.99792,
-     "engine": "rapidocr"
+     "confidence": 0.9685752868652344,
+     "engine": "tessdata_fast"
     },
     "price": {
-     "value": 0,
-     "raw": " 0o (94%1)",
-     "confidence": 0.79387,
-     "engine": "rapidocr"
+     "value": 66,
+     "raw": " 66 (94%)",
+     "confidence": 0.9677680969238281,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
      "value": 94,
-     "raw": " 0o (94%1)",
-     "confidence": 0.79387,
-     "engine": "rapidocr"
+     "raw": " 66 (94%)",
+     "confidence": 0.9677680969238281,
+     "engine": "tessdata_fast"
     },
     "stock": {
      "value": 39987,
      "raw": "39.987K",
-     "confidence": 0.94997,
+     "confidence": 0.99745,
      "engine": "rapidocr"
     },
     "screen": "purchase",
@@ -6931,47 +7011,64 @@
        224,
        96
       ],
+      "matches": false
+     },
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       10,
+       574,
+       224,
+       96
+      ],
+      "matches": true
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       10,
+       574,
+       224,
+       96
+      ],
       "matches": true
      }
     ],
     "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Price 06 (249) / Weight5', kept rapidocr's 'Fish / Prce 0o (94%1) / Weight5'",
-     "price 0 is not a positive number; misread",
-     "price 0 is 0% of the base price 70 for Fish, not the 94% read; misread price or percentage"
+     "engines disagree: tessdata_fast read '94K', kept rapidocr's '39.987K'"
     ],
-    "rejected": true,
-    "reason": "implausible"
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.9666965484619141,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Peanuts",
      "raw": "Peanuts",
-     "confidence": 0.95336,
-     "engine": "rapidocr"
+     "confidence": 0.9665707397460938,
+     "engine": "tessdata_fast"
     },
     "price": {
-     "value": 108,
-     "raw": " 108 (26)",
-     "confidence": 0.8967,
-     "engine": "rapidocr"
+     "value": 106,
+     "raw": " 106 (96%)",
+     "confidence": 0.9595916748046875,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
-     "value": 26,
-     "raw": " 108 (26)",
-     "confidence": 0.8967,
-     "engine": "rapidocr"
+     "value": 96,
+     "raw": " 106 (96%)",
+     "confidence": 0.9595916748046875,
+     "engine": "tessdata_fast"
     },
     "stock": {
-     "value": null,
-     "raw": "29675K",
-     "confidence": 0.94073,
+     "value": 29675,
+     "raw": "29.675K",
+     "confidence": 0.91186,
      "engine": "rapidocr"
     },
     "screen": "purchase",
@@ -6985,18 +7082,35 @@
        226,
        97
       ],
+      "matches": false
+     },
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       244,
+       574,
+       226,
+       96
+      ],
+      "matches": true
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       244,
+       574,
+       226,
+       96
+      ],
       "matches": true
      }
     ],
     "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Prine 10% (960) / Weigin 10', kept rapidocr's 'Peanuts / Price 108 (26) / Weight 10'",
-     "stock strip unreadable (read '29675K'); stock unknown",
-     "price percentage 26% is outside the plausible 85-110%; misread",
-     "price 108 is 98% of the base price 110 for Peanuts, not the 26% read; misread price or percentage"
+     "engines disagree: tessdata_fast read '29K', kept rapidocr's '29.675K'",
+     "engines disagree: tessdata_fast read '2965K', kept rapidocr's '29.675K'"
     ],
-    "rejected": true,
-    "reason": "implausible"
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
@@ -7074,31 +7188,31 @@
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.9666965484619141,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Tin",
-     "raw": "Ti",
-     "confidence": 0.60976,
-     "engine": "rapidocr"
+     "raw": "Tin",
+     "confidence": 0.9665115356445313,
+     "engine": "tessdata_fast"
     },
     "price": {
      "value": 342,
-     "raw": ".342 (084)",
-     "confidence": 0.9207,
-     "engine": "rapidocr"
+     "raw": " 342 (98%)",
+     "confidence": 0.9649068450927735,
+     "engine": "tessdata_fast"
     },
     "price_pct": {
-     "value": 84,
-     "raw": ".342 (084)",
-     "confidence": 0.9207,
-     "engine": "rapidocr"
+     "value": 98,
+     "raw": " 342 (98%)",
+     "confidence": 0.9649068450927735,
+     "engine": "tessdata_fast"
     },
     "stock": {
      "value": 13321,
      "raw": "13.321K",
-     "confidence": 0.9902,
+     "confidence": 0.95192,
      "engine": "rapidocr"
     },
     "screen": "purchase",
@@ -7112,18 +7226,34 @@
        226,
        96
       ],
+      "matches": false
+     },
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       244,
+       680,
+       226,
+       96
+      ],
+      "matches": true
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       244,
+       680,
+       226,
+       96
+      ],
       "matches": true
      }
     ],
     "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Price 342 (0U%w) / Weigit 25', kept rapidocr's 'Ti / Price.342 (084) / Weight 25'",
-     "engines disagree: tessdata_fast read 'M', kept rapidocr's '13.321K'",
-     "price percentage 84% is outside the plausible 85-110%; misread",
-     "price 342 is 98% of the base price 350 for Tin, not the 84% read; misread price or percentage"
+     "engines disagree: tessdata_fast read '13277K', kept rapidocr's '13.321K'"
     ],
-    "rejected": true,
-    "reason": "implausible"
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
@@ -7182,610 +7312,6 @@
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
-    },
-    "item": {
-     "value": "Tea Leaves",
-     "raw": "Tea Leaves",
-     "confidence": 0.98822,
-     "engine": "rapidocr"
-    },
-    "price": {
-     "value": 457,
-     "raw": " 457 (L07%)",
-     "confidence": 0.87925,
-     "engine": "rapidocr"
-    },
-    "price_pct": {
-     "value": 7,
-     "raw": " 457 (L07%)",
-     "confidence": 0.87925,
-     "engine": "rapidocr"
-    },
-    "stock": {
-     "value": 11385,
-     "raw": "11.385K",
-     "confidence": 0.97341,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 179733,
-      "bbox": [
-       244,
-       787,
-       226,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Price 857 (1NP40) / Wenjin 37', kept rapidocr's 'Tea Leaves / Price 457 (L07%) / Weight 37'",
-     "price percentage 7% is outside the plausible 85-110%; misread",
-     "price 457 is 102% of the base price 450 for Tea Leaves, not the 7% read; misread price or percentage"
-    ],
-    "rejected": true,
-    "reason": "implausible"
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
-    },
-    "item": {
-     "value": "Leather",
-     "raw": "Lealher",
-     "confidence": 0.96979,
-     "engine": "rapidocr"
-    },
-    "price": {
-     "value": 210,
-     "raw": " 210 (106%6)",
-     "confidence": 0.91644,
-     "engine": "rapidocr"
-    },
-    "price_pct": {
-     "value": 106,
-     "raw": " 210 (106%6)",
-     "confidence": 0.91644,
-     "engine": "rapidocr"
-    },
-    "stock": {
-     "value": 19830,
-     "raw": "19.83K",
-     "confidence": 0.99302,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 179733,
-      "bbox": [
-       10,
-       893,
-       224,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read \"Price 210 (1U6') / Weigtn 16\", kept rapidocr's 'Lealher / Price 210 (106%6) / Weigh 16'",
-     "engines disagree: tessdata_fast read '10', kept rapidocr's '19.83K'",
-     "price 210 is 105% of the base price 200 for Leather, not the 106% read; misread price or percentage"
-    ],
-    "rejected": true,
-    "reason": "implausible"
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
-    },
-    "item": {
-     "value": null,
-     "raw": "Paves",
-     "confidence": 0.86168,
-     "engine": "rapidocr"
-    },
-    "price": {
-     "value": 137,
-     "raw": " 137 (105%)",
-     "confidence": 0.96607,
-     "engine": "rapidocr"
-    },
-    "price_pct": {
-     "value": 105,
-     "raw": " 137 (105%)",
-     "confidence": 0.96607,
-     "engine": "rapidocr"
-    },
-    "stock": {
-     "value": 26899,
-     "raw": "26.899K",
-     "confidence": 0.98678,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 179733,
-      "bbox": [
-       244,
-       893,
-       226,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Prige \u00a337 ( 105%) / Wengitt 13', kept rapidocr's 'Paves / Price 137 (105%) / Weight 13'",
-     "engines disagree: tessdata_fast read '.', kept rapidocr's '26.899K'"
-    ],
-    "rejected": true,
-    "reason": "item_unmatched"
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.937294692993164,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Diamonds",
-     "raw": "Diamonds",
-     "confidence": 0.9673020935058594,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 1121,
-     "raw": " 1.121K (93%)",
-     "confidence": 0.9390909576416016,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 93,
-     "raw": " 1.121K (93%)",
-     "confidence": 0.9390909576416016,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 5832,
-     "raw": "5.832K",
-     "confidence": 0.99701,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 190233,
-      "bbox": [
-       244,
-       468,
-       226,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "stock strip covered by a purchase notice; stock unknown",
-     "engines disagree: tessdata_fast read 'K', kept rapidocr's '5.832K'"
-    ],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.9647076416015625,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": null,
-     "raw": "content",
-     "confidence": 0.9625528717041015,
-     "engine": "tessdata_fast"
-    },
-    "price": null,
-    "price_pct": null,
-    "stock": null,
-    "screen": "sell",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 189000,
-      "bbox": [
-       136,
-       605,
-       215,
-       30
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: rapidocr read 'content / 0', kept tessdata_fast's 'content'"
-    ],
-    "rejected": true,
-    "reason": "item_unmatched"
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.937294692993164,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Agate",
-     "raw": "Agate",
-     "confidence": 0.957094497680664,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 851,
-     "raw": " 851 (85%)",
-     "confidence": 0.9541809844970703,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 85,
-     "raw": " 851 (85%)",
-     "confidence": 0.9541809844970703,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 3032,
-     "raw": "3.032K",
-     "confidence": 0.99929,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 193500,
-      "bbox": [
-       10,
-       362,
-       224,
-       95
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read '8', kept rapidocr's '3.032K'"
-    ],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.937294692993164,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Firearms",
-     "raw": "Firearms",
-     "confidence": 0.9666595458984375,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 1013,
-     "raw": " 1.013K (92%)",
-     "confidence": 0.9378317260742187,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 92,
-     "raw": " 1.013K (92%)",
-     "confidence": 0.9378317260742187,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 6135,
-     "raw": "6.135K",
-     "confidence": 0.99903,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 190233,
-      "bbox": [
-       244,
-       361,
-       226,
-       97
-      ],
-      "matches": true
-     },
-     {
-      "frame_ms": 193500,
-      "bbox": [
-       244,
-       361,
-       226,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.937294692993164,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Fish",
-     "raw": "Fish",
-     "confidence": 0.9685752868652344,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 66,
-     "raw": " 66 (94%)",
-     "confidence": 0.9677680969238281,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 94,
-     "raw": " 66 (94%)",
-     "confidence": 0.9677680969238281,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 39987,
-     "raw": "39.987K",
-     "confidence": 0.99745,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 190233,
-      "bbox": [
-       10,
-       574,
-       224,
-       96
-      ],
-      "matches": true
-     },
-     {
-      "frame_ms": 193500,
-      "bbox": [
-       10,
-       574,
-       224,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read '94K', kept rapidocr's '39.987K'"
-    ],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.9666965484619141,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Peanuts",
-     "raw": "Peanuts",
-     "confidence": 0.9665707397460938,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 106,
-     "raw": " 106 (96%)",
-     "confidence": 0.9595916748046875,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 96,
-     "raw": " 106 (96%)",
-     "confidence": 0.9595916748046875,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 29675,
-     "raw": "29.675K",
-     "confidence": 0.91186,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 190233,
-      "bbox": [
-       244,
-       574,
-       226,
-       96
-      ],
-      "matches": true
-     },
-     {
-      "frame_ms": 193500,
-      "bbox": [
-       244,
-       574,
-       226,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read '29K', kept rapidocr's '29.675K'",
-     "engines disagree: tessdata_fast read '2965K', kept rapidocr's '29.675K'"
-    ],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.9666965484619141,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Tin",
-     "raw": "Tin",
-     "confidence": 0.9665115356445313,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 342,
-     "raw": " 342 (98%)",
-     "confidence": 0.9649068450927735,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 98,
-     "raw": " 342 (98%)",
-     "confidence": 0.9649068450927735,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 13321,
-     "raw": "13.321K",
-     "confidence": 0.95192,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 190233,
-      "bbox": [
-       244,
-       680,
-       226,
-       96
-      ],
-      "matches": true
-     },
-     {
-      "frame_ms": 193500,
-      "bbox": [
-       244,
-       680,
-       226,
-       96
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read '13277K', kept rapidocr's '13.321K'"
-    ],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.9666965484619141,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Carpets",
-     "raw": "Carpets",
-     "confidence": 0.9692276763916016,
-     "engine": "tessdata_fast"
-    },
-    "price": {
-     "value": 400,
-     "raw": " 400 (100%)",
-     "confidence": 0.952541732788086,
-     "engine": "tessdata_fast"
-    },
-    "price_pct": {
-     "value": 100,
-     "raw": " 400 (100%)",
-     "confidence": 0.952541732788086,
-     "engine": "tessdata_fast"
-    },
-    "stock": {
-     "value": 12248,
-     "raw": "12.248K",
-     "confidence": 0.95303,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "locations": [
-     {
-      "frame_ms": 190233,
-      "bbox": [
-       10,
-       787,
-       224,
-       96
-      ],
-      "matches": true
-     },
-     {
-      "frame_ms": 193500,
-      "bbox": [
-       10,
-       788,
-       224,
-       95
-      ],
-      "matches": true
-     }
-    ],
-    "warnings": [
-     "engines disagree: tessdata_fast read '12K', kept rapidocr's '12.248K'"
-    ],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
      "confidence": 0.9666965484619141,
      "engine": "tessdata_fast"
     },
@@ -7816,6 +7342,16 @@
     "screen": "purchase",
     "partial": false,
     "locations": [
+     {
+      "frame_ms": 179733,
+      "bbox": [
+       244,
+       787,
+       226,
+       96
+      ],
+      "matches": false
+     },
      {
       "frame_ms": 190233,
       "bbox": [
@@ -7878,6 +7414,16 @@
     "partial": false,
     "locations": [
      {
+      "frame_ms": 179733,
+      "bbox": [
+       10,
+       893,
+       224,
+       96
+      ],
+      "matches": false
+     },
+     {
       "frame_ms": 190233,
       "bbox": [
        9,
@@ -7901,6 +7447,156 @@
     "warnings": [
      "engines disagree: tessdata_fast read 'r / Price 210 (105%) / Weight 16', kept rapidocr's 'Leather / Price210 (105%) / Weight 16'",
      "engines disagree: tessdata_fast read '19283K', kept rapidocr's '19.83K'"
+    ],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Kolkata",
+     "raw": "Kolkata",
+     "confidence": 0.99963,
+     "engine": "rapidocr"
+    },
+    "item": {
+     "value": null,
+     "raw": "Paves",
+     "confidence": 0.86168,
+     "engine": "rapidocr"
+    },
+    "price": {
+     "value": 137,
+     "raw": " 137 (105%)",
+     "confidence": 0.96607,
+     "engine": "rapidocr"
+    },
+    "price_pct": {
+     "value": 105,
+     "raw": " 137 (105%)",
+     "confidence": 0.96607,
+     "engine": "rapidocr"
+    },
+    "stock": {
+     "value": 26899,
+     "raw": "26.899K",
+     "confidence": 0.98678,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": 179733,
+      "bbox": [
+       244,
+       893,
+       226,
+       96
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [
+     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
+     "engines disagree: tessdata_fast read 'Prige \u00a337 ( 105%) / Wengitt 13', kept rapidocr's 'Paves / Price 137 (105%) / Weight 13'",
+     "engines disagree: tessdata_fast read '.', kept rapidocr's '26.899K'"
+    ],
+    "rejected": true,
+    "reason": "item_unmatched"
+   },
+   {
+    "city": {
+     "value": "Kolkata",
+     "raw": "Kolkata",
+     "confidence": 0.9647076416015625,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": null,
+     "raw": "content",
+     "confidence": 0.9625528717041015,
+     "engine": "tessdata_fast"
+    },
+    "price": null,
+    "price_pct": null,
+    "stock": null,
+    "screen": "sell",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": 189000,
+      "bbox": [
+       136,
+       605,
+       215,
+       30
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [
+     "engines disagree: rapidocr read 'content / 0', kept tessdata_fast's 'content'"
+    ],
+    "rejected": true,
+    "reason": "item_unmatched"
+   },
+   {
+    "city": {
+     "value": "Kolkata",
+     "raw": "Kolkata",
+     "confidence": 0.9666965484619141,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Carpets",
+     "raw": "Carpets",
+     "confidence": 0.9692276763916016,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 400,
+     "raw": " 400 (100%)",
+     "confidence": 0.952541732788086,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 100,
+     "raw": " 400 (100%)",
+     "confidence": 0.952541732788086,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 12248,
+     "raw": "12.248K",
+     "confidence": 0.95303,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": 190233,
+      "bbox": [
+       10,
+       787,
+       224,
+       96
+      ],
+      "matches": true
+     },
+     {
+      "frame_ms": 193500,
+      "bbox": [
+       10,
+       788,
+       224,
+       95
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [
+     "engines disagree: tessdata_fast read '12K', kept rapidocr's '12.248K'"
     ],
     "rejected": false,
     "reason": null
@@ -8202,6 +7898,16 @@
     "partial": false,
     "locations": [
      {
+      "frame_ms": 238733,
+      "bbox": [
+       10,
+       574,
+       224,
+       96
+      ],
+      "matches": false
+     },
+     {
       "frame_ms": 258233,
       "bbox": [
        9,
@@ -8384,6 +8090,16 @@
        96
       ],
       "matches": true
+     },
+     {
+      "frame_ms": 258233,
+      "bbox": [
+       244,
+       468,
+       226,
+       96
+      ],
+      "matches": false
      }
     ],
     "warnings": [
@@ -8865,6 +8581,16 @@
     "partial": false,
     "locations": [
      {
+      "frame_ms": 283500,
+      "bbox": [
+       244,
+       361,
+       226,
+       96
+      ],
+      "matches": false
+     },
+     {
       "frame_ms": 296733,
       "bbox": [
        10,
@@ -9054,6 +8780,16 @@
        96
       ],
       "matches": true
+     },
+     {
+      "frame_ms": 296733,
+      "bbox": [
+       244,
+       468,
+       226,
+       96
+      ],
+      "matches": false
      }
     ],
     "warnings": [
@@ -9489,6 +9225,16 @@
       "matches": true
      },
      {
+      "frame_ms": 286000,
+      "bbox": [
+       244,
+       361,
+       226,
+       97
+      ],
+      "matches": false
+     },
+     {
       "frame_ms": 296733,
       "bbox": [
        10,
@@ -9727,6 +9473,16 @@
     "partial": false,
     "locations": [
      {
+      "frame_ms": 309233,
+      "bbox": [
+       244,
+       361,
+       226,
+       97
+      ],
+      "matches": false
+     },
+     {
       "frame_ms": 326233,
       "bbox": [
        10,
@@ -9912,6 +9668,16 @@
        96
       ],
       "matches": true
+     },
+     {
+      "frame_ms": 326233,
+      "bbox": [
+       244,
+       468,
+       226,
+       96
+      ],
+      "matches": false
      }
     ],
     "warnings": [

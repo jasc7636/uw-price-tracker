@@ -88,13 +88,14 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - frames where the card or popup row is cut off count only when there is no full view;
   - city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too;
   - frames that disagree on price or percentage add the warning `frames disagree on price and percentage: …`;
-  - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
-- **Kept frames and places:** only few frames are kept, and a reading has a place (`frame_ms` and box, with `matches` true) on each of them where it matches.
+  - rejected readings aren't merged. One is dropped when the recording has an accepted reading of the same city and good, and so are exact repeats (same raw texts and reason). One whose city or good wasn't recognised is never dropped for an accepted one.
+- **Kept frames and places:** only few frames are kept, and a reading has one place (`frame_ms` and box) on each of them where its city and good were recognised.
+  - `matches` of a place is true if the reading matches there. It is false where the good is visible but its final values weren't all read: they changed, or the card is covered, cut off, misread or rejected there. Such places don't cause a frame to be kept, with the one exception below.
   - A reading matches on the frames that count for it and show its final price, percentage and stock. A stock that is covered or unreadable there doesn't match a known one. When the final stock isn't known, or no frame has all three values, price and percentage are enough.
   - A rejected reading matches only on the frame it was first seen in, so that frame is always kept.
-  - Every reading matches on at least one kept frame. Frames are chosen step by step, always the one that adds the most readings, the earlier one on a tie. Then those that the others make unnecessary are dropped. So each kept frame has a reading that matches on no other, but a smaller choice may exist.
-  - `screen` and `partial` of a reading are those of its first place.
-  - The real recording below keeps 27 frames for its 140 readings, 57 of them rejected.
+  - Every reading matches on at least one kept frame. If no frame has all three final values, a frame with the final stock is kept as well, so that each value can be seen. Frames are chosen step by step, always the one that adds the most readings, the earlier one on a tie. Then those that the others make unnecessary are dropped. So no kept frame is unnecessary, but a smaller choice may exist.
+  - `screen` and `partial` of a reading are those of its first matching place.
+  - The real recording below keeps 27 frames for its 132 readings, 49 of them rejected.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
 - **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.

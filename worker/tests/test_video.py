@@ -150,17 +150,27 @@ def _pause_of(ms: int, pauses: list[Pause]) -> int:
     return hits[0]
 
 
-def _seen_in(processed: Processed, pauses: list[Pause]) -> dict[str, list[int]]:
-    """The pauses in which each reading has its places, by the good's raw name. All places match, and there
-    is a picture for exactly the frames that have one."""
+def _places_in(processed: Processed, pauses: list[Pause]) -> dict[str, list[tuple[int, bool]]]:
+    """The places of each reading, by the good's raw name: the pause of each, and whether it matches. At least
+    one of them does, and there is a picture for exactly the frames that have one."""
     readings = processed.document.readings
     assert_valid_result_document(processed.document.model_dump(mode="json"))
-    places = [place for reading in readings for place in reading.locations]
-    assert all(place.matches for place in places)
-    assert list(processed.pictures) == sorted({place.frame_ms for place in places if place.frame_ms is not None})
-    seen = {r.item.raw: [_pause_of(p.frame_ms, pauses) for p in r.locations if p.frame_ms is not None] for r in readings if r.item}
-    assert len(seen) == len(readings), "the goods' names tell the readings apart"
-    return seen
+    times = {place.frame_ms for reading in readings for place in reading.locations if place.frame_ms is not None}
+    assert list(processed.pictures) == sorted(times)
+    places = {
+        r.item.raw: [(_pause_of(p.frame_ms, pauses), p.matches) for p in r.locations if p.frame_ms is not None]
+        for r in readings
+        if r.item
+    }
+    assert len(places) == len(readings), "the goods' names tell the readings apart"
+    return places
+
+
+def _seen_in(processed: Processed, pauses: list[Pause]) -> dict[str, list[int]]:
+    """The pauses in which each reading has its places, by the good's raw name. All places match."""
+    places = _places_in(processed, pauses)
+    assert all(matches for seen in places.values() for _, matches in seen)
+    return {good: [pause for pause, _ in seen] for good, seen in places.items()}
 
 
 @pytest.fixture(scope="module")
@@ -414,7 +424,6 @@ def test_a_frame_that_the_later_ones_make_unnecessary_is_dropped(stills: dict[st
             (813, 850),
             [1],
         ),
-        ([_card("Pearls", 818, 109, stock=850), _card("Pearls", 813, 108)], (813, 850), [1]),
     ],
     ids=[
         "the-stock-changes",
@@ -425,7 +434,6 @@ def test_a_frame_that_the_later_ones_make_unnecessary_is_dropped(stills: dict[st
         "no-stock-is-known",
         "it-is-cut-off-first",
         "it-is-always-cut-off",
-        "no-frame-has-all-final-values",
     ],
 )
 def test_a_good_has_its_place_where_its_final_values_were_read(
@@ -449,7 +457,7 @@ def test_a_good_has_its_place_where_its_final_values_were_read(
     assert reading.partial == sightings[matching[0]].partial
 
 
-def test_without_a_frame_with_all_final_values_all_with_the_final_price_match(
+def test_without_a_frame_with_all_final_values_one_with_the_final_stock_is_kept_too(
     stills: dict[str, Image], tmp_path: Path
 ) -> None:
     video = tmp_path / "apart.mp4"
@@ -464,9 +472,68 @@ def test_without_a_frame_with_all_final_values_all_with_the_final_price_match(
 
     processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
 
-    assert _seen_in(processed, pauses) == {"Pearls": [1, 2], "Agate": [1], "Fish": [2]}
+    assert _places_in(processed, pauses) == {
+        "Pearls": [(0, False), (1, True), (2, True)], "Agate": [(1, True)], "Fish": [(2, True)]
+    }  # fmt: skip
     stock = processed.document.readings[0].stock
     assert stock and stock.value == 850
+
+
+def _rejected(card: MarketCard, **misread: Any) -> MarketCard:
+    """``card``, recognised as its good, but with a weight that isn't the good's."""
+    return card.model_copy(update={"weight": 1, **misread})
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _card("Pearls", 813, 108, stock=850),
+        _card("Pearls", 818, 109, stock=713),
+        _card("Pearls", 813, 108),
+        _card("Pearls", 813, 108, stock=713, partial=True),
+        _rejected(_card("Pearls", 813, 108, stock=713)),
+        _rejected(_card("Pearls", 813, 108), price=None, price_pct=None, price_raw=None),
+    ],
+    ids=["the-stock-changes", "the-price-changes", "the-stock-is-covered", "it-is-cut-off", "it-is-misread", "no-price"],
+)
+def test_a_good_has_a_place_that_does_not_match_on_a_kept_frame_without_its_final_values(
+    stills: dict[str, Image], tmp_path: Path, elsewhere: MarketCard
+) -> None:
+    video = tmp_path / "dashed.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    elsewhere = elsewhere.model_copy(update={"bbox": (30, 300, 300, 150)})
+    # Agate keeps the first frame.
+    results = [
+        _market("Boston", elsewhere, _card("Agate", 1000, 100)),
+        _market("Boston", _card("Pearls", 813, 108, stock=713)),
+    ]
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert _places_in(processed, pauses) == {"Pearls": [(0, False), (1, True)], "Agate": [(0, True)]}
+    pearls = processed.document.readings[0]
+    assert not pearls.rejected and not pearls.partial
+    assert (pearls.price and pearls.price.value, pearls.stock and pearls.stock.value) == (813, 713)
+    assert pearls.locations[0].bbox == (20, 200, 200, 100)
+
+
+def test_the_place_on_a_frame_that_shows_a_good_twice_is_where_it_was_not_misread(
+    stills: dict[str, Image], tmp_path: Path
+) -> None:
+    video = tmp_path / "twice-misread.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    misread = _rejected(_card("Pearls", 76, 109, bbox=(30, 300, 300, 150)))
+    results = [
+        _market("Boston", misread, _card("Pearls", 813, 108, stock=850, bbox=(30, 900, 300, 150)), _card("Agate", 1000, 100)),
+        _market("Boston", misread, _card("Pearls", 813, 108, stock=713, bbox=(30, 900, 300, 150))),
+    ]
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert _places_in(processed, pauses) == {"Pearls": [(0, False), (1, True)], "Agate": [(0, True)]}
+    assert [place.bbox for place in processed.document.readings[0].locations] == [(20, 600, 200, 100)] * 2
 
 
 def test_a_good_has_only_one_place_on_a_frame_that_shows_it_twice(stills: dict[str, Image], tmp_path: Path) -> None:
@@ -566,6 +633,68 @@ def test_rejected_readings_are_kept_but_exact_repeats_are_dropped(stills: dict[s
         ("Qwerty", "item_unmatched"),
         ("Asdf", "item_unmatched"),
     ]
+
+
+@pytest.mark.parametrize("misread_first", [True, False])
+def test_a_rejected_reading_is_dropped_when_the_good_was_read_correctly_in_the_same_city(
+    stills: dict[str, Image], tmp_path: Path, misread_first: bool
+) -> None:
+    video = tmp_path / "misread.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    results = [_market("Boston", _rejected(_card("Pearls", 818, 108))), _market("Boston", _card("Pearls", 813, 108))]
+
+    processed = ObservationProcessor(
+        ScriptedPipeline(frames, results if misread_first else results[::-1])
+    ).process(video)
+
+    # Its frame isn't kept for it.
+    assert _places_in(processed, pauses) == {"Pearls": [(1 if misread_first else 0, True)]}
+    (reading,) = processed.document.readings
+    assert not reading.rejected and reading.price and reading.price.value == 813
+
+
+def _unrecognised(card: MarketCard) -> MarketCard:
+    return card.model_copy(update={"item_matched": None})
+
+
+@pytest.mark.parametrize(
+    ("misread", "reason"),
+    [
+        (_market("Cape Town", _rejected(_card("Pearls", 818, 108))), "implausible"),
+        (_market("Boston", _unrecognised(_card("Pearls", 813, 108))), "item_unmatched"),
+        (_market("Boston", _card("Pearls", 813, 108)).model_copy(update={"city_matched": None}), "city_unmatched"),
+    ],
+    ids=["another-city", "good-not-recognised", "city-not-recognised"],
+)
+def test_a_rejected_reading_is_kept_when_it_may_be_of_something_else(
+    stills: dict[str, Image], tmp_path: Path, misread: ImageResult, reason: str
+) -> None:
+    video = tmp_path / "something-else.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    results = [misread, _market("Boston", _card("Pearls", 813, 108))]
+
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).document
+
+    assert_valid_result_document(doc.model_dump(mode="json"))
+    assert [(r.reason, _pause_of(_only_place(r).frame_ms or 0, pauses)) for r in doc.readings] == [(reason, 0), (None, 1)]
+
+
+def test_a_rejected_reading_has_a_place_where_its_good_was_recognised_again(
+    stills: dict[str, Image], tmp_path: Path
+) -> None:
+    video = tmp_path / "rejected-again.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    pearls = _rejected(_card("Pearls", 818, 108))
+    results = [_market("Boston", pearls, _card("Agate", 1000, 100)), _market("Boston", pearls, _card("Fish", 76, 109))]
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert _places_in(processed, pauses) == {
+        "Pearls": [(0, True), (1, False)], "Agate": [(0, True)], "Fish": [(1, True)]
+    }  # fmt: skip
 
 
 def test_the_frame_cap_keeps_the_frames_that_differ_most(stills: dict[str, Image], tmp_path: Path) -> None:

@@ -29,14 +29,19 @@ export interface ReadingBox {
   readingId: string
   title: string
   bbox: BBox
+  /** The reading's values were read here. Otherwise its good is only visible here. */
+  matches: boolean
 }
+
+/** `name` of a place as assistive technology says it, which can't tell dashed from solid. */
+export const placeName = (name: string, { matches }: { matches: boolean }) => (matches ? name : `${name}, values from another frame`)
 
 /** The boxes of the readings that have a place in one frame, or in the screenshot (null). */
 export const boxesIn = (readings: Reading[], frameMs: number | null): ReadingBox[] =>
   readings.flatMap((r) =>
     r.locations
       .filter((place) => place.frame_ms === frameMs)
-      .map((place) => ({ readingId: r.id, title: readingTitle(r), bbox: place.bbox as BBox })),
+      .map((place) => ({ readingId: r.id, title: readingTitle(r), bbox: place.bbox as BBox, matches: place.matches })),
   )
 
 /** The part of a reading the user is looking at. */

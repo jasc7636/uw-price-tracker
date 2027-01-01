@@ -1,6 +1,6 @@
 import type { Ref } from 'react'
 import type { Observation, Reading } from '../api/types'
-import { boxesIn, framesOf, readingTitle, readingValues } from '../lib/readings'
+import { boxesIn, frameOf, framesOf, readingTitle, readingValues } from '../lib/readings'
 import { FrameStrip } from './FrameStrip'
 import { MediaFrame } from './MediaFrame'
 import styles from './UploadMedia.module.scss'
@@ -18,10 +18,12 @@ interface UploadMediaProps {
 
 /**
  * The upload's screenshot, or one frame of its recording with all its frames to
- * choose from. The selected reading is marked if it can be seen there.
+ * choose from. The selected reading is marked if it can be seen there, with
+ * the way to its values if they were read on another frame.
  */
 export function UploadMedia({ ref, upload, frameMs, selected, onSelect, onChooseFrame }: UploadMediaProps) {
   const frames = framesOf(upload.readings)
+  const valuesAt = selected ? frameOf(selected) : null
   return (
     <section ref={ref} className={styles.media} aria-label="Media">
       <MediaFrame
@@ -31,6 +33,7 @@ export function UploadMedia({ ref, upload, frameMs, selected, onSelect, onChoose
         selected={selected?.id ?? null}
         label={selected ? [readingTitle(selected), readingValues(selected)].filter(Boolean).join(' · ') : ''}
         onSelect={onSelect}
+        readAt={valuesAt === null ? undefined : { frameMs: valuesAt, onOpen: () => onChooseFrame(valuesAt) }}
       />
       {frames.length > 0 && <FrameStrip frames={frames} shown={frameMs} onChoose={onChooseFrame} />}
     </section>

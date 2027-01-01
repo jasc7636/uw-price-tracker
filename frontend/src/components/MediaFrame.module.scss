@@ -52,7 +52,7 @@
     background $duration-fast $easing,
     color $duration-fast $easing;
   // Over the boxes, which may be at the bottom of the frame too.
-  z-index: 1;
+  z-index: 2;
 }
 
 .lightbox {
@@ -71,6 +71,7 @@
 
 .lightboxFrame {
   aspect-ratio: var(--aspect);
+  background: $color-surface-sunken;
   cursor: default;
   margin: 0 auto;
   position: relative;
@@ -91,6 +92,11 @@
   display: block;
   height: 100%;
   width: 100%;
+
+  // The reading's values are from another frame.
+  [data-dashed] {
+    stroke-dasharray: $overlay-dash;
+  }
 }
 
 .dim {
@@ -101,7 +107,6 @@
 .other {
   fill: none;
   stroke: $color-overlay-other;
-  stroke-dasharray: $overlay-dash;
   stroke-width: $hairline;
   vector-effect: non-scaling-stroke;
 }
@@ -133,6 +138,11 @@
   }
 }
 
+// Two rejected readings of a good can have a place on the same card: the one that was read there is tapped.
+.front {
+  z-index: 1;
+}
+
 .label {
   @include text-data($font-size-xs, $weight-bold);
   background: $color-overlay-label;
@@ -145,6 +155,18 @@
   pointer-events: none;
   position: absolute;
   width: max-content;
+  // Over "Full size", so that "Read at" can be tapped. What isn't a button lets taps through.
+  z-index: 2;
+}
+
+// In the label, to go where the values were read.
+.readAt {
+  @include button-reset;
+  @include focusable;
+  display: block;
+  padding: $space-1 0;
+  pointer-events: auto;
+  text-decoration: underline;
 }
 
 .placeholder {

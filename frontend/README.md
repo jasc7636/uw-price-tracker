@@ -180,7 +180,13 @@ loads it.
 - **A reading's places** (`locations`) are the frames and the boxes in them where
   its good can be seen. Those with `matches` are where its values were read. The
   worker keeps only few frames of a recording, and a good has a place on each of
-  them that shows its values. It is outlined and counted on all of these.
+  them where it was recognised. It is outlined and counted on all of these.
+- **A dashed outline** is a place that doesn't match: the values are from another
+  frame, because they changed, or because the card is covered, cut off or misread
+  here. All others are solid, also in the source sheet. When a dashed one is
+  selected, its label has the reading's values and "Read at …", a button that
+  opens the first matching place. The names of dashed outlines and of their times
+  say "values from another frame" to assistive technology.
 - **The list** of a recording has one card per reading, in a group per city. The
   cities are in the order of their first reading, and the readings in the order
   of the API, which is that of the recording. After the cities come "City not
@@ -188,7 +194,8 @@ loads it.
   doesn't move while its city is being edited. A screenshot has one list without
   groups.
 - **The times on a card** are those of its reading's frames, also while it is being
-  edited. Each is a button that selects the reading and opens that frame.
+  edited. Each is a button that selects the reading and opens that frame. Those of
+  dashed places look weaker.
 - **The frame shown** of a recording is the page's own state (`useShownFrame()` in
   `src/lib/useShownFrame.ts`) and isn't in the address. At first it is the first
   matching place of the reading in `?reading=`, or else the first frame with
@@ -422,6 +429,7 @@ the map's tests give its frame a size (`src/test/mapFrame.ts`) and read which de
 The drawing is hidden from screen readers, so the route preview's tests read from the SVG which part of the map is in
 view and where arrows end, and find arcs and the dots off the route by `data-arc`, `data-arrowhead` and `data-off-route`. `data-leg` is the number or
 label of an arc, `data-empty` marks a dashed arc, and `data-hidden` the list of the sailings while it is visually hidden.
+On the picture of an upload, `data-dashed` marks a dashed outline.
 
 `spoken()` in `src/test/spoken.ts` gives what a screen reader says for an element, and
 `withIcons()` its text with the names of its icons, from `data-icon`.
@@ -435,7 +443,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   tokens). The first has the worker's real OCR results for the tracked test media in
   `worker/tests/imgs`. `src/fake/fixtures/generate_fixtures.py` writes them,
   and the worker's pictures of the recording's frames (`src/fake/fixtures/frames/`).
-  Many goods of the recording are on two or more frames.
+  Many goods of the recording are on two or more frames. Some of these places
+  don't match, e.g. that of Carpets in Basrah at 0:02.7.
   Every recording that is uploaded to the fake gets the readings and pictures of this one.
 - It has a controllable clock: `backend.clock.set(…)` and
   `backend.clock.advance(ms)`. It also follows the system time, so

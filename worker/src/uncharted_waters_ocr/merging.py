@@ -12,20 +12,25 @@ market's title plate, or the popup row's city name), never a neighbouring frame'
   the highest confidence (the lower of its price and percentage confidences), the first on
   a tie. When the stock comes from another frame, that frame's warnings are added.
 - If the frames disagree on price or percentage, the reading gets a warning.
-- Rejected readings aren't merged, but exact repeats (the same raw texts and reason) are
-  dropped.
+- Rejected readings aren't merged. One is dropped when the video has an accepted reading of
+  its city and good, and so are exact repeats (the same raw texts and reason).
 
-Only few frames are kept, and a reading has a place on each of them where it matches:
+Only few frames are kept:
 
 - A reading matches on the frames that count for it and show its final price, percentage
   and stock. A stock that is covered or unreadable there doesn't match a known one. When the
   final stock isn't known, or no frame has all three, price and percentage are enough.
 - A rejected reading matches only on the frame it was first seen in.
-- Every reading matches on a kept frame, and no kept frame is unnecessary for that. Of frames
-  that show the same, the first is kept.
-- The screen of a reading, and whether it is cut off, are those of its first place.
+- Every reading matches on a kept frame. If its final stock was only read on frames with
+  another price, one of these is kept as well. No kept frame is unnecessary for that. Of
+  frames that show the same, the first is kept.
 
-The readings keep the order in which they were first seen.
+A reading has one place on each kept frame where its city and good were recognised, also
+where the card is cut off, partly covered, misread or rejected. The place matches if the
+reading does. The screen of a reading, and whether it is cut off, are those of its first
+matching place.
+
+The readings keep the order in which their goods were first seen.
 """
 
 from collections import Counter, defaultdict
@@ -44,6 +49,24 @@ class Frame:
     document: ResultDocument
 
 
+@dataclass(frozen=True)
+class _MergedReading:
+    """A reading of the video, before its places are known. The sightings are in frame order."""
+
+    reading: Reading
+    matching: list[Reading]
+    """The sightings that it matches."""
+    sightings: list[Reading]
+    """All of its city and good, rejected ones too."""
+    final_stock_elsewhere: list[Reading]
+    """Those with its final stock, if none that it matches has it."""
+
+    @property
+    def needs(self) -> list[set[int]]:
+        """Sets of frames, by their times. One of each has to be kept."""
+        return [{_ms(r) for r in needed} for needed in (self.matching, self.final_stock_elsewhere) if needed]
+
+
 def merge(frames: list[Frame], processing_ms: int, warnings: Iterable[str] = ()) -> ResultDocument:
     """One result document for the video whose frames, in video order, are ``frames``.
 
@@ -53,32 +76,16 @@ def merge(frames: list[Frame], processing_ms: int, warnings: Iterable[str] = ())
     screens: list[Screen] = []
     cities: list[str] = []
     all_warnings = list(warnings)
-    slots: list[list[Reading] | Reading] = []
-    """In order of first sighting: the group of a (city, good), or a rejected reading."""
-    groups: dict[tuple[str, str], list[Reading]] = {}
-    rejected_seen: set[tuple[object, ...]] = set()
+    seen: list[Reading] = []
     for frame in frames:
         doc = frame.document
         screens += [s for s in doc.screens if s not in screens]
         cities += [c for c in doc.cities if c not in cities]
         all_warnings += [at(frame.ms, w) for w in doc.warnings]
-        for reading in doc.readings:
-            if reading.rejected:
-                key = _repeat_key(reading)
-                if key not in rejected_seen:
-                    rejected_seen.add(key)
-                    slots.append(reading)
-                continue
-            # Not rejected, so the city and the good are matched.
-            assert reading.city and reading.city.value and reading.item and reading.item.value
-            name = (reading.city.value, reading.item.value)
-            if name not in groups:
-                groups[name] = []
-                slots.append(groups[name])
-            groups[name].append(reading)
-    merged = [(slot, [slot]) if isinstance(slot, Reading) else _merged(slot) for slot in slots]
-    kept = _frames_to_keep([{_ms(r) for r in matching} for _, matching in merged])
-    readings = [_placed(reading, [r for r in matching if _ms(r) in kept]) for reading, matching in merged]
+        seen += doc.readings
+    merged = _merge_sightings(seen)
+    kept = _frames_to_keep([times for one in merged for times in one.needs])
+    readings = [_placed(one, kept) for one in merged]
     return ResultDocument(
         processing_ms=processing_ms, screens=screens, cities=cities, warnings=all_warnings, readings=readings
     )
@@ -87,6 +94,33 @@ def merge(frames: list[Frame], processing_ms: int, warnings: Iterable[str] = ())
 def at(ms: int, warning: str) -> str:
     """``warning`` about the frame at ``ms``, as an observation-level warning of its video."""
     return f"{ms / 1000:.2f} s: {warning}"
+
+
+def _name(reading: Reading) -> tuple[str, str] | None:
+    """The city and the good, if both were recognised."""
+    if reading.city is None or reading.city.value is None or reading.item is None or reading.item.value is None:
+        return None
+    return reading.city.value, reading.item.value
+
+
+def _merge_sightings(seen: list[Reading]) -> list[_MergedReading]:
+    """The readings of the video whose frames show ``seen``, in the order of their first sightings."""
+    sightings: dict[tuple[str, str], list[Reading]] = defaultdict(list)
+    for reading in seen:
+        if name := _name(reading):
+            sightings[name].append(reading)
+    accepted = {name for name, group in sightings.items() if any(not r.rejected for r in group)}
+    merged: dict[tuple[object, ...], _MergedReading] = {}
+    for reading in seen:
+        name = _name(reading)
+        if name in accepted:
+            if name not in merged:
+                merged[name] = _merged_good(sightings[name])
+        else:
+            merged.setdefault(
+                _repeat_key(reading), _MergedReading(reading, [reading], sightings[name] if name else [reading], [])
+            )
+    return list(merged.values())
 
 
 def _repeat_key(reading: Reading) -> tuple[object, ...]:
@@ -108,10 +142,10 @@ def _stock(reading: Reading) -> int | None:
     return None if reading.stock is None else reading.stock.value
 
 
-def _merged(readings: list[Reading]) -> tuple[Reading, list[Reading]]:
-    """One reading of the (city, good) that every one of ``readings`` (in frame order) shows, and those of
-    them that match it."""
-    counted = [r for r in readings if not r.partial] or readings
+def _merged_good(sightings: list[Reading]) -> _MergedReading:
+    """One reading of the (city, good) that ``sightings`` show. At least one of them is accepted."""
+    accepted = [r for r in sightings if not r.rejected]
+    counted = [r for r in accepted if not r.partial] or accepted
     votes: dict[tuple[int | None, int | None], list[Reading]] = defaultdict(list)
     for reading in counted:
         votes[_pair(reading)].append(reading)
@@ -130,34 +164,40 @@ def _merged(readings: list[Reading]) -> tuple[Reading, list[Reading]]:
         merged.warnings.append(f"frames disagree on price and percentage: {seen}")
     # A final stock that isn't known asks for nothing.
     complete = [r for r in agreeing if _stock(merged) in (None, _stock(r))]
-    return merged, complete or agreeing
+    if complete:
+        return _MergedReading(merged, complete, sightings, [])
+    return _MergedReading(merged, agreeing, sightings, [r for r in with_stock if _stock(r) == _stock(merged)])
 
 
-def _frames_to_keep(matches: list[set[int]]) -> set[int]:
-    """Few frames that every reading matches on one of, given the times of the frames that each reading matches on.
+def _frames_to_keep(needs: list[set[int]]) -> set[int]:
+    """Few frames, by their times, with at least one of each of ``needs``.
 
     None of them is unnecessary, but there may be a smaller choice.
     """
     kept: set[int] = set()
-    missing = matches
+    missing = needs
     while missing:
         added = Counter(ms for times in missing for ms in times)
         kept.add(min(added, key=lambda ms: (-added[ms], ms)))
         missing = [times for times in missing if not times & kept]
     for ms in sorted(kept, reverse=True):
-        if all(times & kept != {ms} for times in matches):
+        if all(times & kept != {ms} for times in needs):
             kept.remove(ms)
     return kept
 
 
-def _placed(reading: Reading, matching: list[Reading]) -> Reading:
-    """``reading`` with its places: those of ``matching``, its sightings on kept frames in frame order."""
-    first = matching[0]
+def _placed(merged: _MergedReading, kept: set[int]) -> Reading:
+    """The reading with its places on the frames ``kept``."""
+    first = next(r for r in merged.matching if _ms(r) in kept)
+    matching = {_ms(r) for r in merged.matching}
+    # A frame can show a good twice, but is one place: where it matches, or else where it wasn't rejected.
     places: dict[int, Location] = {}
-    for sighting in matching:  # a frame can show a good twice, but is one place
-        places.setdefault(_ms(sighting), sighting.locations[0])
-    return reading.model_copy(
-        update={"locations": list(places.values()), "screen": first.screen, "partial": first.partial}
+    for sighting in [*merged.matching, *sorted(merged.sightings, key=lambda r: r.rejected)]:
+        ms = _ms(sighting)
+        if ms in kept and ms not in places:
+            places[ms] = sighting.locations[0].model_copy(update={"matches": ms in matching})
+    return merged.reading.model_copy(
+        update={"locations": [places[ms] for ms in sorted(places)], "screen": first.screen, "partial": first.partial}
     )
 
 

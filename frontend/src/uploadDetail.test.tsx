@@ -14,7 +14,11 @@ import { passSeconds, startAt } from './test/time'
 
 /** Boston's Purchase tab, twice. The second one misreads Pearls and has cards that are cut off. */
 const [BOSTON, BOSTON_LATER] = SEED_MEDIA
-/** A tour of several cities, with 27 kept frames. Alcohol in Basrah (r_002) is on two of them, at 0:02.7 and 0:30.5. */
+/**
+ * A tour of several cities, with 27 kept frames. Alcohol in Basrah (r_002) is on two of them, at 0:02.7 and 0:30.5.
+ * So are Carpets (r_001) and Medicine (r_004), but the stock of Carpets can only be read on the second one, and that
+ * of Medicine on the first.
+ */
 const RECORDING = SEED_MEDIA[5]
 
 /** What was scrolled to, in order. */
@@ -234,21 +238,20 @@ async function shownFrame() {
 const frames = async () => within((await media()).getByRole('group', { name: 'Frames' }))
 const currentFrame = async () => (await frames()).getByRole('button', { current: true }).textContent
 
-/** A backend whose recording also shows Diamonds in Basrah (r_013) at 0:30.5, but its values only at 0:11.5, as always. */
-function backendWithDiamondsVisible() {
-  const backend = createFakeBackend()
-  const { locations } = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
-  locations.push({ ...locations[0]!, frame_ms: 30500, matches: false })
-  return backend
+const ELSEWHERE = ', values from another frame'
+/** How many dashed outlines the picture has, and how many in all. */
+const outlines = async (view?: { getByRole: typeof screen.getByRole }) => {
+  const picture = view ? view.getByRole('img') : await (await media()).findByRole('img')
+  return { dashed: picture.querySelectorAll('rect[data-dashed]').length, all: picture.querySelectorAll('rect').length }
 }
 
 test('a recording shows its first frame with readings, and follows the selected reading to its frame', async () => {
   loadImages()
   const { user, requests } = openAsMember(`/uploads/${RECORDING.id}`)
   await waitFor(async () => expect(await shownFrame()).toBe('2733'))
-  expect(await currentFrame()).toBe('0:02.7 11 readings')
-  expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(11)
-  expect(selected()).toEqual(['0:02.7 11 readings'])
+  expect(await currentFrame()).toBe('0:02.7 12 readings')
+  expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(12)
+  expect(selected()).toEqual(['0:02.7 12 readings'])
 
   await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
 
@@ -306,7 +309,7 @@ test('the readings of a recording are grouped by city, in the order of the recor
   expect(cardsIn('Added by hand')).toEqual(['Meat in Basrah'])
   expect(cityGroup('Added by hand').queryByRole('button', { name: /^Open the frame/ })).not.toBeInTheDocument()
   // Each reading has one card.
-  expect(screen.getAllByRole('button', { name: / in / })).toHaveLength(140)
+  expect(screen.getAllByRole('button', { name: / in / })).toHaveLength(132)
 })
 
 test('the readings of a screenshot are one list without groups', async () => {
@@ -320,12 +323,9 @@ test('the readings of a screenshot are one list without groups', async () => {
 
 test('a reading is shown where its values were read, and not where its good is only visible', async () => {
   loadImages()
-  const backend = createFakeBackend()
-  const { locations } = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
-  locations.unshift({ ...locations[0]!, frame_ms: 2733, matches: false })
-  openAsMember(`/uploads/${RECORDING.id}?reading=r_013`, { backend })
+  openAsMember(`/uploads/${RECORDING.id}?reading=r_001`)
 
-  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+  await waitFor(async () => expect(await shownFrame()).toBe('30500'))
 })
 
 test("the times on a card open the reading's frames, with the reading marked", async () => {
@@ -373,9 +373,9 @@ test('choosing a frame keeps the selected reading, which is marked where it can 
   expect((await media()).getByRole('img', { name: 'Source' })).toBeInTheDocument()
 
   // Most of these goods were on the first frame too.
-  await user.click((await frames()).getByRole('button', { name: '0:30.5 11 readings' }))
+  await user.click((await frames()).getByRole('button', { name: '0:30.5 12 readings' }))
   await waitFor(async () => expect(await shownFrame()).toBe('30500'))
-  expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(11)
+  expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(12)
   expect(await marked()).toBeInTheDocument()
   expect(location.search).toBe('?reading=r_002')
   // Only to the reading in the address, when the page opened.
@@ -393,7 +393,7 @@ test('selecting a card leaves the picture where it is when its values were read 
   expect(await shownFrame()).toBe('30500')
   expect(scrolledTo).toEqual([screen.getByRole('region', { name: 'Media' })])
 
-  // Medicine is only on the first one.
+  // The values of Medicine are only on the first one.
   await user.click(screen.getByRole('button', { name: 'Medicine in Basrah' }))
   await waitFor(async () => expect(await shownFrame()).toBe('2733'))
 
@@ -404,26 +404,105 @@ test('selecting a card leaves the picture where it is when its values were read 
 
 test('selecting a card whose good is only visible on the picture goes to where its values were read', async () => {
   loadImages()
-  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithDiamondsVisible() })
-  await card('Diamonds in Basrah')
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  await card('Medicine in Basrah')
   await user.click((await frames()).getByRole('button', { name: /^0:30\.5/ }))
 
-  await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
+  await user.click(screen.getByRole('button', { name: 'Medicine in Basrah' }))
 
-  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+  await waitFor(async () => expect(await shownFrame()).toBe('2733'))
 })
 
 test('tapping a box leaves the picture where it is, also where the good is only visible', async () => {
   loadImages()
-  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithDiamondsVisible() })
-  await card('Diamonds in Basrah')
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  await card('Medicine in Basrah')
   await user.click((await frames()).getByRole('button', { name: /^0:30\.5/ }))
 
-  await user.click(await box('Diamonds in Basrah'))
+  await user.click(await box(`Medicine in Basrah${ELSEWHERE}`))
 
   expect(await marked()).toBeInTheDocument()
   expect(await shownFrame()).toBe('30500')
-  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Diamonds in Basrah' })])
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Medicine in Basrah' })])
+})
+
+test('a good whose values are from another frame has a dashed outline, selected or not', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+
+  // Carpets.
+  await waitFor(async () => expect(await outlines()).toEqual({ dashed: 1, all: 12 }))
+  await user.click(await box('Alcohol in Basrah'))
+  expect(await outlines()).toEqual({ dashed: 1, all: 12 })
+  await user.click(await box(`Carpets in Basrah${ELSEWHERE}`))
+  expect(await outlines()).toEqual({ dashed: 1, all: 12 })
+
+  await user.click((await frames()).getByRole('button', { name: /^0:42\.0/ }))
+  await waitFor(async () => expect(await outlines()).toEqual({ dashed: 0, all: 11 }))
+})
+
+test('a dashed outline shows the values of its reading, and leads to where they were read', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+
+  await user.click(await box('Alcohol in Basrah'))
+  expect((await media()).queryByRole('button', { name: /^Read at/ })).not.toBeInTheDocument()
+
+  await user.click(await box(`Carpets in Basrah${ELSEWHERE}`))
+  expect((await media()).getByText(/^Carpets in Basrah · .* · stock 582$/)).toBeInTheDocument()
+  scrolledTo.length = 0
+  await user.click((await media()).getByRole('button', { name: 'Read at 0:30.5' }))
+
+  await waitFor(async () => expect(await shownFrame()).toBe('30500'))
+  expect(await marked()).toBeInTheDocument()
+  expect((await media()).getByText(/^Carpets in Basrah · /)).toBeInTheDocument()
+  expect((await media()).queryByRole('button', { name: /^Read at/ })).not.toBeInTheDocument()
+  expect(location.search).toBe('?reading=r_001')
+  expect(scrolledTo).toEqual([])
+})
+
+test('"Read at" works with the keyboard, which goes on from the outline there', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  await user.click(await box(`Carpets in Basrah${ELSEWHERE}`))
+
+  ;(await media()).getByRole('button', { name: 'Read at 0:30.5' }).focus()
+  await user.keyboard('{Enter}')
+
+  await waitFor(async () => expect(await box('Carpets in Basrah')).toHaveFocus())
+  expect(await shownFrame()).toBe('30500')
+})
+
+test('the full size has dashed outlines too, and stays open for "Read at"', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  await user.click(await (await media()).findByRole('button', { name: 'Open at full size' }))
+  const fullSize = within(await screen.findByRole('dialog', { name: 'Source at full size' }))
+
+  expect(await outlines(fullSize)).toEqual({ dashed: 1, all: 12 })
+  await user.click(fullSize.getByRole('button', { name: `Select Carpets in Basrah${ELSEWHERE}` }))
+  expect(await outlines(fullSize)).toEqual({ dashed: 1, all: 12 })
+  await user.click(fullSize.getByRole('button', { name: 'Read at 0:30.5' }))
+
+  await waitFor(() => expect(fullSize.getByRole('button', { name: 'Select Carpets in Basrah' })).toHaveFocus())
+  expect(fullSize.getByRole('button', { name: `Select Medicine in Basrah${ELSEWHERE}` })).toBeInTheDocument()
+  expect(fullSize.queryByRole('button', { name: /^Read at/ })).not.toBeInTheDocument()
+})
+
+test('the time of a frame without the values of the reading says so, and opens it too', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+  const times = (await card('Medicine in Basrah')).getAllByRole('button', { name: /^Open the frame at / })
+  expect(times.map((time) => time.getAttribute('aria-label'))).toEqual([
+    'Open the frame at 0:02.7',
+    `Open the frame at 0:30.5${ELSEWHERE}`,
+  ])
+
+  await user.click(times[1]!)
+
+  await waitFor(async () => expect(await shownFrame()).toBe('30500'))
+  expect(await marked()).toBeInTheDocument()
+  expect((await media()).getByRole('button', { name: 'Read at 0:02.7' })).toBeInTheDocument()
 })
 
 test('selecting a reading added by hand leaves the picture where it is', async () => {
@@ -448,7 +527,7 @@ test('readings added by hand to a recording have a group of their own, and no fr
 
   const added = within(await screen.findByRole('region', { name: 'Added by hand' }))
   expect(added.getAllByRole('listitem', { name: 'Carpets in Basrah' })).toHaveLength(1)
-  expect((await frames()).getByRole('button', { name: '0:30.5 10 readings' })).toBeInTheDocument()
+  expect((await frames()).getByRole('button', { name: '0:30.5 11 readings' })).toBeInTheDocument()
 })
 
 test("tapping a box on a frame's picture selects its reading", async () => {
@@ -468,7 +547,7 @@ test('the picture of a frame opens at full size', async () => {
   await user.click(await (await media()).findByRole('button', { name: 'Open at full size' }))
 
   const fullSize = within(await screen.findByRole('dialog', { name: 'Source at full size' }))
-  expect(fullSize.getAllByRole('button', { name: /^Select / })).toHaveLength(11)
+  expect(fullSize.getAllByRole('button', { name: /^Select / })).toHaveLength(12)
 })
 
 /** A backend whose recording has changed in this way. */

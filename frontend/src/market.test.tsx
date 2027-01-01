@@ -377,6 +377,19 @@ test.each([
   expect(requestedFiles(requests)).toEqual([file])
 })
 
+test('the source of a price has dashed outlines too, for the goods whose values are from another frame', async () => {
+  loadImages()
+  const { user } = openAsMember('/prices?city=Basrah')
+  await user.click(within(await screen.findByRole('row', { name: /^Alcohol Basrah/ })).getByRole('button', { name: /reading/ }))
+
+  const source = within(await screen.findByRole('dialog', { name: 'Alcohol in Basrah' }))
+  const picture = await source.findByRole('img', { name: 'Source with the reading marked' })
+  // Carpets.
+  expect(picture.querySelectorAll('rect[data-dashed]')).toHaveLength(1)
+  expect(picture.querySelectorAll('rect')).toHaveLength(12)
+  expect(source.queryByRole('button', { name: /^Read at/ })).not.toBeInTheDocument()
+})
+
 test('a price from a recording whose picture is missing says so, and keeps its values', async () => {
   loadImages()
   const backend = createFakeBackend()

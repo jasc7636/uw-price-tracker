@@ -1,15 +1,17 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Api } from '../api/client'
 import { useApi } from '../api/context'
 import type { BBox, Observation } from '../api/types'
-import type { ReadingBox } from '../lib/readings'
+import { formatFrameTime } from '../lib/format'
+import { placeName, type ReadingBox } from '../lib/readings'
 import { isPending } from '../uploads/myUploads'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import styles from './MediaFrame.module.scss'
 
-type Frame = { url: string; width: number; height: number }
+type Size = { width: number; height: number }
+type Frame = { url: string } & Size
 type FrameState = { status: 'loading' } | { status: 'error' } | ({ status: 'done' } & Frame)
 
 const LOADING: FrameState = { status: 'loading' }
@@ -56,14 +58,30 @@ interface Marks {
   label: string
   /** Makes the boxes buttons that select their reading. */
   onSelect?: (readingId: string) => void
+  /** Where the marked reading's values were read, to go there when that isn't here. */
+  readAt?: { frameMs: number; onOpen: () => void }
 }
 
+/** What makes the outline of a box dashed, if its reading's values are from another frame. */
+const dashed = ({ matches }: ReadingBox) => (matches ? undefined : true)
 const percent = (n: number) => `${n * 100}%`
 
+interface OverlayProps extends Marks {
+  frame: Frame
+  /** "Read at …" led here: the keyboard goes on from the marked box. */
+  followed: RefObject<boolean>
+  children?: ReactNode
+}
+
 /** The frame with its boxes, and the marked reading's values as a label. Fills its parent. `children` go below the boxes. */
-function Overlay({ frame, boxes, selected, label, onSelect, children }: { frame: Frame; children?: ReactNode } & Marks) {
+function Overlay({ frame, boxes, selected, label, onSelect, readAt, followed, children }: OverlayProps) {
   const { width, height, url } = frame
   const focus = boxes.find((b) => b.readingId === selected)
+  const marked = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (followed.current) marked.current?.focus({ preventScroll: true })
+    followed.current = false
+  }, [followed])
   return (
     <>
       <svg
@@ -75,20 +93,23 @@ function Overlay({ frame, boxes, selected, label, onSelect, children }: { frame:
       >
         <image href={url} x={0} y={0} width={width} height={height} />
         {focus && <Dimmed width={width} height={height} around={focus.bbox} />}
-        {boxes.map(({ readingId, bbox: [x, y, w, h] }) =>
-          readingId === selected ? null : <rect key={readingId} className={focus ? styles.other : styles.plain} x={x} y={y} width={w} height={h} rx={4} />,
-        )}
-        {focus && <rect className={styles.focus} x={focus.bbox[0]} y={focus.bbox[1]} width={focus.bbox[2]} height={focus.bbox[3]} rx={6} />}
+        {boxes.map((box) => {
+          const [x, y, w, h] = box.bbox
+          if (box === focus) return null
+          return <rect key={box.readingId} className={focus ? styles.other : styles.plain} data-dashed={dashed(box)} x={x} y={y} width={w} height={h} rx={4} />
+        })}
+        {focus && <rect className={styles.focus} data-dashed={dashed(focus)} x={focus.bbox[0]} y={focus.bbox[1]} width={focus.bbox[2]} height={focus.bbox[3]} rx={6} />}
       </svg>
       {children}
       {onSelect &&
-        boxes.map(({ readingId, title, bbox: [x, y, w, h] }) => (
+        boxes.map(({ readingId, title, matches, bbox: [x, y, w, h] }) => (
           <button
             key={readingId}
+            ref={readingId === selected ? marked : undefined}
             type="button"
-            className={styles.box}
+            className={`${styles.box} ${matches ? styles.front : ''}`}
             style={{ left: percent(x / width), top: percent(y / height), width: percent(w / width), height: percent(h / height) }}
-            aria-label={`Select ${title}`}
+            aria-label={placeName(`Select ${title}`, { matches })}
             aria-current={readingId === selected}
             onClick={() => onSelect(readingId)}
           />
@@ -96,6 +117,18 @@ function Overlay({ frame, boxes, selected, label, onSelect, children }: { frame:
       {focus && label && (
         <div className={styles.label} style={labelPosition(focus.bbox, frame)}>
           {label}
+          {readAt && !focus.matches && (
+            <button
+              type="button"
+              className={styles.readAt}
+              onClick={() => {
+                followed.current = true
+                readAt.onOpen()
+              }}
+            >
+              Read at {formatFrameTime(readAt.frameMs)}
+            </button>
+          )}
         </div>
       )}
     </>
@@ -118,20 +151,54 @@ function labelPosition([x, y, w, h]: BBox, { width, height }: Frame): CSSPropert
   }
 }
 
-/** The frame at its own pixel size (at most the screen width), scrolled to the marked reading when it opens. */
-function FullSize({ frame, onClose, ...marks }: { frame: Frame; onClose: () => void } & Marks) {
+interface LoadingOverlayProps extends Marks {
+  frame: FrameState
+  /** What to say when the frame can't be loaded. */
+  unavailable: string
+  children?: ReactNode
+}
+
+/** The frame with its boxes, or why it isn't there. */
+function LoadingOverlay({ frame, unavailable, ...overlay }: LoadingOverlayProps) {
+  // Outlives the overlay, which goes away until the next frame is loaded: the new one then takes the focus.
+  const followed = useRef(false)
+  if (frame.status === 'done') return <Overlay frame={frame} followed={followed} {...overlay} />
+  if (frame.status === 'error') followed.current = false
+  return (
+    <div className={styles.placeholder}>
+      {frame.status === 'loading' ? (
+        <>
+          <Icon name="spinner" className={styles.spin} /> Loading…
+        </>
+      ) : (
+        unavailable
+      )}
+    </div>
+  )
+}
+
+/**
+ * The frame at its own pixel size (at most the screen width), scrolled to the
+ * marked reading when it opens and when the next frame is there. Until then it
+ * keeps the `size` of the last one.
+ */
+function FullSize({ size, onClose, ...overlay }: { size: Size; onClose: () => void } & LoadingOverlayProps) {
+  const { frame, boxes, selected } = overlay
   const scroller = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
-  const focus = useRef(marks.boxes.find((b) => b.readingId === marks.selected)?.bbox)
+  const focus = useRef<BBox | undefined>(undefined)
+  focus.current = boxes.find((b) => b.readingId === selected)?.bbox
+  const url = frame.status === 'done' ? frame.url : null
   useEffect(() => {
+    if (!url) return
     const id = requestAnimationFrame(() => {
       if (!focus.current || !scroller.current || !sheet.current) return
       const [, y, , h] = focus.current
-      const centre = ((y + h / 2) / frame.height) * sheet.current.clientHeight
+      const centre = ((y + h / 2) / size.height) * sheet.current.clientHeight
       scroller.current.scrollTop = centre - scroller.current.clientHeight / 2
     })
     return () => cancelAnimationFrame(id)
-  }, [frame.height])
+  }, [url, size.height])
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -141,10 +208,10 @@ function FullSize({ frame, onClose, ...marks }: { frame: Frame; onClose: () => v
             <div
               ref={sheet}
               className={styles.lightboxFrame}
-              style={{ '--aspect': frame.width / frame.height, '--natural-width': `${frame.width}px` } as CSSProperties}
+              style={{ '--aspect': size.width / size.height, '--natural-width': `${size.width}px` } as CSSProperties}
               onClick={(e) => e.stopPropagation()}
             >
-              <Overlay frame={frame} {...marks} />
+              <LoadingOverlay {...overlay} />
             </div>
           </div>
           <Dialog.Close asChild>
@@ -179,36 +246,22 @@ function Picture({ src, unavailable, ...marks }: { src: string; unavailable: str
   const frame = useImage(src)
   const [fullSize, setFullSize] = useState(false)
   // Keeps the size while the next frame is loaded, so that nothing below it jumps.
-  const aspect = useRef(0.6)
-  if (frame.status === 'done') aspect.current = frame.width / frame.height
-  const style = { '--aspect': aspect.current } as CSSProperties
-  if (frame.status !== 'done') {
-    return (
-      <div className={styles.frame} style={style}>
-        <div className={styles.placeholder}>
-          {frame.status === 'loading' ? (
-            <>
-              <Icon name="spinner" className={styles.spin} /> Loading…
-            </>
-          ) : (
-            unavailable
-          )}
-        </div>
-      </div>
-    )
-  }
+  const size = useRef<Size>({ width: 3, height: 5 })
+  if (frame.status === 'done') size.current = frame
+  const { width, height } = size.current
+  const overlay = { frame, unavailable, ...marks }
   return (
     <>
-      <div className={styles.frame} style={style}>
-        <Overlay frame={frame} {...marks}>
+      <div className={styles.frame} style={{ '--aspect': width / height } as CSSProperties}>
+        <LoadingOverlay {...overlay}>
           <button type="button" className={styles.zoom} onClick={() => setFullSize(true)} aria-label="Open at full size">
             <span className={styles.hint}>
               <Icon name="expand" /> Full size
             </span>
           </button>
-        </Overlay>
+        </LoadingOverlay>
       </div>
-      {fullSize && <FullSize frame={frame} onClose={() => setFullSize(false)} {...marks} />}
+      {fullSize && <FullSize size={size.current} onClose={() => setFullSize(false)} {...overlay} />}
     </>
   )
 }
