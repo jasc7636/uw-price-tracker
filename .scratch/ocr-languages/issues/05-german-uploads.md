@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Meat with a stock isn't taken for sold out; 02 — Uploads show their language, or that no known screen was seen; 03 — Cut-off good names are recognised; 04 — The worker reads all text before it matches names
 
-**Status:** ready-for-human
+**Status:** done
 
 Rules file:
 
@@ -32,15 +32,15 @@ Tests:
 - [x] The lead of 3 is checked with the real scoring on the ten recordings and the three English ones. The number of frames that each needed is noted in this ticket.
 - [x] "Achat" is Agate in German, and no good in English.
 - [x] The fake backend has a German upload, and the web app shows its badge.
-- [ ] The English images and the real recording keep their results, and get English. The time for the real recording is about that before ticket 04, which added a third decoding (35 s instead of 36 s on the development machine, 52 s instead of 61 s on a single core).
+- [x] The English images and the real recording keep their results, and get English. The time for the real recording is about that before ticket 04, which added a third decoding (35 s instead of 36 s on the development machine, 52 s instead of 61 s on a single core).
 - [x] The worker's README describes how the language is decided, and which frames are kept in memory until then, and how to add another one.
 
 ## Comments
 
 - **The user has looked at the two images and their labels** on 2027-01-01, with the labels written next to the cards, and confirmed them. At the user's request they were committed before that.
-- **Still open:** whether the one rejected reading more in the real recording is accepted (see below).
+- **The user has accepted the one rejected reading more** in the real recording on 2027-01-01 (see below). No accepted reading is affected. `.scratch/steady-scroll/issues/02-titles-are-recognised.md` is about its cause, the city that isn't recognised at 31.5 s.
 - **No player names had to be blacked out.** Neither picture has an opened list or the chat in it. The Products Info image is the frame at 16.9 s of the German recording.
-- **The real recording has one more rejected reading,** 133 instead of 132. All accepted readings have the same values as before. At 31.5 s, `tessdata_fast` reads "éanuts" on a card without a city. Now that accents are ignored, that fits Peanuts well enough, so the second engine doesn't read it again. The same card was read as "Peanuts" in another frame. Rejected readings are only merged if their raw texts are the same, so there are two now. The two rules of this ticket, to ignore accents on both sides and to keep the results, contradict each other here. The box is open because of it.
+- **The real recording has one more rejected reading,** 133 instead of 132. All accepted readings have the same values as before. At 31.5 s, `tessdata_fast` reads "éanuts" on a card without a city. Now that accents are ignored, that fits Peanuts well enough, so the second engine doesn't read it again. The same card was read as "Peanuts" in another frame. Rejected readings are only merged if their raw texts are the same, so there are two now. The two rules of this ticket, to ignore accents on both sides and to keep the results, contradict each other here. The box was open because of it until the user accepted it.
 - **The tracked English images** give the same result documents as before, byte by byte (without the time). The two other English recordings have the same readings and pictures. Only the wording of the warning about an unknown screen changed.
 - **Measured for the real recording** on the development machine, before this ticket and after:
 
