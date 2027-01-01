@@ -4,12 +4,12 @@
 
 **Blocked by:** 05 — German uploads are read
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The four languages are in the rules file, with the data from `.scratch/ocr-languages/languages.json`, and in the API's list.
-- [ ] Two new tracked JPEGs per language with hand-labelled ground truth: the Purchase tab and Products Info. For Polish the market comes from the screenshot, for the others from the end of the recordings. The Products Info images have a cut-off name, except for Indonesian, where none was seen.
-- [ ] Player names in them are blacked out, and the user has looked at the images and their labels before they are committed.
-- [ ] Each of the eight images gets the right language, and every city, good and number is right.
+- [x] Two new tracked JPEGs per language with hand-labelled ground truth: the Purchase tab and Products Info. For Polish the market comes from the screenshot, for the others from the end of the recordings. The Products Info images have a cut-off name, except for Indonesian, where none was seen.
+- [x] Player names in them are blacked out, and the user has looked at the images and their labels before they are committed.
+- [x] Each of the eight images gets the right language, and every city, good and number is right.
 - [x] Every name of these languages is matched with and without its accents. "ł" counts as "l", and "ı" as "i".
 - [x] "Atesii…" is matched as Ateşli Silahlar (Firearms) in Turkish.
 - [x] The Indonesian label "Berat:" with its colon is recognised as the weight.
@@ -18,9 +18,8 @@
 
 ## Comments
 
-- **Waiting for the user:** the eight images and their labels exist, but aren't committed. Once the user has looked at them, the open boxes can be ticked. Uncommitted are the images `worker/tests/imgs/<language>_purchase.jpg` and `<language>_products_info.jpg` and their labels in `worker/tests/ground_truth/`. They also need the uncommitted change of ticket 06 in `worker/tests/test_observation.py`: Tesseract alone reads the Turkish "Çay" (Tea Leaves) as "Gay", and `tessdata_best` alone the Polish "Złoto" (Gold) as "Zioto i".
-
-  With these files, each image gets its language, and every city, good, number and weight is right, also as a video of both images and with an unknown screen in it.
+- **The user has looked at the eight images and their labels** on 2027-01-01, with the labels written next to the cards, and confirmed them. Each image gets its language, and every city, good, number and weight is right, also as a video of both images and with an unknown screen in it.
+- **They need ticket 06's change** in `worker/tests/test_observation.py`: Tesseract alone reads the Turkish "Çay" (Tea Leaves) as "Gay", and `tessdata_best` alone the Polish "Złoto" (Gold) as "Zioto i".
 - **Where the images are from.** The Polish market is the screenshot, the others are frames of the recordings:
 
   | Language | Purchase | Products Info | Cut-off names in it |

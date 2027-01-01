@@ -1,0 +1,107 @@
+{
+  "file": "polish_purchase.jpg",
+  "language": "pl",
+  "screen": "purchase",
+  "city_matched": "Hangzhou",
+  "cards": [
+    {
+      "item_matched": "Leather",
+      "price": 190,
+      "price_pct": 95,
+      "weight": 16,
+      "partial": false,
+      "stock": 3570,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Tobacco",
+      "price": 476,
+      "price_pct": 95,
+      "weight": 50,
+      "partial": false,
+      "stock": 1932,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Alcohol",
+      "price": 827,
+      "price_pct": 97,
+      "weight": 65,
+      "partial": false,
+      "stock": 1281,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Gold",
+      "price": 889,
+      "price_pct": 99,
+      "weight": 75,
+      "partial": false,
+      "stock": 1260,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Bananas",
+      "price": 50,
+      "price_pct": 100,
+      "weight": 4,
+      "partial": false,
+      "stock": 9240,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 151,
+      "price_pct": 101,
+      "weight": 11,
+      "partial": false,
+      "stock": 4477,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Meat",
+      "price": 92,
+      "price_pct": 102,
+      "weight": 6,
+      "partial": false,
+      "stock": 6064,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Porcelain",
+      "price": 834,
+      "price_pct": 104,
+      "weight": 57,
+      "partial": false,
+      "stock": 1310,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Dye",
+      "price": 318,
+      "price_pct": 106,
+      "weight": 20,
+      "partial": false,
+      "stock": 2658,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Fish",
+      "price": 75,
+      "price_pct": 107,
+      "weight": 5,
+      "partial": false,
+      "stock": 7198,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Paper",
+      "price": 110,
+      "price_pct": 85,
+      "weight": 13,
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
+    }
+  ]
+}
