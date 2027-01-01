@@ -273,7 +273,7 @@ test('an open source follows its price, and closes when the price is gone with t
   const misread = backend.state.observations[1]!.readings.find((r) => r.item?.value === 'Pearls')!
   misread.price!.confidence = misread.price_pct!.confidence = 1
   broadcast({ type: 'upload-finished', allianceId: SEED.alliance.id })
-  expect(await source.findByText('at 818')).toBeInTheDocument()
+  expect(await source.findByText('at 795')).toBeInTheDocument()
   expect(await source.findByText('Agrees with the price')).toBeInTheDocument()
   expect(source.getByRole('link', { name: 'Open upload' })).toHaveAttribute('href', `/uploads/${SECOND.id}?reading=r_05`)
 
@@ -299,7 +299,7 @@ test('once dismissed, the Welcome panel stays dismissed', async () => {
 
 // ---- Where a price comes from ----
 
-/** The seeded uploads of Boston. The second one misreads Pearls: 818 instead of 813. */
+/** The seeded uploads of Boston. The second one misreads Pearls: 795 at 106 % instead of 813 at 108 %. */
 const [FIRST, SECOND] = [SEED_MEDIA[0], SEED_MEDIA[1]]
 
 /** Opens the source of the only price of a good in Boston. */
@@ -421,7 +421,7 @@ test('a disputed price shows all of its readings, loading an upload only when it
   await user.click(uploads[0]!)
 
   const disagreeing = within(await source.findByRole('region', { name: `Readings in ${SECOND.file}` }))
-  expect(await disagreeing.findByRole('heading', { name: '108% at 818' })).toBeInTheDocument()
+  expect(await disagreeing.findByRole('heading', { name: '106% at 795' })).toBeInTheDocument()
   expect(disagreeing.getByText('Disagrees with the price')).toBeInTheDocument()
   expect(await disagreeing.findByRole('img', { name: 'Source with the reading marked' })).toBeInTheDocument()
   expect(disagreeing.getByRole('link', { name: 'Open upload' })).toHaveAttribute('href', `/uploads/${SECOND.id}?reading=r_05`)

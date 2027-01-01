@@ -123,12 +123,13 @@ export function seed(now: Date): State {
     finished(SEED_EARLIER, new Date(start.getTime() - 30 * 60_000)),
   ]
 
-  // One planted OCR misread (813 read as 818), so there is a disputed price.
+  // One planted OCR misread (813 at 108 % read as 795 at 106 %), so there is a disputed price. The two
+  // values fit each other: the worker rejects a reading where they don't, so it never disagrees.
   const misread = observations[1]?.readings.find((r) => r.item?.value === 'Pearls')
   if (misread?.price && misread.price_pct) {
-    misread.price = { ...misread.price, value: 818, raw: ' 818 (108%)', confidence: 0.58 }
-    misread.price_pct = { ...misread.price_pct, raw: ' 818 (108%)', confidence: 0.58 }
-    misread.warnings = [...misread.warnings, "engines disagree: tessdata_fast read '818 (108%)', kept it over rapidocr's '813 (108%)'"]
+    misread.price = { ...misread.price, value: 795, raw: ' 795 (106%)', confidence: 0.58 }
+    misread.price_pct = { ...misread.price_pct, value: 106, raw: ' 795 (106%)', confidence: 0.58 }
+    misread.warnings = [...misread.warnings, "engines disagree: tessdata_fast read '795 (106%)', kept it over rapidocr's '813 (108%)'"]
   }
 
   // One uploader correction, so there is an edited price.

@@ -313,7 +313,8 @@ export interface paths {
          *     Each entry in `readings` is one of:
          *     - `{id, <fields>}`: change fields of an existing reading. The
          *       reading is validated again; a rejected reading that becomes valid
-         *       counts from now on.
+         *       counts from now on. With the values it already has, this confirms
+         *       the reading: it counts as edited, although no value changes.
          *     - `{id, delete: true}`: remove the reading.
          *     - `{city, item, price, …}` without `id`: add a reading the OCR missed.
          *
@@ -919,7 +920,7 @@ export interface components {
              */
             locations: components["schemas"]["Location"][];
             warnings: string[];
-            /** @description Who last changed or added this reading; null if unedited. */
+            /** @description Who last changed, confirmed or added this reading; null if unedited. */
             edited_by?: components["schemas"]["Editor"] | null;
             /** Format: date-time */
             edited_at?: string | null;

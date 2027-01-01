@@ -4,6 +4,7 @@ import { changeReading, inputOf, type ReadingInput, type ReadingProblems } from 
 import { readingTitle, readingValues } from '../lib/readings'
 import type { UploadEditor } from '../uploads/useUploadEditor'
 import { Button } from './Button'
+import { ConfirmButton, ConfirmHint, type Confirmation } from './ConfirmReading'
 import { ErrorText } from './ErrorText'
 import { FrameTimes, type OpenFrame } from './FrameTimes'
 import cardStyles from './ReadingCard.module.scss'
@@ -19,6 +20,8 @@ interface ReadingEditorProps {
   changed: Partial<ReadingInput> | undefined
   /** It will be deleted with the next save. */
   deleted: boolean
+  /** With it, there is a button to confirm the reading. */
+  confirmation?: Confirmation
   problems: ReadingProblems | undefined
   /** Its name was clicked. */
   onSelect: (readingId: string) => void
@@ -28,6 +31,8 @@ interface ReadingEditorProps {
   onOpenFrame: OpenFrame
   onDelete: (readingId: string) => void
   onRestore: (readingId: string) => void
+  /** Confirms the reading, or takes that back. */
+  onConfirm: (readingId: string, confirmed: boolean) => void
   change: UploadEditor['change']
 }
 
@@ -43,12 +48,14 @@ export const ReadingEditor = memo(function ReadingEditor({
   selected,
   changed,
   deleted,
+  confirmation,
   problems,
   onSelect,
   onFocus,
   onOpenFrame,
   onDelete,
   onRestore,
+  onConfirm,
   change,
 }: ReadingEditorProps) {
   const titleId = useId()
@@ -60,13 +67,16 @@ export const ReadingEditor = memo(function ReadingEditor({
         <button id={titleId} type="button" className={cardStyles.title} aria-current={selected} onClick={() => onSelect(reading.id)}>
           {deleted ? <del>{title}</del> : title}
         </button>
-        <div className={cardStyles.actions}>
+        <div className={`${cardStyles.actions} ${confirmation && !deleted ? cardStyles.withConfirm : ''}`}>
           {deleted ? (
             <Button size="sm" icon="reset" data-card-action="restore" onClick={() => onRestore(reading.id)}>
               Restore
             </Button>
           ) : (
-            <Button variant="ghost" size="sm" icon="trash" aria-label="Delete reading" data-card-action="delete" onClick={() => onDelete(reading.id)} />
+            <>
+              {confirmation && <ConfirmButton confirmation={confirmation} onChange={(confirmed) => onConfirm(reading.id, confirmed)} />}
+              <Button variant="ghost" size="sm" icon="trash" aria-label="Delete reading" data-card-action="delete" onClick={() => onDelete(reading.id)} />
+            </>
           )}
         </div>
       </div>
@@ -79,6 +89,7 @@ export const ReadingEditor = memo(function ReadingEditor({
       ) : (
         <>
           <ReadingBadges reading={reading} />
+          {confirmation === 'made' && <ConfirmHint />}
           <ReadingInputs
             input={{ ...inputOf(reading), ...changed }}
             saved={reading}

@@ -259,9 +259,21 @@ reading's card, where they stay in view while the list scrolls.
   so nothing follows a new percentage.
 
 - **The draft** (`src/lib/draft.ts`) holds what isn't saved: changed inputs,
-  deleted and added readings, and a new capture time. An input with its saved
+  confirmed, deleted and added readings, and a new capture time. An input with its saved
   value again is no change. `useUploadEditor()` keeps the draft and saves it
   with one `PATCH`; the answer replaces the page.
+- **"Confirm values"** says that a reading which disagrees with the price is right
+  as it is. It is in the corner with Delete while the upload is edited, also on cards
+  that aren't open, for readings in conflict that nobody has edited. Rejected ones are
+  corrected or deleted. It is a change of the draft like the others, and Undo takes it
+  back. It is saved as an update with all the values that the reading already has. Its
+  price then wins by the server's rules for edited readings, and the upload with the
+  other price needs a review instead. If it is refused, its card opens to show why.
+  While a value of the reading is changed as well, there is no button, and only that
+  value is sent: an ordinary correction.
+- **"Checked by uploader"** or "Checked by admin" is the badge of an edited reading on
+  its card, because the API doesn't tell whether it was corrected or confirmed. One
+  added by hand has "Last changed by …".
 - **Errors** of a `400` or `422` go to their field by their pointer, through the
   order of the entries that were sent. Only missing values are checked before
   sending: the rules are the server's.
@@ -472,7 +484,7 @@ errors, cycles and consensus. A request no handler answers fails the test.
   Many goods of the recording are on two or more frames. Some of these places
   don't match, e.g. that of Carpets in Basrah at 0:02.7.
   All these uploads are captured in the current cycle. Among them are one with a disagreement
-  and rejected readings, one with rejected readings but no disagreement, and one with only warnings.
+  (Pearls in Boston, at 795 instead of 813) and rejected readings, one with rejected readings but no disagreement, and one with only warnings.
   One more (`SEED_EARLIER`) is from the cycle before, with rejected readings.
   Every recording that is uploaded to the fake gets the readings and pictures of this one.
 - It has a controllable clock: `backend.clock.set(…)` and

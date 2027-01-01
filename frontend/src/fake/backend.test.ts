@@ -287,7 +287,7 @@ describe('observations', () => {
       media_url: `/api/v1/observations/${seededId(1)}/media`,
     })
     const pearls = obs.readings.find((r) => r.item?.value === 'Pearls')
-    expect(pearls).toMatchObject({ status: 'conflict', price: expect.objectContaining({ value: 818 }) })
+    expect(pearls).toMatchObject({ status: 'conflict', price: expect.objectContaining({ value: 795 }) })
     expect(obs.summary.conflict).toBe(1)
   })
 
@@ -371,9 +371,24 @@ describe('observations', () => {
     await edit('uwe_second', seededId(1), rejected.map(({ id }) => ({ id, city: 'Boston', item: 'Tin', price: 350, price_pct: 100 })))
     expect(await needsReview()).toContain(seededId(1))
 
-    const { summary } = await edit('uwe_second', seededId(1), [{ id: await pearlsOf(seededId(1)), price: 795, price_pct: 106 }])
+    const { summary } = await edit('uwe_second', seededId(1), [{ id: await pearlsOf(seededId(1)), price: 780, price_pct: 104 }])
     expect(summary).toMatchObject({ conflict: 1, rejected: 0 })
     expect(await needsReview()).not.toContain(seededId(1))
+  })
+
+  test('an update with the values a reading already has confirms it: it wins, and the other one needs a review', async () => {
+    backend.state.tokens.set('uwe_second', { allianceId: SEED.alliance.id, role: 'edit', covers: [seededId(1)] })
+    const pearlsOf = async (id: string) =>
+      ((await (await get(`/observations/${id}`)).json()) as Observation).readings.find((r) => r.item?.value === 'Pearls')!
+    const { id, city, item, price, price_pct, stock } = await pearlsOf(seededId(1))
+    const same = { id, city: city!.value, item: item!.value, price: price!.value, price_pct: price_pct!.value, stock: stock?.value ?? null }
+
+    const response = await get(`/observations/${seededId(1)}`, 'uwe_second', { method: 'PATCH', body: JSON.stringify({ readings: [same] }) })
+
+    expect(response.status).toBe(200)
+    expect(await pearlsOf(seededId(1))).toMatchObject({ status: 'current', edited_by: 'uploader', edited_at: expect.any(String), price, price_pct })
+    expect(await pearlsOf(seededId(0))).toMatchObject({ status: 'conflict', edited_by: null })
+    expect(await needsReview()).toContain(seededId(0))
   })
 
   const REFUSED = ['city=Atlantis', 'item=Moonstone', 'cycle=last', 'status=lost', 'needs_review=maybe', 'limit=0', 'limit=201', 'cursor=x']

@@ -17,14 +17,16 @@ export interface AddedReading {
 export interface Draft {
   /** The inputs that differ from the saved values, by the reading's ID. */
   changed: Record<string, Partial<ReadingInput>>
-  /** The IDs of the readings to delete. Their changed inputs are kept, in case one is restored. */
+  /** The saved values of the readings to confirm, by their ID. One with changed inputs is corrected instead. */
+  confirmed: Record<string, ReadingInput>
+  /** The IDs of the readings to delete. Their changed inputs and confirmations are kept, in case one is restored. */
   deleted: string[]
   added: AddedReading[]
   /** The new capture time as its input holds it; null when it is unchanged. */
   capturedAt: string | null
 }
 
-export const EMPTY_DRAFT: Draft = { changed: {}, deleted: [], added: [], capturedAt: null }
+export const EMPTY_DRAFT: Draft = { changed: {}, confirmed: {}, deleted: [], added: [], capturedAt: null }
 
 /** The saved values of a reading, as its inputs hold them. */
 export const inputOf = (reading: Reading) =>
@@ -50,6 +52,15 @@ export function changeReading(draft: Draft, reading: Reading, field: ReadingFiel
   return { ...draft, changed: Object.keys(changes).length > 0 ? { ...others, [reading.id]: changes } : others }
 }
 
+export const confirmReading = (draft: Draft, reading: Reading): Draft => ({
+  ...draft,
+  confirmed: { ...draft.confirmed, [reading.id]: inputOf(reading) },
+})
+export function unconfirmReading(draft: Draft, id: string): Draft {
+  const { [id]: _, ...confirmed } = draft.confirmed
+  return { ...draft, confirmed }
+}
+
 export const deleteReading = (draft: Draft, id: string): Draft => ({ ...draft, deleted: [...draft.deleted, id] })
 export const restoreReading = (draft: Draft, id: string): Draft => ({ ...draft, deleted: draft.deleted.filter((d) => d !== id) })
 
@@ -70,8 +81,9 @@ export const changeCapturedAt = (draft: Draft, { captured_at }: Observation, val
   capturedAt: value === toLocalInput(captured_at) ? null : value,
 })
 
-/** The readings to update: one that is to be deleted needs no update. */
-const updates = ({ changed, deleted }: Draft) => Object.entries(changed).filter(([id]) => !deleted.includes(id))
+/** The readings to update, with the values to send: all of a confirmed one, but only the changed ones of another. One that is to be deleted needs no update. */
+const updates = ({ changed, confirmed, deleted }: Draft): [string, Partial<ReadingInput>][] =>
+  Object.entries({ ...confirmed, ...changed }).filter(([id]) => !deleted.includes(id))
 
 /** How many changes a draft has. A reading counts once, however many of its fields were changed. */
 export const countChanges = (draft: Draft) =>

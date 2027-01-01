@@ -15,7 +15,7 @@ import { server } from './test/server'
 import { asksBeforeClosing } from './test/tabs'
 import { startAt } from './test/time'
 
-/** Boston's Purchase tab, twice. The second one has readings that were rejected. */
+/** Boston's Purchase tab, twice. The second one misreads Pearls, and has readings that were rejected. */
 const [BOSTON, BOSTON_LATER] = SEED_MEDIA
 /** A tour of several cities. */
 const RECORDING = SEED_MEDIA[5]
@@ -93,7 +93,7 @@ test('its uploader corrects a reading with the edit token, and the answer replac
   await saveAll(user)
 
   const diamonds = await card('Diamonds in Boston')
-  expect(diamonds.getByText('Corrected by uploader')).toBeInTheDocument()
+  expect(diamonds.getByText('Checked by uploader')).toBeInTheDocument()
   expect(diamonds.getByRole('row', { name: 'Price 1,200 1222 (102%) 96%' })).toBeInTheDocument()
   expect(patches(requests)).toHaveLength(1)
   const [sent] = patches(requests)
@@ -108,7 +108,7 @@ test('an admin edits without an edit token', async () => {
   await fill(user, 'Pearls in Boston', 'Stock', '7000')
   await saveAll(user)
 
-  expect((await card('Pearls in Boston')).getByText('Corrected by admin')).toBeInTheDocument()
+  expect((await card('Pearls in Boston')).getByText('Checked by admin')).toBeInTheDocument()
   expect(patches(requests)[0]!.headers.get('Authorization')).toBe(`Bearer ${SEED.adminToken}`)
 })
 
@@ -382,6 +382,125 @@ test('an added reading can be removed again, and Discard drops every change', as
   await edit(user, 'Diamonds in Boston')
   expect((await card('Diamonds in Boston')).getByLabelText('Stock')).toHaveValue('598')
   expect(patches(requests)).toHaveLength(0)
+})
+
+// ---- Confirming ----
+
+/** The buttons of all cards that confirm a reading. */
+const confirmButtons = () => screen.queryAllByRole('button', { name: 'Confirm values' })
+const CONFIRMED = 'Confirmed when you save.'
+/** What is sent to confirm Pearls in the second screenshot: the values it has. */
+const SAME_PEARLS = { id: 'r_05', city: 'Boston', item: 'Pearls', price: 795, price_pct: 106, stock: 7465 }
+
+test('"Confirm values" is there while the upload is edited, and only for a reading that disagrees', async () => {
+  const { user } = openUpload({ id: BOSTON_LATER.id })
+  expect((await card('Pearls in Boston')).getByText('Disagrees with the price')).toBeInTheDocument()
+  expect(confirmButtons()).toHaveLength(0)
+
+  // The others agree or were rejected.
+  await edit(user, 'Leather in Boston')
+  expect(confirmButtons()).toEqual([(await card('Pearls in Boston')).getByRole('button', { name: 'Confirm values' })])
+  // Also when its inputs are open.
+  await edit(user, 'Pearls in Boston')
+  expect(confirmButtons()).toEqual([(await card('Pearls in Boston')).getByRole('button', { name: 'Confirm values' })])
+
+  await user.click(bar().getByRole('button', { name: 'Stop editing' }))
+  expect(confirmButtons()).toHaveLength(0)
+})
+
+test('a reading that was edited and still disagrees can not be confirmed', async () => {
+  const backend = createFakeBackend()
+  const pearls = backend.state.observations.slice(0, 2).map((o) => o.readings.find((r) => r.item?.value === 'Pearls')!)
+  Object.assign(pearls[0]!, { edited_by: 'admin', edited_at: new Date().toISOString() })
+  Object.assign(pearls[1]!, { edited_by: 'uploader', edited_at: new Date().toISOString() })
+  const { user } = openUpload({ id: BOSTON_LATER.id, backend })
+
+  await edit(user, 'Pearls in Boston')
+
+  expect((await card('Pearls in Boston')).getByText('Disagrees with the price')).toBeInTheDocument()
+  expect(confirmButtons()).toHaveLength(0)
+})
+
+test('a confirmation is one change that can be undone, and is saved with the values the reading has', async () => {
+  const { user, requests } = openUpload({ id: BOSTON_LATER.id })
+  await edit(user, 'Leather in Boston')
+  const pearls = await card('Pearls in Boston')
+
+  await user.click(pearls.getByRole('button', { name: 'Confirm values' }))
+  expect(pearls.getByText(CONFIRMED)).toBeInTheDocument()
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+  expect(pearls.getByRole('button', { name: 'Undo' })).toHaveFocus()
+  // It opened no inputs, and didn't select the reading.
+  expect(pearls.queryByLabelText('Price')).not.toBeInTheDocument()
+  expect(scrolledTo).toEqual([])
+  expect(patches(requests)).toHaveLength(0)
+
+  await user.click(pearls.getByRole('button', { name: 'Undo' }))
+  expect(pearls.queryByText(CONFIRMED)).not.toBeInTheDocument()
+  expect(bar().getByText('No changes yet')).toBeInTheDocument()
+  expect(pearls.getByRole('button', { name: 'Confirm values' })).toHaveFocus()
+
+  await user.click(pearls.getByRole('button', { name: 'Confirm values' }))
+  await saveAll(user)
+
+  const confirmed = await card('Pearls in Boston')
+  expect(confirmed.getByText('Checked by uploader')).toBeInTheDocument()
+  expect(confirmed.getByText('Agrees with the price')).toBeInTheDocument()
+  expect(confirmed.getByRole('row', { name: /^Price 795 795 \(106%\)/ })).toBeInTheDocument()
+  expect(await patches(requests)[0]!.json()).toEqual({ readings: [SAME_PEARLS] })
+})
+
+test('a reading whose values are changed as well is corrected, not confirmed', async () => {
+  const { user, requests } = openUpload({ id: BOSTON_LATER.id })
+  await edit(user, 'Pearls in Boston')
+  const pearls = await card('Pearls in Boston')
+  await user.click(pearls.getByRole('button', { name: 'Confirm values' }))
+
+  await fill(user, 'Pearls in Boston', 'Stock', '7000')
+  expect(pearls.queryByText(CONFIRMED)).not.toBeInTheDocument()
+  expect(confirmButtons()).toHaveLength(0)
+  expect(pearls.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+
+  // With its saved value again, it is confirmed as before.
+  await fill(user, 'Pearls in Boston', 'Stock', '7465')
+  expect(pearls.getByText(CONFIRMED)).toBeInTheDocument()
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+
+  await fill(user, 'Pearls in Boston', 'Stock', '7000')
+  await saveAll(user)
+  expect(await patches(requests)[0]!.json()).toEqual({ readings: [{ id: 'r_05', stock: 7000 }] })
+})
+
+test('a confirmed reading that is deleted is only deleted, and restored it is confirmed again', async () => {
+  const { user, requests } = openUpload({ id: BOSTON_LATER.id })
+  await edit(user, 'Pearls in Boston')
+  const pearls = await card('Pearls in Boston')
+  await user.click(pearls.getByRole('button', { name: 'Confirm values' }))
+
+  await user.click(pearls.getByRole('button', { name: 'Delete reading' }))
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+  expect(pearls.queryByText(CONFIRMED)).not.toBeInTheDocument()
+  await user.click(pearls.getByRole('button', { name: 'Restore' }))
+  expect(pearls.getByText(CONFIRMED)).toBeInTheDocument()
+  expect(pearls.getByRole('button', { name: 'Delete reading' })).toHaveFocus()
+
+  await user.click(pearls.getByRole('button', { name: 'Delete reading' }))
+  await saveAll(user)
+  expect(await patches(requests)[0]!.json()).toEqual({ readings: [{ id: 'r_05', delete: true }] })
+})
+
+test('a confirmation that is refused says why on its card', async () => {
+  const { user, backend } = openUpload({ id: BOSTON_LATER.id })
+  await edit(user, 'Leather in Boston')
+  await user.click((await card('Pearls in Boston')).getByRole('button', { name: 'Confirm values' }))
+  const stored = backend.state.observations[1]!
+  stored.readings = stored.readings.filter((r) => r.id !== 'r_05')
+
+  await user.click(save())
+
+  expect(await (await card('Pearls in Boston')).findByRole('alert')).toHaveTextContent('has no reading "r_05"')
+  expect(bar().getByText('1 change')).toBeInTheDocument()
 })
 
 // ---- What the server refuses ----

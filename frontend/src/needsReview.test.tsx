@@ -196,6 +196,27 @@ test('the last entry is corrected while the tab is open: the tab stays until ano
   await waitFor(() => expect(tabNames()).toEqual(['My uploads', 'All uploads']))
 })
 
+test('once a member confirmed their reading, the upload with the other price needs a review instead', async () => {
+  const backend = backendWithOneDisagreement()
+  own(backend, BOSTON.id, BOSTON_MISREAD.id, RECORDING.id)
+  // The recording is settled, so that the number is only about Pearls.
+  for (const r of backend.state.observations[5]!.readings) r.edited_by = 'uploader'
+  const { user } = openAsMember('/uploads?tab=review', { backend })
+  await tab(withNumber('1 upload needs review'))
+  expect(await rows()).toEqual([BOSTON_MISREAD.file])
+
+  await user.click(screen.getByRole('link', { name: BOSTON_MISREAD.file }))
+  const pearls = async () => within(await screen.findByRole('listitem', { name: 'Pearls in Boston' }))
+  await user.click((await pearls()).getByRole('button', { name: 'Edit reading' }))
+  await user.click((await pearls()).getByRole('button', { name: 'Confirm values' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await (await pearls()).findByText('Checked by uploader')).toBeInTheDocument()
+  history.back()
+
+  await waitFor(async () => expect(await rows()).toEqual([BOSTON.file]))
+  expect(await tab(withNumber('1 upload needs review'))).toBeInTheDocument()
+})
+
 test('a correction in another browser tab changes the number and the list here', async () => {
   const backend = createFakeBackend()
   own(backend, BOSTON_MISREAD.id, RECORDING.id)

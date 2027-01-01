@@ -115,7 +115,7 @@ test('a value that was not read by the OCR says where it is from', async () => {
   expect((await card('Bananas in Boston')).getByRole('row', { name: /^Stock Sold out by colour or by hand/ })).toBeInTheDocument()
 })
 
-test('a correction says who made it, and keeps what the OCR read', async () => {
+test('an edited reading says who checked it, and keeps what the OCR read', async () => {
   const backend = createFakeBackend()
   const [diamonds, bananas] = backend.state.observations[0]!.readings
   Object.assign(diamonds!, { edited_by: 'uploader', edited_at: new Date().toISOString() })
@@ -123,10 +123,10 @@ test('a correction says who made it, and keeps what the OCR read', async () => {
   Object.assign(bananas!, { edited_by: 'admin', edited_at: new Date().toISOString() })
   openAsMember(`/uploads/${BOSTON.id}`, { backend })
 
-  const corrected = await card('Diamonds in Boston')
-  expect(corrected.getByText('Corrected by uploader')).toBeInTheDocument()
-  expect(corrected.getByRole('row', { name: 'Price 1,300 1222 (102%) 96%' })).toBeInTheDocument()
-  expect((await card('Bananas in Boston')).getByText('Corrected by admin')).toBeInTheDocument()
+  const edited = await card('Diamonds in Boston')
+  expect(edited.getByText('Checked by uploader')).toBeInTheDocument()
+  expect(edited.getByRole('row', { name: 'Price 1,300 1222 (102%) 96%' })).toBeInTheDocument()
+  expect((await card('Bananas in Boston')).getByText('Checked by admin')).toBeInTheDocument()
 })
 
 // ---- Selecting ----

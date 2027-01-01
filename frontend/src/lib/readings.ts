@@ -18,6 +18,9 @@ export const readingTitle = ({ city, item }: Reading) => `${item?.value ?? 'Unkn
 /** Only readings added by hand have no place in the media. */
 export const isAddedByHand = (reading: Reading) => reading.locations.length === 0
 
+/** Whether someone can say that a reading is right as it is: it disagrees with the price, and nobody has edited it. */
+export const canBeConfirmed = ({ status, edited_by }: Reading) => status === 'conflict' && !edited_by
+
 /**
  * When in the recording a reading's values were read: the time of its first
  * place that matches. Null for a screenshot, and for a reading added by hand.

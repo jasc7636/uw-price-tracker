@@ -4,14 +4,14 @@
 
 **Blocked by:** 02 — Only open disagreements and rejected readings need a review
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The button "Confirm values" is next to the one for deleting, while an upload is edited. It is only there for readings that are in conflict and have not been edited, not for rejected ones.
-- [ ] A confirmation is part of the draft: it counts as one change, can be undone, and is sent with "Save".
-- [ ] If a value of the same reading is changed as well, it is an ordinary correction.
-- [ ] It is sent as an update with the values that the reading already has. The server marks the reading as edited, with its editor and the time, although no value changes. The contract gets no new form.
-- [ ] The confirmed price wins against a surer one of the OCR, and the other reading is then in conflict. An admin's confirmation wins against an uploader's.
-- [ ] The badge of edited readings says "Checked by uploader" or "Checked by admin" instead of "Corrected by …". Readings added by hand keep their text.
-- [ ] The fake backend accepts such an update.
-- [ ] Tests at the existing seams: the server over HTTP, and the web app against the fake backend.
-- [ ] The READMEs of the server and the web app describe it.
+- [x] The button "Confirm values" is next to the one for deleting, while an upload is edited. It is only there for readings that are in conflict and have not been edited, not for rejected ones.
+- [x] A confirmation is part of the draft: it counts as one change, can be undone, and is sent with "Save".
+- [x] If a value of the same reading is changed as well, it is an ordinary correction.
+- [x] It is sent as an update with the values that the reading already has. The server marks the reading as edited, with its editor and the time, although no value changes. The contract gets no new form.
+- [x] The confirmed price wins against a surer one of the OCR, and the other reading is then in conflict. An admin's confirmation wins against an uploader's.
+- [x] The badge of edited readings says "Checked by uploader" or "Checked by admin" instead of "Corrected by …". Readings added by hand keep their text.
+- [x] The fake backend accepts such an update.
+- [x] Tests at the existing seams: the server over HTTP, and the web app against the fake backend.
+- [x] The READMEs of the server and the web app describe it.

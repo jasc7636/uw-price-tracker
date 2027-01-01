@@ -153,6 +153,61 @@ func TestTheUploaderCorrectsAReadingWithTheEditToken(t *testing.T) {
 	}
 }
 
+// confirm sends an update of reading r_01 with the values it already has, at
+// the clock time d, with token, and returns the reading.
+func (h *harness) confirm(d time.Duration, token, id string, same map[string]any) *reading {
+	h.t.Helper()
+	h.clock.Set(at(d))
+	return h.mustPatch(token, id, map[string]any{"readings": []any{same}}).readingByID("r_01")
+}
+
+func TestConfirmingAReadingLetsItsPriceWinAgainstASurerOne(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	unsure, unsureEdit := h.processEditable(token, resultDoc(ocrReading("Seville", "Tobacco", 430, 86, 120, 0.5)))
+	h.clock.Set(at(time.Minute))
+	surer := h.process(token, resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 120, 0.99)))
+	values := func(price, pct int) map[string]any {
+		return map[string]any{"id": "r_01", "city": "Seville", "item": "Tobacco", "price": price, "price_pct": pct, "stock": 120}
+	}
+	check := func(step string, wantPrice int, wantEditor, wantSource, wantConflict string) {
+		t.Helper()
+		p := onlyPrice(t, h.prices(token, ""))
+		if p.Price != wantPrice || deref(p.EditedBy) != wantEditor || !reflect.DeepEqual(p.PriceSource, ref(wantSource, "r_01")) {
+			t.Errorf("%s: price %d, edited_by %v, source %+v; want %d, %s, %s",
+				step, p.Price, deref(p.EditedBy), p.PriceSource, wantPrice, wantEditor, wantSource)
+		}
+		if s := h.getObservation(token, wantSource).Readings[0].Status; s != "current" {
+			t.Errorf("%s: the confirmed reading has status %s, want current", step, s)
+		}
+		if s := h.getObservation(token, wantConflict).Readings[0].Status; s != "conflict" {
+			t.Errorf("%s: the other reading has status %s, want conflict", step, s)
+		}
+	}
+	h.wantNeedsReview("before", token, []string{unsure}, []string{surer})
+
+	r := h.confirm(5*time.Minute, unsureEdit, unsure, values(430, 86))
+
+	if deref(r.EditedBy) != "uploader" || deref(r.EditedAt) != "2026-11-30T12:39:00Z" {
+		t.Errorf("edited by %v at %v, want uploader at 2026-11-30T12:39:00Z", deref(r.EditedBy), deref(r.EditedAt))
+	}
+	if r.Price.Value != 430.0 || r.PricePct.Value != 86.0 || r.Stock.Value != 120.0 ||
+		deref(r.Price.Raw) != "430 86%" || deref(r.Price.Confidence) != 0.5 {
+		t.Errorf("r_01 = price %+v, percentage %v, stock %v; want it as the OCR read it", r.Price, r.PricePct.Value, r.Stock.Value)
+	}
+	check("the uploader's confirmation", 430, "uploader", unsure, surer)
+	h.wantNeedsReview("after the uploader's confirmation", token, []string{surer}, []string{unsure})
+
+	// An admin's confirmation beats the uploader's, also a later one.
+	h.confirm(6*time.Minute, a.adminToken(), surer, values(440, 88))
+	check("the admin's confirmation", 440, "admin", surer, unsure)
+	h.confirm(7*time.Minute, unsureEdit, unsure, values(430, 86))
+	check("the uploader's second confirmation", 440, "admin", surer, unsure)
+	// Both were edited, so nothing is left to review.
+	h.wantNeedsReview("after both confirmations", token, []string{}, []string{surer, unsure})
+}
+
 func TestAnEditTokenOnlyCoversItsOwnUpload(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")

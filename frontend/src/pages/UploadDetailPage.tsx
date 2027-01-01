@@ -5,6 +5,7 @@ import { AddedReadings } from '../components/AddedReadings'
 import { Badge } from '../components/Badge'
 import { Button, ButtonLink } from '../components/Button'
 import { CaptureTime } from '../components/CaptureTime'
+import type { Confirmation } from '../components/ConfirmReading'
 import { EditBar } from '../components/EditBar'
 import { LanguageBadge } from '../components/LanguageBadge'
 import { useUnsavedChanges } from '../components/LeaveGuard'
@@ -14,9 +15,9 @@ import { ReadingCard, type CardActions } from '../components/ReadingCard'
 import { ReadingEditor } from '../components/ReadingEditor'
 import { DeleteUpload, UploadNotices } from '../components/UploadActions'
 import { UploadMedia } from '../components/UploadMedia'
-import { addReading, changeAdded, deleteReading, removeAdded, restoreReading } from '../lib/draft'
+import { addReading, changeAdded, confirmReading, deleteReading, removeAdded, restoreReading, unconfirmReading } from '../lib/draft'
 import { formatDateTime, SCREEN_LABEL } from '../lib/format'
-import { isAddedByHand } from '../lib/readings'
+import { canBeConfirmed, isAddedByHand } from '../lib/readings'
 import { useShownFrame } from '../lib/useShownFrame'
 import { isPending } from '../uploads/myUploads'
 import { useUploads } from '../uploads/UploadsProvider'
@@ -214,23 +215,34 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
   const restore = useCallback(
     (readingId: string) => {
       // Edit, or Delete when its inputs are open.
-      focusNext.current = { elementId: cardId(readingId), selector: '[data-card-action]' }
+      focusNext.current = { elementId: cardId(readingId), selector: '[data-card-action="edit"], [data-card-action="delete"]' }
       change(readingId, (d) => restoreReading(d, readingId))
     },
     [change],
+  )
+  const allReadings = upload.readings
+  const setConfirmed = useCallback(
+    (readingId: string, confirmed: boolean) => {
+      const reading = allReadings.find((r) => r.id === readingId)
+      if (reading) change(readingId, (d) => (confirmed ? confirmReading(d, reading) : unconfirmReading(d, readingId)))
+    },
+    [change, allReadings],
   )
   const editTime = () => {
     focusNext.current = { elementId: CAPTURE_TIME, selector: 'input' }
     editor.openTime()
   }
   const actions = useMemo<CardActions>(
-    () => ({ disabled: editor.busy, hintId, onEdit: editReading, onDelete: removeReading }),
-    [editor.busy, hintId, editReading, removeReading],
+    () => ({ disabled: editor.busy, hintId, onEdit: editReading, onDelete: removeReading, onConfirm: setConfirmed }),
+    [editor.busy, hintId, editReading, removeReading, setConfirmed],
   )
 
   const card = (reading: Reading) => {
     const { id } = reading
-    const props = { id: cardId(id), reading, selected: reading === selected, onSelect: selectCard, onOpenFrame: openFrameOf }
+    // A reading with changed inputs is corrected, so there is nothing to confirm.
+    const mayConfirm = editor.editing && canBeConfirmed(reading) && !draft.changed[id]
+    const confirmation: Confirmation | undefined = mayConfirm ? (draft.confirmed[id] ? 'made' : 'possible') : undefined
+    const props = { id: cardId(id), reading, selected: reading === selected, confirmation, onSelect: selectCard, onOpenFrame: openFrameOf }
     const deleted = draft.deleted.includes(id)
     if (!opened.has(id) && !deleted) return <ReadingCard key={id} {...props} actions={mayEdit ? actions : undefined} />
     return (
@@ -243,6 +255,7 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
         onFocus={selectInList}
         onDelete={removeReading}
         onRestore={restore}
+        onConfirm={setConfirmed}
         change={change}
       />
     )

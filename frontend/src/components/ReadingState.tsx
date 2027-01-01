@@ -30,8 +30,8 @@ export function ReadingBadges({ reading }: { reading: Reading }) {
       {isAddedByHand(reading) && <Badge tone="neutral">Added by hand</Badge>}
       {reading.edited_by && (
         <Badge tone="edited" icon="pencil">
-          {/* Adding a reading counts as a change too. */}
-          {isAddedByHand(reading) ? 'Last changed' : 'Corrected'} by {reading.edited_by}
+          {/* Adding a reading counts as a change too. The API doesn't tell a correction from a confirmation. */}
+          {isAddedByHand(reading) ? 'Last changed' : 'Checked'} by {reading.edited_by}
         </Badge>
       )}
       {reading.partial && (

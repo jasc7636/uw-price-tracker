@@ -37,6 +37,13 @@
   margin: (-$space-1) (-$space-2) 0 0;
 }
 
+// Where there is no room for it, as on a phone, the button to confirm goes below the others, which stay in the corner.
+.withConfirm {
+  flex: 0 1 auto;
+  flex-wrap: wrap-reverse;
+  justify-content: end;
+}
+
 .deleted {
   background: $color-surface-sunken;
 

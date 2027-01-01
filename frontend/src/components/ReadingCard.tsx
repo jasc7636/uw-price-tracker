@@ -2,6 +2,7 @@ import { memo, useId, type MouseEvent } from 'react'
 import type { Reading } from '../api/types'
 import { readingTitle } from '../lib/readings'
 import { Button } from './Button'
+import { ConfirmButton, ConfirmHint, type Confirmation } from './ConfirmReading'
 import { FrameTimes, type OpenFrame } from './FrameTimes'
 import styles from './ReadingCard.module.scss'
 import { ReadingFacts } from './ReadingFacts'
@@ -15,6 +16,8 @@ export interface CardActions {
   hintId: string
   onEdit: (readingId: string) => void
   onDelete: (readingId: string) => void
+  /** Confirms the reading, or takes that back. */
+  onConfirm: (readingId: string, confirmed: boolean) => void
 }
 
 interface ReadingCardProps {
@@ -27,6 +30,8 @@ interface ReadingCardProps {
   onOpenFrame: OpenFrame
   /** For those who may change it: Edit and Delete in its top right corner. */
   actions?: CardActions
+  /** With it, `actions` have a button to confirm the reading. */
+  confirmation?: Confirmation
 }
 
 /**
@@ -34,7 +39,7 @@ interface ReadingCardProps {
  * warnings, and the times of its frames. A click selects it. A recording may
  * have hundreds of these, so one renders only when its own props change.
  */
-export const ReadingCard = memo(function ReadingCard({ reading, id, selected, onSelect, onOpenFrame, actions }: ReadingCardProps) {
+export const ReadingCard = memo(function ReadingCard({ reading, id, selected, onSelect, onOpenFrame, actions, confirmation }: ReadingCardProps) {
   const titleId = useId()
   // The card's click would select it, which leads to the media on a phone.
   const own = (action: (readingId: string) => void) => (e: MouseEvent) => {
@@ -50,7 +55,10 @@ export const ReadingCard = memo(function ReadingCard({ reading, id, selected, on
           {readingTitle(reading)}
         </button>
         {actions && (
-          <div className={styles.actions}>
+          <div className={`${styles.actions} ${confirmation ? styles.withConfirm : ''}`}>
+            {confirmation && (
+              <ConfirmButton confirmation={confirmation} onChange={(confirmed, e) => own((id) => actions.onConfirm(id, confirmed))(e)} />
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -76,6 +84,7 @@ export const ReadingCard = memo(function ReadingCard({ reading, id, selected, on
       </div>
       <FrameTimes reading={reading} onOpen={onOpenFrame} />
       <ReadingBadges reading={reading} />
+      {confirmation === 'made' && <ConfirmHint />}
       <ReadingFacts reading={reading} />
       <ReadingWarnings reading={reading} />
     </li>

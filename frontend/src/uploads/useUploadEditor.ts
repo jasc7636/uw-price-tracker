@@ -130,6 +130,9 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
 
   const showProblems = (found: DraftProblems) => {
     setProblems(found)
+    // A reading can be confirmed without opening its inputs, but only they have a place for its problems.
+    const refused = Object.keys(draft.confirmed).filter((id) => found.readings[id] && !draft.deleted.includes(id))
+    setOpened((before) => [...new Set([...before, ...refused])])
     setError([SOME_WRONG, ...found.other].join(' '))
     onProblems(found)
   }
