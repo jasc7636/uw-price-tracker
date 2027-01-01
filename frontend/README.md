@@ -204,11 +204,11 @@ reading's card, where they stay in view while the list scrolls.
   it was: open or not. A button that goes away leaves the focus on what took
   its place. "Delete upload" waits while there are unsaved changes.
 - **A new price brings its percentage along** (`withValue()` in
-  `src/lib/draft.ts`): the percentage the game would show for it, rounded with
-  halves up as the server checks it (`percentOf()` in `src/lib/rules.ts`, from
-  the base prices of the shared rules file). It can still be changed by hand. A
-  price has one percentage, but a percentage fits several prices, so nothing
-  follows a new percentage.
+  `src/lib/draft.ts`): the percentage the game would show for it, as far as known
+  (`percentOf()` in `src/lib/rules.ts`, from the base prices of the shared rules
+  file). It can still be changed by hand: at an exact half of a percent, the
+  server accepts both percentages beside it. A percentage fits several prices,
+  so nothing follows a new percentage.
 
 - **The draft** (`src/lib/draft.ts`) holds what isn't saved: changed inputs,
   deleted and added readings, and a new capture time. An input with its saved

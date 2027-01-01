@@ -28,7 +28,7 @@
       "$ref": "#/$defs/range"
     },
     "price_check": {
-      "description": "How a price is checked against its good's base price and its percentage. rounded_pct: consistent when round(price × 100 ÷ base price) equals the percentage, rounding halves up.",
+      "description": "How a price is checked against its good's base price and its percentage. rounded_pct: consistent when price × 100 ÷ base price is at most 0.51 away from the percentage. The game shows it rounded, and an exact half sometimes rounded down, so a half fits both percentages beside it.",
       "enum": ["rounded_pct"]
     },
     "stock": {

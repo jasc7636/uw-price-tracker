@@ -85,8 +85,9 @@ function ruleProblems({ city, item, price, price_pct, stock }: Values): { fields
   if (price_pct === null) add('The reading has no percentage.', 'price_pct')
   else if (!pctOk) add(`The percentage ${price_pct} % is outside the plausible ${pctRange.min}–${pctRange.max} %.`, 'price_pct')
   if (priceOk && pctOk && good?.base_price) {
-    const shown = Math.round((Number(price) * 100) / good.base_price)
-    if (shown !== price_pct) {
+    // At most 0.51 away, in whole numbers as on the server.
+    if (100 * Math.abs(100 * Number(price) - Number(price_pct) * good.base_price) > 51 * good.base_price) {
+      const shown = Math.round((Number(price) * 100) / good.base_price)
       add(`The price ${price} is ${shown} % of the base price ${good.base_price} of ${item}, not ${price_pct} %.`, 'price', 'price_pct')
     }
   }

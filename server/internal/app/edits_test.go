@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -279,6 +280,36 @@ func TestValuesThatFailTheRulesAreRefusedWithAPointer(t *testing.T) {
 			}
 			if after := h.getObservation(a.memberToken(), id); !reflect.DeepEqual(after, before) {
 				t.Errorf("the observation changed:\n%+v\nwant it unchanged:\n%+v", after, before)
+			}
+		})
+	}
+}
+
+// The worker's validation tests have the same cases.
+func TestAnExactHalfOfAPercentFitsBothPercentagesBesideIt(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Porcelain", 800, 100, 312, 0.95)))
+
+	cases := []struct {
+		price, pct int
+		fits       bool
+	}{
+		// 101.5 % of the base price 800 exactly.
+		{812, 100, false}, {812, 101, true}, {812, 102, true}, {812, 103, false},
+		// 101.375 % and 101.625 %.
+		{811, 101, true}, {811, 102, false}, {813, 101, false}, {813, 102, true},
+	}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%d at %d %%", c.price, c.pct), func(t *testing.T) {
+			r := h.patch(editToken, id, map[string]any{"readings": []any{
+				map[string]any{"id": "r_01", "price": c.price, "price_pct": c.pct}}})
+			want := http.StatusUnprocessableEntity
+			if c.fits {
+				want = http.StatusOK
+			}
+			if r.status != want {
+				t.Errorf("status %d, body %s; want %d", r.status, r.body, want)
 			}
 		})
 	}

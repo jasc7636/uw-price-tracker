@@ -157,14 +157,37 @@ def test_percentage_off_by_one_digit_is_flagged_and_kept(rules: Rules) -> None:
     ]
 
 
-@pytest.mark.parametrize(("price", "pct", "consistent"), [(1230, 103, True), (1230, 102, False), (1206, 101, True)])
-def test_half_a_percent_rounds_up(rules: Rules, price: int, pct: int, consistent: bool) -> None:
-    # 1230 and 1206 are exactly 102.5% and 100.5% of 1200; rounding half to even would give 102% and 100%.
-    card = diamonds_card(price=price, price_pct=pct)
+@pytest.mark.parametrize(
+    ("price", "pct", "consistent"),
+    [
+        # 101.5% of 800 exactly: the game shows 101%, and other halves rounded up.
+        (812, 100, False), (812, 101, True), (812, 102, True), (812, 103, False),
+        # 101.375% and 101.625%: just beside the half, only one percentage fits.
+        (811, 101, True), (811, 102, False), (813, 101, False), (813, 102, True),
+    ],
+)  # fmt: skip
+def test_exact_halves_fit_both_percentages_beside_them(price: int, pct: int, consistent: bool) -> None:
+    card = MarketCard(item_raw="Porcelain", item_matched="Porcelain", price=price, price_pct=pct, weight=57)
+    good = PricedGood(item_raw="Porcelain", item_matched="Porcelain", price=price, price_pct=pct)
 
-    validate(card, rules)
+    validate(card)
+    validate(good)
 
     assert (card.warnings == []) is consistent, card.warnings
+    assert (good.warnings == []) is consistent, good.warnings
+
+
+@pytest.mark.parametrize(
+    ("price", "consistent"), [(10048, False), (10049, True), (10151, True), (10152, False)]
+)
+def test_a_percentage_may_be_0_51_away_from_the_calculated_one(tmp_path: Path, price: int, consistent: bool) -> None:
+    # With this base price, a price is its percentage in hundredths.
+    fine = load_rules(write_rules(tmp_path, items=[{"name": "Silk", "weight": None, "base_price": 10000}]))
+    good = PricedGood(item_raw="Silk", item_matched="Silk", price=price, price_pct=101)
+
+    validate(good, fine)
+
+    assert (good.warnings == []) is consistent, good.warnings
 
 
 def test_unknown_weight_and_base_price_skip_their_checks(rules: Rules) -> None:

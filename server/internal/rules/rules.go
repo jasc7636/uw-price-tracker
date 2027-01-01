@@ -224,9 +224,9 @@ func (r *Rules) Check(v Values) []Problem {
 	}
 	if priceOK && pctOK && known && item.BasePrice != nil {
 		// price_check "rounded_pct": the game shows the percentage rounded.
-		if shown := RoundedPct(*v.Price, *item.BasePrice); shown != *v.PricePct {
+		if !pctFits(*v.Price, *v.PricePct, *item.BasePrice) {
 			add(fmt.Sprintf("The price %d is %d %% of the base price %d of %s, not %d %%.",
-				*v.Price, shown, *item.BasePrice, *v.Item, *v.PricePct), "price", "price_pct")
+				*v.Price, roundedPct(*v.Price, *item.BasePrice), *item.BasePrice, *v.Item, *v.PricePct), "price", "price_pct")
 		}
 	}
 
@@ -237,8 +237,18 @@ func (r *Rules) Check(v Values) []Problem {
 	return problems
 }
 
-// RoundedPct is price × 100 ÷ basePrice rounded to an integer, halves up;
+// pctFits reports whether price × 100 ÷ basePrice is at most 0.51 away from
+// pct; in integers, so exactly. So an exact half fits both percentages beside
+// it: the game rounds some halves down, probably because it calculates with
+// floating-point numbers (812 of 800 is 101.5 %, shown as 101 %). The worker
+// checks the same (validation.py).
+func pctFits(price, pct, basePrice int) bool {
+	off := 100*price - pct*basePrice
+	return 100*max(off, -off) <= 51*basePrice
+}
+
+// roundedPct is price × 100 ÷ basePrice rounded to an integer, halves up;
 // in integers, so exactly.
-func RoundedPct(price, basePrice int) int {
+func roundedPct(price, basePrice int) int {
 	return (2*100*price + basePrice) / (2 * basePrice)
 }

@@ -132,7 +132,7 @@ RECORDING_FRAMES = sorted(IMGS.glob(f"{RECORDING_FRAME_PREFIX}*"))
 @requires_engine("rapidocr")
 @pytest.mark.parametrize("image", RECORDING_FRAMES, ids=lambda p: p.name)
 def test_the_workers_engines_read_recording_frames_like_their_ground_truth(image: Path) -> None:
-    # 486 px wide frames of a real screen recording, read as the worker reads them:
+    # Frames of real screen recordings, two of them 486 px wide, read as the worker reads them:
     # tessdata_fast, and RapidOCR for what it can't be trusted on.
     pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
     truth = ground_truth(image)

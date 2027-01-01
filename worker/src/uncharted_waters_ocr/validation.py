@@ -101,8 +101,8 @@ def _check_price(target: MarketCard | PricedGood, info: ItemInfo | None, rules: 
     if info is None or info.base_price is None or target.price is None or target.price_pct is None:
         return problems
     # rules.price_check is "rounded_pct", the only mode: the game shows the percentage rounded.
-    shown = _rounded_pct(target.price, info.base_price)
-    if shown != target.price_pct:
+    if not _pct_fits(target.price, target.price_pct, info.base_price):
+        shown = _rounded_pct(target.price, info.base_price)
         problems.append(
             Problem(
                 "price",
@@ -111,6 +111,16 @@ def _check_price(target: MarketCard | PricedGood, info: ItemInfo | None, rules: 
             )
         )
     return problems
+
+
+def _pct_fits(price: int, pct: int, base_price: int) -> bool:
+    """``price × 100 ÷ base_price`` is at most 0.51 away from ``pct``; in integers, so exactly.
+
+    So an exact half fits both percentages beside it: the game rounds some halves down, probably
+    because it calculates with floating-point numbers (812 of 800 is 101.5%, shown as 101%).
+    The server checks the same (``internal/rules``).
+    """
+    return 100 * abs(100 * price - pct * base_price) <= 51 * base_price
 
 
 def _rounded_pct(price: int, base_price: int) -> int:

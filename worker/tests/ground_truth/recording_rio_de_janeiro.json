@@ -1,0 +1,115 @@
+{
+  "file": "recording_rio_de_janeiro.png",
+  "screen": "purchase",
+  "city_matched": "Rio de Janeiro",
+  "cards": [
+    {
+      "item_matched": "Leather",
+      "price": 175,
+      "price_pct": 88,
+      "weight": 16,
+      "partial": false,
+      "stock": 850,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Peanuts",
+      "price": 101,
+      "price_pct": 92,
+      "weight": 10,
+      "partial": false,
+      "stock": 1272,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Pearls",
+      "price": 699,
+      "price_pct": 93,
+      "weight": 68,
+      "partial": false,
+      "stock": 320,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Alcohol",
+      "price": 795,
+      "price_pct": 94,
+      "weight": 65,
+      "partial": false,
+      "stock": 305,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Agate",
+      "price": 941,
+      "price_pct": 94,
+      "weight": 100,
+      "partial": false,
+      "stock": 280,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Carpets",
+      "price": 383,
+      "price_pct": 96,
+      "weight": 30,
+      "partial": false,
+      "stock": 525,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Medicine",
+      "price": 146,
+      "price_pct": 97,
+      "weight": 11,
+      "partial": false,
+      "stock": 1066,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Firearms",
+      "price": 1085,
+      "price_pct": 99,
+      "weight": 100,
+      "partial": false,
+      "stock": 263,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Cloth",
+      "price": 247,
+      "price_pct": 99,
+      "weight": 22,
+      "partial": false,
+      "stock": 720,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Paper",
+      "price": 129,
+      "price_pct": 99,
+      "weight": 13,
+      "partial": false,
+      "stock": 1153,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Porcelain",
+      "price": 812,
+      "price_pct": 101,
+      "weight": 57,
+      "partial": false,
+      "stock": 312,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Bananas",
+      "price": 51,
+      "price_pct": 102,
+      "weight": 4,
+      "partial": false,
+      "stock": 2200,
+      "sold_out": false
+    }
+  ]
+}

@@ -163,12 +163,9 @@ test('a new price brings its percentage along, which can still be changed by han
   await fill(user, 'Diamonds in Boston', 'Price', '1300')
   expect(diamonds.getByLabelText('Percent')).toHaveValue('108')
   expect(diamonds.getByLabelText('Percent')).toHaveAccessibleDescription(/^was 102%/)
-  // Halves are rounded up, as the game does: 1206 is 100.5 %.
-  await fill(user, 'Diamonds in Boston', 'Price', '1206')
-  expect(diamonds.getByLabelText('Percent')).toHaveValue('101')
   // Without a price the percentage stays.
   await user.clear(diamonds.getByLabelText('Price'))
-  expect(diamonds.getByLabelText('Percent')).toHaveValue('101')
+  expect(diamonds.getByLabelText('Percent')).toHaveValue('108')
 
   await fill(user, 'Diamonds in Boston', 'Price', '1300')
   await fill(user, 'Diamonds in Boston', 'Percent', '109')
@@ -176,6 +173,21 @@ test('a new price brings its percentage along, which can still be changed by han
   await user.click(save())
 
   expect(await patches(requests)[0]!.json()).toEqual({ readings: [{ id: 'r_01', price: 1300, price_pct: 109 }] })
+})
+
+test.each([
+  // Both are an exact half of a percent of the base price 800, and were read off the game.
+  ['812', '101'],
+  ['876', '110'],
+])('Porcelain at %s brings the percentage that the game shows, %s', async (price, percent) => {
+  const { user } = openUpload()
+  await edit(user, 'Diamonds in Boston')
+  const diamonds = await card('Diamonds in Boston')
+  await user.selectOptions(diamonds.getByLabelText('Good'), 'Porcelain')
+
+  await fill(user, 'Diamonds in Boston', 'Price', price)
+
+  expect(diamonds.getByLabelText('Percent')).toHaveValue(percent)
 })
 
 test('without a good, a new price leaves the percentage as it is', async () => {

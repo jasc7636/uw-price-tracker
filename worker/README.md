@@ -31,7 +31,7 @@ The cities, the goods with their weights and base prices, the plausible percenta
 - A rules file that doesn't match the schema (or lists a good twice, or has a range whose min is above its max) stops the CLI at startup with exit code 2 and every problem found.
 - A `null` weight or base price skips the check that needs it. Every good is known at the moment; Porcelain (weight 57, base price 800) was read off the screenshots later than the others.
 - Stock: the game shows 1 to 99999 as a number and "Sold out" for 0, so a stock outside 1-99999 gets a warning, except 0 on a sold-out card.
-- Price check `rounded_pct`: a price is consistent when `round(price × 100 ÷ base price)`, with halves rounded up, equals the percentage read. The game shows the percentage rounded, and every labelled example reading passes.
+- Price check `rounded_pct`: a price is consistent when `price × 100 ÷ base price` is at most 0.51 away from the percentage read. The game shows the percentage rounded, and every labelled example reading passes. An exact half fits both percentages beside it: most are shown rounded up (`876` of 800 as 110%), but `812` of 800 as 101%, probably because the game calculates with floating-point numbers. With the current base prices, no price other than the exact halves fits two percentages. The server checks the same.
 - `python scripts/check_rules_contract.py` checks that the `City` and `Item` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities and goods (names and order). CI runs it.
 
 ## Result document
@@ -42,7 +42,7 @@ The worker turns one uploaded file into one result document, the JSON it will ha
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
 - Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
-- Small screens (the 486 px wide screen recording) needed four rules, each tested on two of its frames (`tests/imgs/recording_*.png`):
+- Small screens (the 486 px wide screen recording) needed four rules, each tested on two of its frames (`recording_istanbul.png` and `recording_kolkata.png` in `tests/imgs`):
   - the city name is read from the plate's left edge, since its first letters may be too dim to be found as letters;
   - one button label in its place (Purchase left, Sell right) is enough when the other reads as no label at all, and RapidOCR reads the labels again when `tessdata_fast` can't;
   - prices and stocks from 1000 on may be shown in thousands (`1.084K`, `7.115K`; older versions showed stock under 10K as is), and a `%` read as `96` (`(9496)`) is a percentage;

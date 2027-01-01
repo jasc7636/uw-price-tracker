@@ -883,6 +883,17 @@ describe('editing an observation', () => {
     expect(await (await get(`/observations/${seededId(0)}`)).json()).toEqual(before)
   })
 
+  // As on the server: 812 is exactly 101.5 % of the base price 800.
+  test.each([
+    [100, 422],
+    [101, 200],
+    [102, 200],
+    [103, 422],
+  ])('Porcelain at 812 with the percentage %i is a %i', async (price_pct, status) => {
+    const response = await patch({ readings: [{ city: 'Boston', item: 'Porcelain', price: 812, price_pct }] })
+    expect(response.status).toBe(status)
+  })
+
   test('a reading that still lacks a value is a 422 there', async () => {
     const response = await patch({ readings: [{ id: 'r_13', stock: 4 }] }, { token: SEED.adminToken, id: seededId(1) })
     expect(((await response.json()) as { errors: unknown[] }).errors).toEqual([

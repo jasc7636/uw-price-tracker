@@ -26,12 +26,13 @@ export function stockWeight(item: Item, stock: number | null | undefined): numbe
 }
 
 /**
- * The percentage of the base price the game shows for a price: rounded, with
- * halves rounded up, as the server checks it (`price_check` `rounded_pct`).
- * Null for a name that isn't a good, or a good whose base price isn't known.
+ * The percentage of the base price the game shows for a price, as far as known.
+ * The server also accepts the other one beside an exact half. Null for a name
+ * that isn't a good, or a good whose base price isn't known.
  */
 export function percentOf(item: string, price: number): number | null {
   const base = BASE_PRICES.get(item)
-  // In whole numbers, so that a half is exact: round(100p / b) = floor((200p + b) / 2b).
-  return base ? Math.floor((200 * price + base) / (2 * base)) : null
+  // The game rounds most exact halves up, but 812 of 800 (101.5 %) down. Dividing first
+  // gives the same: 812 / 800 * 100 is 101.49999999999999, and 876 / 800 * 100 is 109.5.
+  return base ? Math.round((price / base) * 100) : null
 }

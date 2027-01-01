@@ -1,6 +1,6 @@
 {
  "Screenshot_20250403-212831.png": {
-  "processing_ms": 408,
+  "processing_ms": 721,
   "screens": [
    "purchase"
   ],
@@ -568,7 +568,7 @@
   ]
  },
  "Screenshot_20250403-214939.png": {
-  "processing_ms": 339,
+  "processing_ms": 660,
   "screens": [
    "purchase"
   ],
@@ -1195,7 +1195,7 @@
   ]
  },
  "Screenshot_20251103-174706.png": {
-  "processing_ms": 316,
+  "processing_ms": 650,
   "screens": [
    "sell"
   ],
@@ -1699,7 +1699,7 @@
   ]
  },
  "Screenshot_20251103-175010.png": {
-  "processing_ms": 310,
+  "processing_ms": 655,
   "screens": [
    "sell"
   ],
@@ -2203,7 +2203,7 @@
   ]
  },
  "snapshot_201.jpg": {
-  "processing_ms": 158,
+  "processing_ms": 308,
   "screens": [
    "products_info"
   ],
@@ -2629,7 +2629,7 @@
   ]
  },
  "screencapture_after_reset.mp4": {
-  "processing_ms": 38718,
+  "processing_ms": 58864,
   "screens": [
    "unknown",
    "purchase",
@@ -6190,51 +6190,52 @@
     "city": {
      "value": "Kolkata",
      "raw": "Kolkata",
-     "confidence": 0.99963,
-     "engine": "rapidocr"
+     "confidence": 0.9666965484619141,
+     "engine": "tessdata_fast"
     },
     "item": {
      "value": "Porcelain",
      "raw": "Porcelain",
-     "confidence": 0.98055,
+     "confidence": 0.99981,
      "engine": "rapidocr"
     },
     "price": {
-     "value": 748,
-     "raw": " 748 (93%0)",
-     "confidence": 0.87194,
+     "value": 746,
+     "raw": " 746 (93%)",
+     "confidence": 0.99383,
      "engine": "rapidocr"
     },
     "price_pct": {
      "value": 93,
-     "raw": " 748 (93%0)",
-     "confidence": 0.87194,
+     "raw": " 746 (93%)",
+     "confidence": 0.99383,
      "engine": "rapidocr"
     },
     "stock": {
      "value": 7278,
      "raw": "7.278K",
-     "confidence": 0.9174,
+     "confidence": 0.98829,
      "engine": "rapidocr"
     },
     "screen": "purchase",
     "partial": false,
     "location": {
-     "frame_ms": 179733,
+     "frame_ms": 190233,
      "bbox": [
-      12,
+      10,
       468,
-      222,
+      224,
       96
      ]
     },
     "warnings": [
-     "engines disagree: tessdata_fast read 'O ata', kept rapidocr's 'Kolkata'",
-     "engines disagree: tessdata_fast read 'Prite 746 (93%) / Weight 57', kept rapidocr's 'Porcelain / Price 748 (93%0) / Weighi 57'",
-     "price 748 is 94% of the base price 800 for Porcelain, not the 93% read; misread price or percentage"
+     "engines disagree: tessdata_fast read 'P sain / Price 746 (93%) / Weight 57', kept rapidocr's 'Porcelain / Price 746 (93%) / Weight 57'",
+     "engines disagree: tessdata_fast read 'K', kept rapidocr's '7.278K'",
+     "engines disagree: tessdata_fast read 'Porcelain / Price (86 (93\":) / Weight57  s *', kept rapidocr's 'Porcelain / Price 746 (93%) / AC / Weight 57'",
+     "frames disagree on price and percentage: 748 (93%) in 1 frame, 746 (93%) in 2 frames"
     ],
-    "rejected": true,
-    "reason": "implausible"
+    "rejected": false,
+    "reason": null
    },
    {
     "city": {
@@ -6866,56 +6867,6 @@
      ]
     },
     "warnings": [],
-    "rejected": false,
-    "reason": null
-   },
-   {
-    "city": {
-     "value": "Kolkata",
-     "raw": "Kolkata",
-     "confidence": 0.9666965484619141,
-     "engine": "tessdata_fast"
-    },
-    "item": {
-     "value": "Porcelain",
-     "raw": "Porcelain",
-     "confidence": 0.99981,
-     "engine": "rapidocr"
-    },
-    "price": {
-     "value": 746,
-     "raw": " 746 (93%)",
-     "confidence": 0.99383,
-     "engine": "rapidocr"
-    },
-    "price_pct": {
-     "value": 93,
-     "raw": " 746 (93%)",
-     "confidence": 0.99383,
-     "engine": "rapidocr"
-    },
-    "stock": {
-     "value": 7278,
-     "raw": "7.278K",
-     "confidence": 0.98829,
-     "engine": "rapidocr"
-    },
-    "screen": "purchase",
-    "partial": false,
-    "location": {
-     "frame_ms": 190233,
-     "bbox": [
-      10,
-      468,
-      224,
-      96
-     ]
-    },
-    "warnings": [
-     "engines disagree: tessdata_fast read 'P sain / Price 746 (93%) / Weight 57', kept rapidocr's 'Porcelain / Price 746 (93%) / Weight 57'",
-     "engines disagree: tessdata_fast read 'K', kept rapidocr's '7.278K'",
-     "engines disagree: tessdata_fast read 'Porcelain / Price (86 (93\":) / Weight57  s *', kept rapidocr's 'Porcelain / Price 746 (93%) / AC / Weight 57'"
-    ],
     "rejected": false,
     "reason": null
    },
