@@ -38,7 +38,7 @@ The cities, the goods with their weights and base prices, the plausible percenta
 
 The worker turns one uploaded file into one result document, the JSON it will hand to the database's `complete_job`. It's defined by the shared JSON Schema [`../api/result-document.schema.json`](../api/result-document.schema.json), which the server validates it against. The package bundles a copy in `src/uncharted_waters_ocr/data/` (a test fails while the copies differ; the Docker image copies the shared file over it).
 
-- `ObservationProcessor(Pipeline(engine)).process(path)` returns the document of one image or video (see "Screen recordings"): `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
+- `ObservationProcessor(Pipeline(engine)).process(path)` returns the `document` of one image or video, and for a video the `pictures` of its frames (see "Screen recordings"). The document has `processing_ms`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
 - Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read.
@@ -91,6 +91,10 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
+- **Pictures:** the processor also makes a small JPEG of each frame that a reading of the final document has as its location, rejected readings included (`uncharted_waters_ocr/pictures.py`). The web app is going to show them instead of the video.
+  - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
+  - The OCR reads the full-size frames, and the readings' boxes are in their pixels.
+  - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a third time.
 - **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
 
 `tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
@@ -103,9 +107,10 @@ A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 
 
 - It connects as the role `uw_worker`, which the server creates and which may only execute `claim_job`, `extend_job`, `complete_job` and `fail_job` (see [`../server/README.md`](../server/README.md), "Queue"). It never keeps a transaction open while it processes a file. A claim's lease lasts 2 minutes; while the file is processed, a background thread extends it every 40 s. If the worker dies, another one takes the job over once the lease has run out; after three attempts the job ends `failed`.
 - `complete_job` validates the result document against the shared schema in the same transaction that stores its readings. A file the processor can't handle, or a document the database rejects, ends the job with `fail_job` and an error message.
+- Before it completes the job of a recording, it saves the pictures of its frames as `<observation id>_<frame_ms>ms.jpg` next to the recording. Each goes to a file in `<MEDIA_DIR>/.tmp` first and is then renamed, so it is there whole or not at all. What a crash leaves in `.tmp`, the server's media cleanup removes. If a picture can't be made or saved, the log has a warning and the job goes on. The worker never creates an alliance's folder: if it is missing, the alliance was deleted. When it ends a job, it deletes the pictures that the result doesn't need, and after a failure all of them, also those of an earlier attempt that broke off. Only if the last attempt itself breaks off can a failed recording keep pictures.
 - It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
 - It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
-- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder (read-only is enough); `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces" and "Metrics".
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder, writable for the pictures of recordings' frames; `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 150, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces" and "Metrics".
 
 ### Log format
 
@@ -124,6 +129,7 @@ The worker logs one JSON object per line on stderr, with the field names and lev
 | `outcome` | on the line `job finished`, a job's last one: `done`, `unreadable` (the file can't be decoded), `internal_error` (a bug, a missing file, or a document that the database refuses) or `taken_over` (another worker has the job, so this result was dropped). A job whose database connection is lost has no outcome: another worker takes it over later |
 | `error` | what went wrong, as text. For a document that the database refuses, only the main message and its `sqlstate`, because the details can quote whole rows |
 | `file` | the path of a media file that is missing |
+| `frame_ms` | the time in the recording of a frame whose picture can't be made or saved |
 | `exception` | the whole traceback of an unexpected error, in one field |
 
 - **Setup errors** are one line, `the worker can't start`, with the reason in `error`. The exit code is 2, as for the command-line tool.
@@ -143,7 +149,7 @@ A job continues the trace of the upload request that queued it, so one view show
 | `wait in queue` | from the upload to the first claim. Later attempts don't repeat it |
 | `job attempt` | one attempt at the job, below the upload's request |
 | `choose frames` | videos only: decoding the video and choosing the frames to read, with their number as `frames` |
-| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time |
+| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time and the frames' pictures are made |
 | `load`, `classify`, `segment`, `ocr` | below an image or frame: the stages that the result's `timings` have too. A frame has no `load` |
 | `fallback` | below an image or frame: the reads by the second engine, if there were any. Their time is part of `classify` or `ocr` too |
 | `save result` | storing the result document with `complete_job` |

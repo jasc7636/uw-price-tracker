@@ -8,8 +8,9 @@
 # are reachable only on the internal networks. For development,
 # compose.debug.yaml also opens Postgres on this machine's loopback address.
 #
-# Uploaded files live in ./media on the host. The server mounts it
-# read-write, the workers read-only; both run as UID/GID 65532.
+# Uploaded files live in ./media on the host, and next to the recordings the
+# pictures that the workers save of their frames. Server and workers mount it
+# read-write; both run as UID/GID 65532.
 name: uncharted-waters
 
 # Docker's log files of every container: at most 5 of 10 MB each. Docker applies
@@ -128,7 +129,10 @@ services:
       # As for the server.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_PROFILES:+http://alloy:4318}
     volumes:
-      - ./media:/media:ro
+      # Writable for the pictures of recordings' frames. So a security hole in the
+      # video decoder could change or delete uploads. That is accepted: they are
+      # screenshots of a game, and the workers have no route to the outside.
+      - ./media:/media
     networks: [db, otlp]
     depends_on:
       server:

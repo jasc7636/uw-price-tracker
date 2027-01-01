@@ -716,6 +716,45 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /observations/{oid}/frames/{frame_ms}:
+    parameters:
+      - $ref: '#/components/parameters/ObservationId'
+      - name: frame_ms
+        in: path
+        required: true
+        description: Position in the video, as in the `location` of a reading.
+        schema:
+          type: integer
+        example: 4200
+    get:
+      operationId: getObservationFrame
+      tags: [observations]
+      summary: Picture of a recording's frame
+      description: |
+        A small JPEG of the frame that a reading was taken from, whose shorter
+        side is at most 720 pixels. Once a recording is `done`, there is one
+        for every frame that a reading had as its `location`, rejected
+        readings included. In rare cases one is missing, because it couldn't
+        be saved.
+
+        Works with `?token=` in `<img>` tags. Browsers may keep a copy but
+        check it each time: an unchanged picture is answered with `304`.
+      x-roles: [member, admin]
+      responses:
+        '200':
+          description: The picture
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /routes:
     get:
       operationId: listRoutes

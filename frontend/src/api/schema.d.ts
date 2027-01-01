@@ -350,6 +350,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/observations/{oid}/frames/{frame_ms}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                oid: components["parameters"]["ObservationId"];
+                /**
+                 * @description Position in the video, as in the `location` of a reading.
+                 * @example 4200
+                 */
+                frame_ms: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Picture of a recording's frame
+         * @description A small JPEG of the frame that a reading was taken from, whose shorter
+         *     side is at most 720 pixels. Once a recording is `done`, there is one
+         *     for every frame that a reading had as its `location`, rejected
+         *     readings included. In rare cases one is missing, because it couldn't
+         *     be saved.
+         *
+         *     Works with `?token=` in `<img>` tags. Browsers may keep a copy but
+         *     check it each time: an unchanged picture is answered with `304`.
+         */
+        get: operations["getObservationFrame"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/routes": {
         parameters: {
             query?: never;
@@ -1652,6 +1686,37 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getObservationFrame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                oid: components["parameters"]["ObservationId"];
+                /**
+                 * @description Position in the video, as in the `location` of a reading.
+                 * @example 4200
+                 */
+                frame_ms: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listRoutes: {

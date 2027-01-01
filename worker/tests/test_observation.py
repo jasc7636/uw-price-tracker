@@ -39,7 +39,7 @@ def processor(engine_name: str) -> Iterator[ObservationProcessor]:
 @pytest.fixture(scope="module")
 def documents(processor: ObservationProcessor) -> dict[Path, dict[str, Any]]:
     """Every test image's result document, processed once per engine."""
-    return {image: processor.process(image).model_dump(mode="json") for image in TEST_IMAGES}
+    return {image: processor.process(image).document.model_dump(mode="json") for image in TEST_IMAGES}
 
 
 def _value(field: dict[str, Any] | None) -> Any:
@@ -137,7 +137,7 @@ def test_the_workers_engines_read_recording_frames_like_their_ground_truth(image
     pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
     truth = ground_truth(image)
 
-    doc = ObservationProcessor(pipeline).process(image).model_dump(mode="json")
+    doc = ObservationProcessor(pipeline).process(image).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
     assert (doc["screens"], doc["cities"]) == ([truth["screen"]], [truth["city_matched"]])

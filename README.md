@@ -20,7 +20,7 @@ Shared market prices for the Uncharted Waters game. Alliance members upload scre
 browser ──HTTPS──▶ caddy ──▶ server (Go) ──▶ postgres ◀── worker (Python) × WORKER_COUNT
                                   │                          ▲
                                   └──── media folder ────────┘
-                                        (rw)        (ro)
+                                        (rw)        (rw)
 
 only with observability:
 logs of all four, ──▶ Docker ──▶ docker-proxy ──▶ alloy ──HTTPS──▶ Grafana Cloud
@@ -33,6 +33,7 @@ use per container               (read-only)       ▲ ▲ ▲
 - Members reach `caddy` directly, or through a web hosting that has the public domain and forwards every request. See "Behind a web hosting".
 - One Docker Compose file runs `caddy` (TLS), `server`, `worker` and `postgres` on a single VPS.
 - Uploaded files are stored in a folder on the host. Postgres is the source of truth: the folder may hold extra files, never missing ones.
+- While a worker reads a recording, it saves a small JPEG of each frame that a reading was taken from, next to the recording in the same folder. Only these pictures can be missing: if one can't be saved, the readings are stored all the same.
 - Postgres is also the job queue (`SELECT … FOR UPDATE SKIP LOCKED` plus `LISTEN/NOTIFY`). The server inserts the observation and its job in one transaction; the worker writes its readings, marks the observation done and removes the job in one transaction.
 - The workers connect as their own database role (`uw_worker`, created by the server) that may only execute the four queue functions `claim_job`, `extend_job`, `complete_job` and `fail_job`. `complete_job` validates the worker's result document against `api/result-document.schema.json` before storing it.
 - With observability switched on, two more containers run. `alloy` (Grafana Alloy) reads the containers' logs, removes personal data and sends them to Grafana Cloud, together with metrics of the host, the containers and Postgres. The server sends it its own metrics and a trace of every API request. The workers send their metrics too, and add their part to the trace of an upload. `docker-proxy` is the only container with Docker's socket and lets `alloy` read from Docker, nothing else. The app doesn't depend on either. The workers, Postgres and `docker-proxy` have no route to the internet.
@@ -54,7 +55,7 @@ docker compose up -d --build
 # then open https://<DOMAIN>/ and start an alliance there
 ```
 
-`compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files go to `./media` on the host, which the server mounts read-write and the workers read-only; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
+`compose.yaml` runs `caddy` (HTTPS with automatic certificates, the only service with published ports), `server`, `worker` (`WORKER_COUNT` replicas, default 1) and `postgres`. `.env` holds the settings and secrets and is git-ignored. Uploaded files and the pictures of recordings' frames go to `./media` on the host, which the server and the workers mount read-write; both run as UID/GID 65532. For a local try-out, `DOMAIN=localhost` gets a certificate from Caddy's local CA (`curl -k`).
 
 **It runs over IPv4, IPv6 or both.** Give the domain an `A` record for IPv4 and an `AAAA` record for IPv6, but only for what the host can be reached over. Caddy's and the collector's networks to the outside have IPv6, so on a host with only IPv6, Caddy can get its certificate and the collector can reach Grafana Cloud. Caddy sees each client's own address over both. The other networks are internal and have no IPv6. Before version 27.0.1, Docker doesn't choose IPv6 addresses for these networks by itself, and `docker compose up` stops with `could not find an available, non-overlapping IPv6 address pool`.
 
@@ -220,7 +221,7 @@ The web hosting adds two headers to every request: a secret that only it and the
 
 1. Point the public domain to an empty folder. Its DNS records, `A` and `AAAA`, point to the web hosting.
 2. Switch on a certificate for the public domain that renews by itself, such as one from Let's Encrypt. The `.htaccess` leaves the paths of certificate checks, `/.well-known/acme-challenge/` and `/.well-known/pki-validation/`, to the web hosting. Check before the first certificate runs out that it was renewed.
-3. Set the retention of the access logs as short as possible, for example 7 days. They have the clients' addresses and, when an image or a video is loaded, the member's token, which is part of that address.
+3. Set the retention of the access logs as short as possible, for example 7 days. They have the clients' addresses and, when an image, a video or the picture of a frame is loaded, the member's token, which is part of that address.
 4. Copy the template, replace its two placeholders with `VPS_DOMAIN` and `WEB_HOSTING_SECRET`, and upload the copy into the folder of the public domain. Git ignores files with the name `.htaccess`. The template itself stays as it is.
 
 ```sh

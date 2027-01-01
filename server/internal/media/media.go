@@ -2,11 +2,16 @@
 //
 // A file is first written to a temporary file in the folder's .tmp
 // subfolder, then renamed into place at <alliance id>/<observation id>.<ext>.
-// Paths are built only from those ids and the extension, never from the
+// Paths are built only from ids, numbers and the extension, never from the
 // uploaded file name. The folder may hold files without an observation
 // (from interrupted uploads), never observations without their file: a file
 // is renamed into place before its observation is committed. CleanUp
 // removes the leftovers.
+//
+// The workers put pictures of a recording's frames next to it, at
+// <alliance id>/<observation id>_<frame_ms>ms.jpg, by way of .tmp too. Any of
+// them can be missing. Delete and CleanUp leave them alone, DeleteAlliance
+// removes them.
 //
 // A file that is sent in chunks has them at <alliance id>/<upload id>/<number>.part
 // until the upload is completed.
@@ -41,10 +46,11 @@ type Store struct {
 	inUse map[string]bool
 }
 
+// The workers depend on these for their pictures (pictures.py).
 const (
 	tmpDir   = ".tmp"
 	tmpExt   = ".part"
-	dirPerm  = 0o750 // the workers read the folder with the server's group
+	dirPerm  = 0o750 // the workers run as the same user
 	filePerm = 0o640
 )
 
@@ -116,6 +122,16 @@ func Path(allianceID, observationID, ext string) (string, error) {
 		return "", errors.New("media path: invalid id or extension")
 	}
 	return allianceID + "/" + observationID + "." + ext, nil
+}
+
+// PicturePath is where the picture of a recording's frame lives, relative to
+// the folder, with forward slashes. The worker builds the same name
+// (pictures.py).
+func PicturePath(allianceID, observationID string, frameMs int) (string, error) {
+	if !idPattern.MatchString(allianceID) || !idPattern.MatchString(observationID) {
+		return "", errors.New("picture path: invalid id")
+	}
+	return fmt.Sprintf("%s/%s_%dms.jpg", allianceID, observationID, frameMs), nil
 }
 
 func (s *Store) full(path string) string {
@@ -231,8 +247,8 @@ func (s *Store) DeleteChunks(allianceID, uploadID string) error {
 	return os.RemoveAll(filepath.Join(s.dir, allianceID, uploadID))
 }
 
-// Open opens the file at path (from Path or ChunkPath) for reading. A missing file is
-// an error that matches os.ErrNotExist.
+// Open opens the file at path (from Path, PicturePath or ChunkPath) for
+// reading. A missing file is an error that matches os.ErrNotExist.
 func (s *Store) Open(path string) (*os.File, error) {
 	return os.Open(s.full(path))
 }

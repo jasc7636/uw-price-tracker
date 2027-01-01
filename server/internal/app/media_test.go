@@ -167,3 +167,118 @@ func TestMediaOfAnotherAllianceOrWithoutItsFileIsNotFound(t *testing.T) {
 	}
 	wantProblem(t, h.media(a.memberToken(), id, nil), http.StatusNotFound)
 }
+
+// frame fetches the picture of an observation's frame with the extra headers.
+func (h *harness) frame(token, id, frameMs string, header http.Header) response {
+	h.t.Helper()
+	return h.do(request{method: "GET", path: "/observations/" + id + "/frames/" + frameMs, bearer: token, header: header})
+}
+
+// putPicture plays the worker: it puts a picture of the observation's frame
+// in the media folder and returns the picture.
+func (h *harness) putPicture(a createdAlliance, id string, frameMs int) []byte {
+	h.t.Helper()
+	data := jpegFile("").data
+	path := filepath.Join(h.mediaDir, a.ID, fmt.Sprintf("%s_%dms.jpg", id, frameMs))
+	if err := os.WriteFile(path, data, 0o640); err != nil {
+		h.t.Fatal(err)
+	}
+	return data
+}
+
+func recordingFile(name string) uploadFile {
+	return video{brand: "isom", width: 888, height: 1920, seconds: 30}.file(name)
+}
+
+func TestThePictureOfAFrameIsServed(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id := h.uploadOne(a.memberToken(), recordingFile("rec.mp4"))
+	first, second := h.putPicture(a, id, 0), h.putPicture(a, id, 4200)
+
+	for _, c := range []struct {
+		frameMs string
+		picture []byte
+	}{{"0", first}, {"4200", second}} {
+		// As in <img src="/api/v1/observations/…/frames/4200?token=…">, and with the header.
+		for _, token := range []string{a.memberToken(), a.adminToken()} {
+			for _, r := range []response{
+				h.frame(token, id, c.frameMs, nil),
+				h.frame("", id, c.frameMs+"?token="+token, nil),
+			} {
+				if r.status != 200 || r.header.Get("Content-Type") != "image/jpeg" || !bytes.Equal(r.body, c.picture) {
+					t.Errorf("frame %s: status %d, Content-Type %q, %d bytes; want 200 with the %d bytes of its JPEG",
+						c.frameMs, r.status, r.header.Get("Content-Type"), len(r.body), len(c.picture))
+				}
+			}
+		}
+	}
+	// The recording is still served as before.
+	if r := h.media(a.memberToken(), id, http.Header{"Range": {"bytes=0-9"}}); r.status != http.StatusPartialContent {
+		t.Errorf("a range of the recording: status %d, want 206", r.status)
+	}
+}
+
+func TestAnUnchangedPictureIsNotSentAgain(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	id := h.uploadOne(token, recordingFile("rec.mp4"))
+	h.putPicture(a, id, 4200)
+
+	first := h.frame(token, id, "4200", nil)
+	ofMedia := h.media(token, id, nil)
+	for _, name := range []string{"Cache-Control", "X-Content-Type-Options"} {
+		if got, want := first.header.Get(name), ofMedia.header.Get(name); got == "" || got != want {
+			t.Errorf("%s = %q, want %q as for the recording", name, got, want)
+		}
+	}
+	etag, modified := first.header.Get("ETag"), first.header.Get("Last-Modified")
+	if etag == "" || modified == "" {
+		t.Fatalf("ETag %q, Last-Modified %q; want both", etag, modified)
+	}
+	for _, header := range []http.Header{{"If-None-Match": {etag}}, {"If-Modified-Since": {modified}}} {
+		if r := h.frame(token, id, "4200", header); r.status != http.StatusNotModified || len(r.body) != 0 {
+			t.Errorf("%v: status %d with %d bytes, want 304 without a body", header, r.status, len(r.body))
+		}
+	}
+
+	// A later attempt of the job replaced it, within the same second.
+	replaced := h.putPicture(a, id, 4200)
+	r := h.frame(token, id, "4200", http.Header{"If-None-Match": {etag}})
+	if r.status != 200 || !bytes.Equal(r.body, replaced) {
+		t.Errorf("another picture: status %d, want 200 with the new one", r.status)
+	}
+}
+
+func TestAPictureThatIsNotThereIsNotFound(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	id := h.uploadOne(token, recordingFile("rec.mp4"))
+	h.putPicture(a, id, 4200)
+	screenshot := h.uploadOne(token, pngFile("shot.png"))
+	h.putPicture(a, screenshot, 0) // never there, but it wouldn't be served either
+	other := h.createAlliance("Someone Else")
+
+	for name, r := range map[string]response{
+		"another alliance's":       h.frame(other.memberToken(), id, "4200", nil),
+		"an unknown observation's": h.frame(token, "01JE5Q8M3XK2T4V7W9Y0Z1A2B3", "4200", nil),
+		"another time's":           h.frame(token, id, "4201", nil),
+		"a negative time's":        h.frame(token, id, "-4200", nil),
+		"a screenshot's":           h.frame(token, screenshot, "0", nil),
+	} {
+		t.Run(name, func(t *testing.T) { wantProblem(t, r, http.StatusNotFound) })
+	}
+	wantProblem(t, h.frame("", id, "4200", nil), http.StatusUnauthorized)
+	wantProblem(t, h.frame("uwm_unknown", id, "4200", nil), http.StatusUnauthorized)
+	for _, notANumber := range []string{"first", "4200ms", "4.2", "99999999999999999999"} {
+		wantProblem(t, h.frame(token, id, notANumber, nil), http.StatusBadRequest)
+	}
+
+	// Lost from the folder.
+	if err := os.Remove(filepath.Join(h.mediaDir, a.ID, id+"_4200ms.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	wantProblem(t, h.frame(token, id, "4200", nil), http.StatusNotFound)
+}

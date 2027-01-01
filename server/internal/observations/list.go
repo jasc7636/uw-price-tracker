@@ -358,3 +358,17 @@ func (s *Store) Media(ctx context.Context, allianceID, id string) (Media, error)
 	m.UploadedAt = m.UploadedAt.UTC()
 	return m, nil
 }
+
+// HasRecording reports whether id is a recording of the alliance, whatever its
+// status is and whether its media file still exists.
+func (s *Store) HasRecording(ctx context.Context, allianceID, id string) (bool, error) {
+	var found bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT FROM observations WHERE id = $1 AND alliance_id = $2 AND kind = 'video')`,
+		id, allianceID,
+	).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("looking up the recording %s: %w", id, err)
+	}
+	return found, nil
+}

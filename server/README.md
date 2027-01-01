@@ -10,7 +10,7 @@ Responsibilities:
 - Owns the Postgres schema and its migrations, including the queue functions the worker calls (`claim_job`, `extend_job`, `complete_job`, `fail_job`).
 - Price consensus, coverage and routes, computed when they are read.
 
-Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`, and in chunks with `POST /uploads/chunked`) with all upload rules, the queue caps and the limits on unfinished uploads, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
+Built: the web app at `/` (see "Web app"), alliances (`POST /alliances` rate-limited per IP, `GET /alliances`, `DELETE /alliances`, `POST /alliances/links:rotate`), token authentication, uploads of images and videos (`POST /uploads`, and in chunks with `POST /uploads/chunked`) with all upload rules, the queue caps and the limits on unfinished uploads, the media cleanup, the fair job queue the workers take them from, `GET /observations` (JSON and CSV), `GET /observations/{oid}`, `GET /observations/{oid}/media`, `GET /observations/{oid}/frames/{frame_ms}`, `PATCH` and `DELETE /observations/{oid}` with edit tokens, `GET /prices` (JSON and CSV) with the full consensus, `GET /coverage` (JSON and CSV), and `GET /routes`. `GET /alliances` carries the current cycle's stats. That is every operation of the contract.
 
 ## Layout
 
@@ -155,7 +155,7 @@ A file that is too large for one request is sent in chunks: `POST /uploads/chunk
 
 ## Media cleanup
 
-Every 15 minutes (and at startup) the server removes the expired uploads from the table and what is left over from the media folder: files over an hour old, which are temporary files in `.tmp` and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash), and, however old, chunks at `<alliance id>/<upload id>/<number>.part` whose upload was completed, has expired or ended. Files of uploads still in progress, also the chunks of an unfinished one, are never removed, however long the upload takes, and files with an observation never are. Other files in the folder aren't the server's and are left alone.
+Every 15 minutes (and at startup) the server removes the expired uploads from the table and what is left over from the media folder: files over an hour old, which are temporary files in `.tmp` and files at `<alliance id>/<observation id>.<ext>` whose observation doesn't exist (interrupted uploads, deleted observations or alliances, a crash), and, however old, chunks at `<alliance id>/<upload id>/<number>.part` whose upload was completed, has expired or ended. Files of uploads still in progress, also the chunks of an unfinished one, are never removed, however long the upload takes, and files with an observation never are. Other files in the folder are left alone. The pictures of recordings' frames are among them for now: neither the cleanup nor deleting an observation removes them yet, only deleting the alliance does.
 
 ## Queue
 
@@ -249,6 +249,8 @@ If `MONITOR_DB_PASSWORD` is set, the server also creates the role `uw_monitor` a
 
 `GET /observations/{oid}/media` serves the file with the content type detected at upload, through `http.ServeContent`: `Range` (206, multipart ranges, 416 as a problem with `Content-Range: bytes */<size>`), `If-None-Match` / `If-Range` against a strong `ETag` (the file's SHA-256), `If-Modified-Since` against the upload time (`Last-Modified`). It sends `Cache-Control: private, no-cache` and `X-Content-Type-Options: nosniff`. A file missing from the folder is `404`, like an observation of another alliance.
 
+`GET /observations/{oid}/frames/{frame_ms}` serves the picture of a recording's frame, a small JPEG at `<MEDIA_DIR>/<alliance id>/<observation id>_<frame_ms>ms.jpg`. The workers save one for each frame that a reading was taken from (see "Screen recordings" in the [worker README](../worker/README.md)). Nothing in the database says which pictures there are. Conditional requests and headers are as for the media operation, but the `ETag` is the SHA-256 of the picture, calculated for each request, and `Last-Modified` is the time of the file. A frame without a picture is `404`, like a screenshot and a recording of another alliance.
+
 ## Edits
 
 `PATCH /observations/{oid}` and `DELETE /observations/{oid}` take the admin token, or the edit token of the upload that created the observation.
@@ -298,7 +300,7 @@ Environment variables:
 | `WORKER_DB_PASSWORD` | required | Password of the workers' database role `uw_worker`; at least 16 printable ASCII characters (`openssl rand -hex 32`). |
 | `DEBUG_DB_PASSWORD` | empty | Password of the read-only database role `uw_debug`, with the same rules as `WORKER_DB_PASSWORD`; see "Debug role". Empty: nobody can log in as this role. |
 | `MONITOR_DB_PASSWORD` | empty | Password of the role `uw_monitor`, which reads Postgres's statistics; same rules as `WORKER_DB_PASSWORD`. Empty: nobody can log in as this role; see "Monitoring role". |
-| `MEDIA_DIR`        | required | Folder for uploaded files. |
+| `MEDIA_DIR`        | required | Folder for uploaded files and the pictures of recordings' frames. |
 | `WORKER_COUNT`     | `1`     | Number of OCR worker processes; feeds the `Retry-After` of a full queue, and is sent as a metric. |
 | `ALLIANCE_CREATE_MAX_PER_HOUR` | `5` | Alliances one IP address (IPv6: /64 network) may create within an hour; more get `429`. |
 | `QUEUE_MAX_PER_ALLIANCE` | `30` | Files of one alliance waiting for or in processing; more get `429`. |

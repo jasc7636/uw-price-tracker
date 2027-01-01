@@ -1,4 +1,5 @@
 """The job loop: takes jobs from the Postgres queue and turns each into a result document.
+It saves pictures of a recording's frames next to the recording.
 
 The server owns the database. The worker connects as a role that may only execute four
 functions:
@@ -21,8 +22,8 @@ Run it with ``python -m uncharted_waters_ocr.run_worker``, which starts this mod
 of its own and turns what native libraries print into log lines (see there). The log is one JSON
 object per line, on stderr (see ``uncharted_waters_ocr.json_log``). Configuration comes from the
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
-``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, read-only is enough), ``OCR_ENGINE``
-(default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50),
+``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, which must be writable for the pictures),
+``OCR_ENGINE`` (default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50),
 ``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_MAX_OCR_FRAMES`` (default 150), ``RULES_FILE`` and
 ``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector that gets the jobs' traces and the worker's metrics
 (default none; see ``uncharted_waters_ocr.tracing`` and ``uncharted_waters_ocr.metrics``).
@@ -40,7 +41,7 @@ import socket
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -55,7 +56,8 @@ from psycopg.types.json import Jsonb
 from uncharted_waters_ocr import json_log, tracing
 from uncharted_waters_ocr.json_log import log_fields
 from uncharted_waters_ocr.metrics import Outcome, WorkerMetrics
-from uncharted_waters_ocr.observation import ProcessingError
+from uncharted_waters_ocr.observation import Processed, ProcessingError
+from uncharted_waters_ocr.pictures import PictureError, picture_path, save_picture, saved_pictures
 from uncharted_waters_ocr.result_document import ResultDocument
 
 log = logging.getLogger("uncharted_waters_ocr.worker")
@@ -75,9 +77,12 @@ POLL_SECONDS = (10.0, 30.0)
 
 
 class Processor(Protocol):
-    """Turns one media file into its result document; raises when the file can't be processed."""
+    """Turns one media file into its result document, and a video also into pictures of its frames.
 
-    def process(self, path: Path) -> ResultDocument: ...
+    Raises when the file can't be processed.
+    """
+
+    def process(self, path: Path) -> Processed: ...
 
 
 @dataclass(frozen=True)
@@ -167,7 +172,9 @@ class JobLoop:
                 log.error("media file is missing", extra={"file": str(path)})
                 return self._fail(job, "internal_error", "The uploaded file is missing on the server.")
             with self._lease_kept(job):
-                document = self._processor.process(path)
+                processed = self._processor.process(path)
+                # Before the job is completed, so that a finished recording has its pictures.
+                self._save_pictures(path, processed.pictures)
         except ProcessingError as exc:
             log.warning("the file can't be read", extra={"error": str(exc)})
             kind = "a video" if job.kind == "video" else "an image"
@@ -177,7 +184,7 @@ class JobLoop:
             return self._fail(job, "internal_error", "Processing failed because of an internal error.")
         try:
             with tracing.span("save result"):
-                done = self._complete(job, document)
+                done = self._complete(job, processed.document)
         except psycopg.OperationalError:
             raise  # the connection is gone
         except psycopg.DatabaseError as exc:
@@ -186,7 +193,35 @@ class JobLoop:
             # the details can quote whole rows.
             log.error("result document refused", extra={"error": exc.diag.message_primary or str(exc), "sqlstate": exc.sqlstate})
             return self._fail(job, "internal_error", "Processing failed because of an internal error.")
-        return "done" if done else "taken_over"
+        if not done:
+            return "taken_over"
+        self._delete_pictures(job, keep=processed.pictures.keys())
+        return "done"
+
+    def _save_pictures(self, recording: Path, pictures: dict[int, bytes]) -> None:
+        """Put the pictures of the recording's frames next to it, as far as possible."""
+        for frame_ms, picture in pictures.items():
+            try:
+                save_picture(picture, picture_path(recording, frame_ms), self._media_dir)
+            except PictureError as exc:  # the readings count, also without it
+                log.warning("a frame's picture can't be saved", extra={"frame_ms": frame_ms, "error": str(exc)})
+
+    def _delete_pictures(self, job: Job, keep: Collection[int] = ()) -> None:
+        """Delete the pictures of the job's recording except those of the frames at ``keep``.
+
+        Also finds those of an earlier attempt that broke off. Call it only once this worker has
+        ended the job: until then, another worker may have taken it over and saved its own.
+        """
+        if job.kind != "video":
+            return
+        try:
+            recording = self._media_file(job)
+            kept = {picture_path(recording, frame_ms) for frame_ms in keep}
+            for picture in saved_pictures(recording):
+                if picture not in kept:
+                    picture.unlink(missing_ok=True)
+        except (OSError, ValueError) as exc:  # the job has ended, whatever is left over
+            log.warning("pictures can't be deleted", extra={"error": str(exc)})
 
     def run_forever(self, stop: threading.Event) -> None:
         """Process jobs until ``stop`` is set, waiting for notifications or polling in between."""
@@ -258,9 +293,12 @@ class JobLoop:
         return bool(row and row[0])
 
     def _fail(self, job: Job, outcome: Outcome, error: str) -> Outcome:
-        """Mark the job failed. Returns ``outcome``, unless another worker has the job by now."""
+        """Mark the job failed and delete its pictures. Returns ``outcome``, unless another worker has the job by now."""
         row = self._conn.execute("SELECT fail_job(%s, %s, %s)", (job.job_id, job.attempt, error)).fetchone()
-        return outcome if row and row[0] else "taken_over"
+        if not (row and row[0]):
+            return "taken_over"
+        self._delete_pictures(job)
+        return outcome
 
 
 def main() -> int:

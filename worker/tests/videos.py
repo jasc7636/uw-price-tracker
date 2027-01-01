@@ -14,7 +14,7 @@ OpenCV's bundled FFmpeg can both write and read on every platform.
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -41,6 +41,18 @@ def read_image(path: Path) -> Image:
     image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
     assert image is not None, path
     return cast(Image, image)
+
+
+def _thumb(image: Image) -> np.ndarray[Any, np.dtype[np.float32]]:
+    grey = cv2.cvtColor(cv2.resize(image, (54, 117), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return grey.astype(np.float32)
+
+
+def nearest_still(frame: Image, stills: list[Image]) -> tuple[int, float]:
+    """The index of the still ``frame`` shows, and how far it is from it (mean grey-level difference)."""
+    distances = [float(np.abs(_thumb(frame) - _thumb(still)).mean()) for still in stills]
+    best = int(np.argmin(distances))
+    return best, distances[best]
 
 
 def write_video(

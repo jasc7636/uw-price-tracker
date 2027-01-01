@@ -12,6 +12,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
@@ -30,10 +31,10 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 
 from conftest import IMGS, REPO_ROOT, closed_port, log_entries, requires_engine
-from videos import read_image, write_video
+from videos import Pause, nearest_still, read_image, write_video
 from uncharted_waters_ocr.json_log import json_handler
 from uncharted_waters_ocr.metrics import WorkerMetrics
-from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
+from uncharted_waters_ocr.observation import ObservationProcessor, Processed, ProcessingError
 from uncharted_waters_ocr.ocr import Image, TextLine, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.result_document import ResultDocument
@@ -105,6 +106,7 @@ def _queue_media(
     observation_id = "01JE5Q8M3XK2T4V7W9Y0Z1A2B3"
     media_path = f"{alliance_id}/{observation_id}{file.suffix}"
     (media_dir / alliance_id).mkdir(parents=True)
+    (media_dir / ".tmp").mkdir()  # the server creates it when it starts
     shutil.copyfile(file, media_dir / media_path)
     with psycopg.connect(admin_url) as conn:
         conn.execute(
@@ -197,6 +199,7 @@ def test_one_iteration_completes_a_queued_screenshot(
     assert cities, "the screenshot shows a city"
     assert readings is not None and readings[0] > 0, "the screenshot has accepted readings"
     assert jobs == (0,)
+    assert _files(media_dir) == set(), "a screenshot has no pictures"
 
 
 def test_one_iteration_completes_a_queued_video(
@@ -223,6 +226,212 @@ def test_one_iteration_completes_a_queued_video(
     assert all(frame_ms is not None for _, frame_ms in rows)
 
 
+BOSTON = [IMGS / "Screenshot_20250403-212831.png", IMGS / "Screenshot_20250403-212847.png"]
+"""Boston's Purchase tab, scrolled to the top and down by two rows."""
+
+
+def _queue_recording(admin_url: str, media_dir: Path, stills: Sequence[Path] = BOSTON) -> tuple[str, list[Pause]]:
+    """Queue a recording of ``stills``; returns the observation id and when each still is shown."""
+    video = media_dir.parent / "recording.mp4"
+    pauses = write_video(video, [read_image(still) for still in stills])
+    return _queue_media(admin_url, media_dir, video, "video", "video/mp4"), pauses
+
+
+def _files(media_dir: Path) -> set[str]:
+    """The names of all files in the media folder but the uploaded one."""
+    uploaded = re.compile(r"[0-9A-Z]{26}\.\w+")
+    return {file.name for file in media_dir.rglob("*") if file.is_file() and not uploaded.fullmatch(file.name)}
+
+
+def _expected_pictures(admin_url: str, observation_id: str) -> set[str]:
+    """The names of the pictures of the frames that the stored readings point to."""
+    with psycopg.connect(admin_url) as conn:
+        rows = conn.execute("SELECT DISTINCT frame_ms FROM readings WHERE observation_id = %s", (observation_id,)).fetchall()
+    return {f"{observation_id}_{frame_ms}ms.jpg" for (frame_ms,) in rows}
+
+
+def _run_once(database: Database, processor: Processor, media_dir: Path) -> None:
+    with psycopg.connect(database.worker_url, autocommit=True) as conn:
+        assert JobLoop(conn, processor, media_dir, worker_id="test-worker").run_once() is True
+
+
+def test_the_pictures_of_a_recordings_frames_are_next_to_it(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, pauses = _queue_recording(database.admin_url, media_dir)
+
+    _run_once(database, processor, media_dir)
+
+    assert _observation(database.admin_url, observation_id) == ("done", None)
+    pictures = _expected_pictures(database.admin_url, observation_id)
+    assert len(pictures) == 2 and _files(media_dir) == pictures
+    (recording,) = media_dir.glob("*/*.mp4")
+    stills = [read_image(still) for still in BOSTON]
+    for name in pictures:
+        still, distance = nearest_still(read_image(recording.parent / name), stills)
+        frame_ms = int(name.split("_")[1].removesuffix("ms.jpg"))
+        assert frame_ms in pauses[still] and distance < 5
+
+
+def _disconnect_worker(admin_url: str) -> None:
+    with psycopg.connect(admin_url) as conn:
+        conn.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+            " WHERE usename = 'uw_worker' AND datname = current_database()"
+        )
+
+
+def _lock_job(conn: psycopg.Connection[Any]) -> None:
+    conn.execute("SELECT 1 FROM jobs FOR UPDATE")
+
+
+class _ThenDoes:
+    """Does something after ``processor`` has processed a file, before the loop goes on."""
+
+    def __init__(self, processor: Processor, action: Callable[[], None]) -> None:
+        self._processor = processor
+        self._action = action
+
+    def process(self, path: Path) -> Processed:
+        processed = self._processor.process(path)
+        self._action()
+        return processed
+
+
+def test_a_job_is_not_done_before_its_pictures_are_in_place(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, _ = _queue_recording(database.admin_url, media_dir)
+
+    with psycopg.connect(database.admin_url) as lock:
+        # Completing the job has to wait for this lock.
+        blocked = _ThenDoes(processor, lambda: _lock_job(lock))
+        worker = threading.Thread(target=_run_once, args=(database, blocked, media_dir))
+        worker.start()
+        deadline = time.monotonic() + 30
+        while len(_files(media_dir)) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        status, _ = _observation(database.admin_url, observation_id)
+        saved = {name for name in _files(media_dir) if name.endswith(".jpg")}
+        lock.rollback()
+        worker.join()
+
+    assert status == "processing"
+    assert saved == _expected_pictures(database.admin_url, observation_id)
+
+
+def test_a_media_folder_that_cannot_be_written_to_costs_no_readings(
+    database: Database, processor: ObservationProcessor, tmp_path: Path, log_lines: LogLines
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, _ = _queue_recording(database.admin_url, media_dir)
+    # Stands for a read-only or full disk, which can't be had on every platform.
+    (media_dir / ".tmp").rmdir()
+
+    _run_once(database, processor, media_dir)
+
+    assert _observation(database.admin_url, observation_id) == ("done", None)
+    assert len(_expected_pictures(database.admin_url, observation_id)) == 2, "the readings of both frames are stored"
+    assert _files(media_dir) == set()
+    warnings = [entry for entry in log_lines.of_job(observation_id) if entry["level"] == "WARN"]
+    assert [warning["msg"] for warning in warnings] == ["a frame's picture can't be saved"] * 2
+    assert {f"{observation_id}_{w['frame_ms']}ms.jpg" for w in warnings} == _expected_pictures(
+        database.admin_url, observation_id
+    )
+
+
+def test_the_folder_of_a_deleted_alliance_is_not_created_again(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    _queue_recording(database.admin_url, media_dir)
+    (recording,) = media_dir.glob("*/*.mp4")
+
+    _run_once(database, _ThenDoes(processor, lambda: shutil.rmtree(recording.parent)), media_dir)
+
+    assert [path.name for path in media_dir.rglob("*")] == [".tmp"]
+
+
+def test_a_job_done_twice_ends_with_the_same_pictures(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, _ = _queue_recording(database.admin_url, media_dir)
+
+    with pytest.raises(psycopg.OperationalError):
+        _run_once(database, _ThenDoes(processor, lambda: _disconnect_worker(database.admin_url)), media_dir)
+    first = {file.name: file.read_bytes() for file in media_dir.glob("*/*.jpg")}
+    assert len(first) == 2, "the first attempt got as far as the pictures"
+    with psycopg.connect(database.admin_url) as conn:
+        conn.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
+    _run_once(database, processor, media_dir)
+
+    assert _observation(database.admin_url, observation_id) == ("done", None)
+    assert _files(media_dir) == first.keys() == _expected_pictures(database.admin_url, observation_id)
+    assert {file.name: file.read_bytes() for file in media_dir.glob("*/*.jpg")} == first
+
+
+class _Refused:
+    """Reads a recording, but with a price that the database can't store."""
+
+    def __init__(self, processor: Processor) -> None:
+        self._processor = processor
+
+    def process(self, path: Path) -> Processed:
+        processed = self._processor.process(path)
+        price = processed.document.readings[0].price
+        assert price and processed.pictures
+        price.value = 3_000_000_000
+        return processed
+
+
+def test_a_finished_recording_keeps_no_pictures_of_other_frames(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, _ = _queue_recording(database.admin_url, media_dir)
+    (recording,) = media_dir.glob("*/*.mp4")
+    # From an attempt that broke off and chose its frames differently, such as an older version's.
+    recording.with_name(f"{observation_id}_999999ms.jpg").write_bytes(b"old")
+    others = "01JE5Q8M3XK2T4V7W9Y0Z1A2B4_999999ms.jpg"
+    recording.with_name(others).write_bytes(b"another recording's")
+
+    _run_once(database, processor, media_dir)
+
+    assert _files(media_dir) == _expected_pictures(database.admin_url, observation_id) | {others}
+
+
+def test_a_recording_that_fails_later_keeps_no_pictures_of_an_earlier_attempt(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, _ = _queue_recording(database.admin_url, media_dir)
+    with pytest.raises(psycopg.OperationalError):
+        _run_once(database, _ThenDoes(processor, lambda: _disconnect_worker(database.admin_url)), media_dir)
+    assert len(_files(media_dir)) == 2, "the first attempt got as far as the pictures"
+    with psycopg.connect(database.admin_url) as conn:
+        conn.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
+
+    _run_once(database, _Broken(), media_dir)
+
+    assert _observation(database.admin_url, observation_id)[0] == "failed"
+    assert _files(media_dir) == set()
+
+
+def test_a_recording_whose_document_is_refused_leaves_no_pictures(
+    database: Database, processor: ObservationProcessor, tmp_path: Path
+) -> None:
+    media_dir = tmp_path / "media"
+    observation_id, _ = _queue_recording(database.admin_url, media_dir)
+
+    _run_once(database, _Refused(processor), media_dir)
+
+    assert _observation(database.admin_url, observation_id)[0] == "failed"
+    assert _files(media_dir) == set()
+
+
 def test_an_undecodable_video_fails_the_job(database: Database, processor: ObservationProcessor, tmp_path: Path) -> None:
     broken = tmp_path / "broken.mov"
     broken.write_bytes(b"\x00\x00\x00\x14ftypqt  " + bytes(200))
@@ -232,6 +441,7 @@ def test_an_undecodable_video_fails_the_job(database: Database, processor: Obser
         assert JobLoop(conn, processor, tmp_path / "media", worker_id="test-worker").run_once() is True
 
     assert _observation(database.admin_url, observation_id) == ("failed", "The file can't be read as a video.")
+    assert _files(tmp_path / "media") == set()
 
 
 def test_a_missing_media_file_fails_the_job_without_revealing_paths(
@@ -250,10 +460,14 @@ def test_a_missing_media_file_fails_the_job_without_revealing_paths(
     assert str(tmp_path) not in error and "media" not in error, error
 
 
+def _nothing_read() -> Processed:
+    return Processed(ResultDocument(processing_ms=1, screens=[], cities=[], warnings=[], readings=[]))
+
+
 class _OversizedPrice:
     """A processor whose document matches the schema but holds a price the database can't store."""
 
-    def process(self, path: Path) -> ResultDocument:
+    def process(self, path: Path) -> Processed:
         line = "3000000000 95%"
         reading: dict[str, object] = {
             "city": {"value": "Seville", "raw": "SEVILLE", "confidence": 0.9, "engine": "tessdata_fast"},
@@ -268,9 +482,8 @@ class _OversizedPrice:
             "rejected": False,
             "reason": None,
         }
-        return ResultDocument.model_validate(
-            {"processing_ms": 1, "screens": ["sell"], "cities": ["Seville"], "warnings": [], "readings": [reading]}
-        )
+        document = {"processing_ms": 1, "screens": ["sell"], "cities": ["Seville"], "warnings": [], "readings": [reading]}
+        return Processed(ResultDocument.model_validate(document))
 
 
 def test_a_document_the_database_cannot_store_fails_the_job(database: Database, tmp_path: Path) -> None:
@@ -294,13 +507,11 @@ class _SlowProcessor:
         self._seconds = seconds
         self.stolen: object = None
 
-    def process(self, path: Path) -> ResultDocument:
+    def process(self, path: Path) -> Processed:
         time.sleep(self._seconds)
         with psycopg.connect(self._worker_url, autocommit=True) as other:
             self.stolen = other.execute("SELECT job_id FROM claim_job('other-worker', '1 minute')").fetchone()
-        return ResultDocument.model_validate(
-            {"processing_ms": 1, "screens": [], "cities": [], "warnings": [], "readings": []}
-        )
+        return _nothing_read()
 
 
 def test_the_worker_extends_its_lease_while_it_processes(database: Database, tmp_path: Path) -> None:
@@ -353,7 +564,7 @@ def test_an_unreadable_files_log_lines_carry_the_jobs_ids(
 class _Broken:
     """A processor with a bug."""
 
-    def process(self, path: Path) -> ResultDocument:
+    def process(self, path: Path) -> Processed:
         raise RuntimeError("first line\nsecond line")
 
 
@@ -390,13 +601,11 @@ class _Overtaken:
     def __init__(self, admin_url: str) -> None:
         self._admin_url = admin_url
 
-    def process(self, path: Path) -> ResultDocument:
+    def process(self, path: Path) -> Processed:
         with psycopg.connect(self._admin_url) as conn:
             conn.execute("UPDATE jobs SET attempts = attempts + 1")
         time.sleep(0.6)  # the lease is extended meanwhile, which fails
-        return ResultDocument.model_validate(
-            {"processing_ms": 1, "screens": [], "cities": [], "warnings": [], "readings": []}
-        )
+        return _nothing_read()
 
 
 def test_a_job_taken_over_is_logged_with_this_workers_attempt(
@@ -421,12 +630,8 @@ class _Disconnected:
     def __init__(self, admin_url: str) -> None:
         self._admin_url = admin_url
 
-    def process(self, path: Path) -> ResultDocument:
-        with psycopg.connect(self._admin_url) as conn:
-            conn.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
-                " WHERE usename = 'uw_worker' AND datname = current_database()"
-            )
+    def process(self, path: Path) -> Processed:
+        _disconnect_worker(self._admin_url)
         raise ProcessingError("unreadable")
 
 
@@ -602,10 +807,8 @@ def test_the_fallbacks_reads_are_one_span(database: Database, tmp_path: Path, tr
 class _Empty:
     """A processor that reads nothing."""
 
-    def process(self, path: Path) -> ResultDocument:
-        return ResultDocument.model_validate(
-            {"processing_ms": 1, "screens": [], "cities": [], "warnings": [], "readings": []}
-        )
+    def process(self, path: Path) -> Processed:
+        return _nothing_read()
 
 
 class _BrokenEngine:

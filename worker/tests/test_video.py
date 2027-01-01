@@ -10,14 +10,14 @@ Every document is checked against the shared result-document schema (Seam 3).
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import cv2
 import numpy as np
 import pytest
 
 from conftest import GROUND_TRUTH, IMGS, assert_valid_result_document, requires_engine
-from videos import Pause, read_image, write_video
+from videos import Pause, nearest_still, read_image, write_video
 
 from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
@@ -37,18 +37,6 @@ POPUP = IMGS / "snapshot_101.jpg"
 
 TITLE_PLATE = (0, 105, 300, 100)
 """``(x, y, width, height)`` around the city name on the 1080-pixel-wide market screenshots."""
-
-
-def _thumb(image: Image) -> np.ndarray[Any, np.dtype[np.float32]]:
-    grey = cv2.cvtColor(cv2.resize(image, (54, 117), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-    return grey.astype(np.float32)
-
-
-def nearest_still(frame: Image, stills: list[Image]) -> tuple[int, float]:
-    """The index of the still ``frame`` shows, and how far it is from it (mean grey-level difference)."""
-    distances = [float(np.abs(_thumb(frame) - _thumb(still)).mean()) for still in stills]
-    best = int(np.argmin(distances))
-    return best, distances[best]
 
 
 class RecordingPipeline:
@@ -76,6 +64,8 @@ class ScriptedPipeline:
         self._results = results
         self.shown: list[int] = []
         """The still each frame given showed, in order."""
+        self.sizes: list[tuple[int, int]] = []
+        """The width and height of each frame given."""
 
     @property
     def rules(self) -> Rules:
@@ -86,6 +76,7 @@ class ScriptedPipeline:
         index, distance = nearest_still(source, self._stills)
         assert distance < 5, f"frame {name} shows none of the stills (it's {distance:.1f} from the nearest)"
         self.shown.append(index)
+        self.sizes.append((source.shape[1], source.shape[0]))
         return self._results[index].model_copy(deep=True, update={"file": name or "frame"})
 
 
@@ -171,7 +162,7 @@ def test_a_scrolled_list_is_read_once_per_good(stills: dict[str, Image], pipelin
     pauses = write_video(video, frames)
     recording = RecordingPipeline(pipeline)
 
-    doc = ObservationProcessor(recording).process(video).model_dump(mode="json")
+    doc = ObservationProcessor(recording).process(video).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
     # Only the two still moments were read, not the scrolling between them.
@@ -205,7 +196,7 @@ def test_a_card_takes_its_city_only_from_its_own_frame(
     no_city[y : y + h, x : x + w] = (40, 40, 40)
     pauses = write_video(video, [stills["cape_town"], no_city])
 
-    doc = ObservationProcessor(pipeline).process(video).model_dump(mode="json")
+    doc = ObservationProcessor(pipeline).process(video).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
     assert doc["cities"] == ["Cape Town"]
@@ -231,7 +222,7 @@ def test_a_real_recording_against_its_ground_truth() -> None:
     expected = {(r["city"], r["item"]): r for r in truth["readings"]}
     pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
 
-    doc = ObservationProcessor(pipeline).process(RECORDING).model_dump(mode="json")
+    doc = ObservationProcessor(pipeline).process(RECORDING).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
     found = {(_value(r["city"]), _value(r["item"])): r for r in doc["readings"] if not r["rejected"]}
@@ -260,7 +251,7 @@ def test_two_pauses_get_exactly_two_ocr_frames(stills: dict[str, Image], tmp_pat
     write_video(video, frames, still_seconds=2.0)
     scripted = ScriptedPipeline(frames, [_market("Boston", _card("Pearls", 813, 108)), _market("Cape Town")])
 
-    doc = ObservationProcessor(scripted).process(video).model_dump(mode="json")
+    doc = ObservationProcessor(scripted).process(video).document.model_dump(mode="json")
 
     assert scripted.shown == [0, 1]
     assert_valid_result_document(doc)
@@ -274,7 +265,7 @@ def test_a_view_that_barely_changed_is_not_read_again(stills: dict[str, Image], 
     write_video(video, frames)
     scripted = ScriptedPipeline(frames, [_market("Cape Town"), _market("Cape Town"), _market("Boston")])
 
-    doc = ObservationProcessor(scripted).process(video)
+    doc = ObservationProcessor(scripted).process(video).document
 
     assert len(scripted.shown) == 2 and scripted.shown[-1] == 2, scripted.shown
     assert_valid_result_document(doc.model_dump(mode="json"))
@@ -286,7 +277,7 @@ def test_a_return_to_an_earlier_view_is_read_again(stills: dict[str, Image], tmp
     write_video(video, [frames[0], frames[1], frames[0]])
     scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
 
-    doc = ObservationProcessor(scripted).process(video)
+    doc = ObservationProcessor(scripted).process(video).document
 
     assert scripted.shown == [0, 1, 0]
     assert_valid_result_document(doc.model_dump(mode="json"))
@@ -306,7 +297,7 @@ def test_a_good_seen_in_several_frames_becomes_one_reading_of_its_latest_price(
         _market("Boston", _card("Pearls", 813, 108, confidence=0.3, bbox=(9, 10, 11, 12))),
     ]
 
-    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).model_dump(mode="json")
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
     (reading,) = doc["readings"]
@@ -330,7 +321,7 @@ def test_agreeing_frames_add_no_warning(stills: dict[str, Image], tmp_path: Path
 
     doc = ObservationProcessor(ScriptedPipeline(frames, [_market("Boston", card), _market("Boston", card)])).process(
         video
-    )
+    ).document
 
     assert_valid_result_document(doc.model_dump(mode="json"))
     (reading,) = doc.readings
@@ -346,7 +337,7 @@ def test_cut_off_cards_count_only_without_a_full_view(stills: dict[str, Image], 
         _market("Boston", _card("Pearls", 818, 109, confidence=0.99, partial=True), _card("Fish", 76, 109, partial=True)),
     ]
 
-    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).document
 
     assert_valid_result_document(doc.model_dump(mode="json"))
     pearls, fish = doc.readings
@@ -369,7 +360,7 @@ def test_rejected_readings_are_kept_but_exact_repeats_are_dropped(stills: dict[s
 
     results = [_market("Boston", unknown("Qwerty")), _market("Boston", unknown("Qwerty")), _market("Boston", unknown("Asdf"))]
 
-    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+    doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).document
 
     assert_valid_result_document(doc.model_dump(mode="json"))
     assert [(r.item and r.item.raw, r.reason) for r in doc.readings] == [
@@ -385,7 +376,7 @@ def test_the_frame_cap_keeps_the_frames_that_differ_most(stills: dict[str, Image
     write_video(video, frames)
     scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Boston"), _market("Cape Town")])
 
-    doc = ObservationProcessor(scripted, VideoSettings(max_ocr_frames=2)).process(video)
+    doc = ObservationProcessor(scripted, VideoSettings(max_ocr_frames=2)).process(video).document
 
     assert len(scripted.shown) == 2 and 2 in scripted.shown, scripted.shown
     assert any("VIDEO_MAX_OCR_FRAMES" in w for w in doc.warnings), doc.warnings
@@ -398,7 +389,7 @@ def test_the_frame_cap_reads_as_many_frames_as_it_allows(stills: dict[str, Image
     write_video(video, [frames[0], frames[1], frames[0], frames[1]])
     scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
 
-    doc = ObservationProcessor(scripted, VideoSettings(max_ocr_frames=3)).process(video)
+    doc = ObservationProcessor(scripted, VideoSettings(max_ocr_frames=3)).process(video).document
 
     assert len(scripted.shown) == 3, scripted.shown
     assert_valid_result_document(doc.model_dump(mode="json"))
@@ -410,7 +401,7 @@ def test_frame_warnings_say_when_they_happened(stills: dict[str, Image], tmp_pat
     pauses = write_video(video, frames)
     unknown = ImageResult(file="", engine="scripted", warnings=["screen not recognised"])
 
-    doc = ObservationProcessor(ScriptedPipeline(frames, [_market("Boston"), unknown])).process(video)
+    doc = ObservationProcessor(ScriptedPipeline(frames, [_market("Boston"), unknown])).process(video).document
 
     assert_valid_result_document(doc.model_dump(mode="json"))
     assert doc.screens == ["purchase", "unknown"]
@@ -425,11 +416,111 @@ def test_a_video_without_still_moments_has_no_readings(stills: dict[str, Image],
     write_video(video, frames, still_seconds=0.125, scroll_seconds=1.0)
     scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
 
-    doc = ObservationProcessor(scripted).process(video).model_dump(mode="json")
+    doc = ObservationProcessor(scripted).process(video).document.model_dump(mode="json")
 
     assert scripted.shown == []
     assert_valid_result_document(doc)
     assert doc["readings"] == [] and doc["warnings"]
+
+
+# --- the pictures of the frames -------------------------------------------------------
+
+
+def _decoded(picture: bytes) -> Image:
+    assert picture.startswith(b"\xff\xd8\xff"), "not a JPEG"
+    image = cv2.imdecode(np.frombuffer(picture, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert image is not None
+    return cast(Image, image)
+
+
+def test_only_the_frames_that_readings_point_to_have_a_picture(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "pictures.mp4"
+    frames = [stills["boston_top"], stills["cape_town"], stills["popup"], stills["boston_down"]]
+    pauses = write_video(video, frames)
+    unknown = _card("Pearls", 813, 108)
+    unknown.item_raw, unknown.item_matched = "Qwerty", None
+    results = [
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.5)),  # the second frame is surer of it
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.9)),
+        _market("Boston"),
+        _market("Boston", unknown),
+    ]
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    pearls, rejected = processed.document.readings
+    assert rejected.rejected and not pearls.rejected
+    assert list(processed.pictures) == [pearls.location.frame_ms, rejected.location.frame_ms]
+    for ms, picture in processed.pictures.items():
+        still, distance = nearest_still(_decoded(picture), frames)
+        assert still == _pause_of(ms, pauses) and distance < 5
+    assert [_pause_of(ms, pauses) for ms in processed.pictures] == [1, 3]
+
+
+@pytest.mark.parametrize(
+    ("recorded", "pictured"),
+    [
+        ((1080, 2340), (720, 1560)),
+        ((2340, 1080), (1560, 720)),
+        ((888, 1920), (720, 1557)),
+        ((720, 1560), (720, 1560)),
+        ((486, 1080), (486, 1080)),
+    ],
+    ids=lambda size: "x".join(map(str, size)),
+)
+def test_a_picture_is_at_most_720_pixels_on_its_shorter_side(
+    stills: dict[str, Image], tmp_path: Path, recorded: tuple[int, int], pictured: tuple[int, int]
+) -> None:
+    video = tmp_path / "size.mp4"
+    frame = cast(Image, cv2.resize(stills["boston_top"], recorded, interpolation=cv2.INTER_AREA))
+    write_video(video, [frame])
+    scripted = ScriptedPipeline([frame], [_market("Boston", _card("Pearls", 813, 108))])
+
+    processed = ObservationProcessor(scripted).process(video)
+
+    (picture,) = processed.pictures.values()
+    height, width = _decoded(picture).shape[:2]
+    assert (width, height) == pictured
+    assert scripted.sizes == [recorded], "the OCR reads the full-size frame"
+
+
+def test_a_picture_that_cannot_be_made_costs_no_readings(
+    stills: dict[str, Image], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    video = tmp_path / "unpictured.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    write_video(video, frames)
+    results = [_market("Boston", _card("Pearls", 813, 108)), _market("Cape Town", _card("Fish", 76, 109))]
+    encode, calls = cv2.imencode, 0
+
+    def fails_once(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise cv2.error("out of memory")
+        return encode(*args)
+
+    monkeypatch.setattr(cv2, "imencode", fails_once)
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    pearls, fish = processed.document.readings
+    assert list(processed.pictures) == [fish.location.frame_ms]
+    (warning,) = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert vars(warning)["frame_ms"] == pearls.location.frame_ms
+    assert processed.document.warnings == []
+
+
+def test_a_screenshot_has_no_pictures(stills: dict[str, Image]) -> None:
+    class Screenshot(ScriptedPipeline):
+        def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
+            assert isinstance(source, Path)
+            return super().process(read_image(source), name)
+
+    frames = [stills["boston_top"]]
+    processed = ObservationProcessor(Screenshot(frames, [_market("Boston", _card("Pearls", 813, 108))])).process(BOSTON_TOP)
+
+    assert processed.document.readings and processed.pictures == {}
 
 
 @pytest.mark.parametrize("suffix", [".mp4", ".mov", ".MOV"])

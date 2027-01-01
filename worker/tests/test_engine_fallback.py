@@ -82,7 +82,7 @@ def tessdata_fast() -> Iterator[OcrEngine]:
 
 
 def process(first: Tampered, fallback: Tampered, image: Path, **options: Any) -> dict[str, Any]:
-    document = ObservationProcessor(Pipeline(first, fallback=fallback, **options)).process(image)
+    document = ObservationProcessor(Pipeline(first, fallback=fallback, **options)).process(image).document
     data: dict[str, Any] = document.model_dump(mode="json")
     assert_valid_result_document(data)
     return data

@@ -13,9 +13,9 @@ its capture time, so that it counts for the current price cycle), polls
 the observation until the worker has finished it, and checks that GET /prices shows prices
 from it, valid until the next reset. With ``--video``, it does the same for a screen
 recording, which must have no capture time either (``worker/tests/videos.py`` writes one
-from the tracked screenshots), and plays it from the middle. It also checks that the web app
-loads, that the alliance's links have the domain of the given address, and that GET /healthz
-says that the database and the workers are up.
+from the tracked screenshots), loads the picture of one of its readings, and plays it from the
+middle. It also checks that the web app loads, that the alliance's links have the domain of the
+given address, and that GET /healthz says that the database and the workers are up.
 
 With ``--logs``, it also checks the logs of the stack through ``docker compose``: every
 container's log files are limited, every line of the workers is a JSON object, Caddy's output
@@ -248,7 +248,7 @@ def main() -> int:
     if args.video:
         video = args.video.read_bytes()
         recording = upload_and_check(client, args.video.name, video, args.timeout, in_chunks=args.web_hosting)
-        if not recording or not check_playback(client, recording, video):
+        if not recording or not (check_picture(client, recording) and check_playback(client, recording, video)):
             return 1
     if not (check_web_app(client) and check_health(client)):
         return 1
@@ -327,6 +327,27 @@ def send_in_chunks(client: Client, name: str, data: bytes) -> Any:
         client.call("PUT", f"/uploads/chunked/{upload['id']}/chunks/{number}", chunk, "application/octet-stream")
     print(f"sent {name} in {upload['chunks']} chunks")
     return client.call("POST", f"/uploads/chunked/{upload['id']}/complete")
+
+
+def check_picture(client: Client, observation: str) -> bool:
+    """The picture of a reading's frame loads, as in an ``<img>``."""
+    readings = client.call("GET", f"/observations/{observation}")["readings"]
+    frames = [r["location"]["frame_ms"] for r in readings if r["location"]]
+    if not frames or None in frames:
+        print(f"FAIL the recording's readings are from the frames {frames}")
+        return False
+    url = f"{client.base}/observations/{observation}/frames/{frames[0]}"
+    try:
+        with client.open(Request(f"{url}?token={client.token}")) as response:
+            kind, picture = response.headers.get_content_type(), response.read()
+    except HTTPError as exc:
+        print(f"FAIL the picture at {frames[0]} ms: {exc.code} {exc.read().decode(errors='replace')}")
+        return False
+    if kind != "image/jpeg" or not picture.startswith(b"\xff\xd8\xff"):
+        print(f"FAIL the picture at {frames[0]} ms is {kind} and starts with {picture[:3]!r}")
+        return False
+    print(f"the picture at {frames[0]} ms loads, {len(picture)} bytes")
+    return True
 
 
 def check_playback(client: Client, observation: str, video: bytes) -> bool:
