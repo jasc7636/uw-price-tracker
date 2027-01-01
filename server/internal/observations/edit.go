@@ -39,9 +39,6 @@ type ReadingChange struct {
 	ID     string
 	Delete bool
 	Fields Fields
-	// IfUnedited refuses the whole change when somebody has edited the
-	// reading. Only for an update.
-	IfUnedited bool
 }
 
 // Fields are the values a change sets; nil leaves a field as it is.
@@ -55,7 +52,7 @@ type Fields struct {
 	StockSet bool
 }
 
-// FieldProblem is one problem of a change. Pointer is a JSON Pointer
+// FieldProblem is one invalid value of a change. Pointer is a JSON Pointer
 // into the PATCH body, e.g. /readings/0/price.
 type FieldProblem struct {
 	Pointer string
@@ -72,24 +69,12 @@ func (e *InvalidError) Error() string {
 	return fmt.Sprintf("%d invalid values, the first at %s: %s", len(e.Problems), e.Problems[0].Pointer, e.Problems[0].Detail)
 }
 
-// EditedError means somebody has edited readings that a change updates with
-// IfUnedited; nothing was stored. Each problem points at one of them.
-type EditedError struct {
-	Problems []FieldProblem
-}
-
-// Error names the number of readings and the first.
-func (e *EditedError) Error() string {
-	return fmt.Sprintf("%d readings were edited meanwhile, the first at %s", len(e.Problems), e.Problems[0].Pointer)
-}
-
 // Edit applies a change to the alliance's observation id as editor at time
 // at, all or nothing. With an edit token (editToken > 0) the observation
 // must be one the token covers.
 //
 // Errors: ErrNotFound, ErrForbidden, ErrBusy while the observation is
-// queued or processing, *EditedError when a reading to update with IfUnedited
-// was edited, *InvalidError when a value fails the rules.
+// queued or processing, *InvalidError when a value fails the rules.
 func (s *Store) Edit(ctx context.Context, allianceID, id string, editToken int64, editor string, at time.Time, c Change) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		o, err := lockCovered(ctx, tx, allianceID, id, editToken)
@@ -101,14 +86,9 @@ func (s *Store) Edit(ctx context.Context, allianceID, id string, editToken int64
 		}
 		uploadedAt, added := o.uploadedAt, o.addedReadings
 
-		current, edited, lastPosition, err := loadValues(ctx, tx, id)
+		current, lastPosition, err := loadValues(ctx, tx, id)
 		if err != nil {
 			return err
-		}
-		// Every edit holds the observation's row until it is committed, so
-		// nobody can edit a reading between this check and the update.
-		if problems := editedMeanwhile(c, edited); len(problems) > 0 {
-			return &EditedError{Problems: problems}
 		}
 		merged, problems := s.check(c, current, uploadedAt)
 		if len(problems) > 0 {
@@ -163,21 +143,6 @@ func (s *Store) Edit(ctx context.Context, allianceID, id string, editToken int64
 		}
 		return nil
 	})
-}
-
-// editedMeanwhile are the updates with IfUnedited of readings that somebody
-// has edited.
-func editedMeanwhile(c Change, edited map[string]bool) []FieldProblem {
-	var problems []FieldProblem
-	for i, rc := range c.Readings {
-		if rc.IfUnedited && edited[rc.ID] {
-			problems = append(problems, FieldProblem{
-				Pointer: fmt.Sprintf("/readings/%d", i),
-				Detail:  fmt.Sprintf("Somebody has edited the reading %q already.", rc.ID),
-			})
-		}
-	}
-	return problems
 }
 
 // earliestCapture is the earliest capture time a change may set, as the
@@ -305,30 +270,29 @@ func (f Fields) apply(v rules.Values) rules.Values {
 }
 
 // loadValues returns the current values of every reading of the
-// observation, by reading id, which of them were edited, and the highest
-// position.
-func loadValues(ctx context.Context, tx pgx.Tx, observationID string) (values map[string]rules.Values, edited map[string]bool, last int, err error) {
+// observation, by reading id, and the highest position.
+func loadValues(ctx context.Context, tx pgx.Tx, observationID string) (map[string]rules.Values, int, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, position, edited_at IS NOT NULL, city, item, price, price_pct, stock FROM readings
+		SELECT id, position, city, item, price, price_pct, stock FROM readings
 		WHERE observation_id = $1`, observationID)
 	if err != nil {
-		return nil, nil, 0, fmt.Errorf("loading the readings of %s: %w", observationID, err)
+		return nil, 0, fmt.Errorf("loading the readings of %s: %w", observationID, err)
 	}
-	values, edited = map[string]rules.Values{}, map[string]bool{}
+	out := map[string]rules.Values{}
+	last := 0
 	var id string
 	var position int
-	var isEdited bool
 	var v rules.Values
-	_, err = pgx.ForEachRow(rows, []any{&id, &position, &isEdited, &v.City, &v.Item, &v.Price, &v.PricePct, &v.Stock}, func() error {
-		values[id], edited[id] = v, isEdited
+	_, err = pgx.ForEachRow(rows, []any{&id, &position, &v.City, &v.Item, &v.Price, &v.PricePct, &v.Stock}, func() error {
+		out[id] = v
 		last = max(last, position)
 		v = rules.Values{}
 		return nil
 	})
 	if err != nil {
-		return nil, nil, 0, fmt.Errorf("loading the readings of %s: %w", observationID, err)
+		return nil, 0, fmt.Errorf("loading the readings of %s: %w", observationID, err)
 	}
-	return values, edited, last, nil
+	return out, last, nil
 }
 
 // Delete removes the alliance's observation id with its readings and job,

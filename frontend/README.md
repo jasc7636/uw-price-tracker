@@ -266,10 +266,7 @@ reading's card, where they stay in view while the list scrolls.
   as it is. It is in the corner with Delete while the upload is edited, also on cards
   that aren't open, for readings in conflict that nobody has edited. Rejected ones are
   corrected or deleted. It is a change of the draft like the others, and Undo takes it
-  back. It is saved as an update with all the values that the reading already has, and
-  with `if_unedited`: if someone else has edited the reading meanwhile, the server refuses
-  the changes. Then the page shows the reading as it is now, without the confirmation, and
-  keeps the other changes to save them again. Its
+  back. It is saved as an update with all the values that the reading already has. Its
   price then wins by the server's rules for edited readings, and the upload with the
   other price needs a review instead. If it is refused, its card opens to show why.
   While a value of the reading is changed as well, there is no button, and only that

@@ -595,8 +595,6 @@ paths:
           reading is validated again; a rejected reading that becomes valid
           counts from now on. With the values it already has, this confirms
           the reading: it counts as edited, although no value changes.
-          With `if_unedited: true`, the whole change is refused when
-          somebody has edited the reading already.
         - `{id, delete: true}`: remove the reading.
         - `{city, item, price, …}` without `id`: add a reading the OCR missed.
 
@@ -639,12 +637,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: |
-            Nothing was changed. By `type`:
-            - `/problems/conflict`: the observation is still `queued` or
-              `processing`.
-            - `/problems/reading-edited`: somebody has edited a reading that
-              was to be updated with `if_unedited`. `errors` points at each.
+          description: The observation is still `queued` or `processing`.
           content:
             application/problem+json:
               schema:
@@ -1836,13 +1829,6 @@ components:
           minimum: 0
           nullable: true
           description: 0 means sold out.
-        if_unedited:
-          type: boolean
-          enum: [true]
-          description: |
-            Update the reading only if nobody has edited it yet. Otherwise
-            the whole change is refused with `409`, so that confirming what
-            the OCR read never overwrites somebody's correction.
 
     ReadingDelete:
       type: object
@@ -2053,9 +2039,8 @@ components:
           type: array
           description: |
             Field-level validation errors (400 / 422), the reason for each
-            file when an upload has no accepted one, the missing chunks of
-            a chunked upload (409), or the readings that somebody has edited
-            meanwhile (409).
+            file when an upload has no accepted one, or the missing chunks
+            of a chunked upload (409).
           items:
             type: object
             required: [pointer, detail]

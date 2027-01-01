@@ -11,7 +11,6 @@ import {
   problemsOf,
   toPatch,
   wasEdited,
-  withoutRefused,
   type Draft,
   type DraftProblems,
 } from '../lib/draft'
@@ -54,7 +53,6 @@ export interface UploadEditor {
 const SOME_WRONG = 'Nothing was saved: some values are not right.'
 const NO_ANSWER = 'The server did not answer. The changes may have been saved or not: Save checks that before it tries again.'
 const PROCESSED_AGAIN = 'The upload is being processed again, so your changes could not be saved.'
-const EDITED_SINCE = 'Nothing was saved: someone else has edited a reading that you wanted to confirm. This is how it is now. Your other changes are still here.'
 const CHANGED_SINCE = 'The upload has changed since you tried to save. This is how it is now: check whether your changes are there.'
 
 interface Outcome {
@@ -146,11 +144,6 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
       setError(NO_ANSWER)
     } else if (reason.status === 404) {
       restart(false)
-      onOutdated()
-    } else if (reason.type === '/problems/reading-edited') {
-      setDraft((d) => withoutRefused(d, reason.errors, ids))
-      setFailure('refused')
-      setError(EDITED_SINCE)
       onOutdated()
     } else if (reason.status === 409) {
       // Its readings will be other ones, so the changes have no use any more.

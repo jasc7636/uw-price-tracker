@@ -43,17 +43,16 @@ func (s *Server) UpdateObservation(ctx context.Context, req api.UpdateObservatio
 		o, err = s.observation(ctx, p.AllianceID, req.Oid) // ErrNotFound when deleted meanwhile
 	}
 	invalid, isInvalid := errors.AsType[*observations.InvalidError](err)
-	edited, isEdited := errors.AsType[*observations.EditedError](err)
 	switch {
 	case isInvalid:
-		errs := fieldErrors(invalid.Problems)
+		var errs []fieldError
+		for _, pr := range invalid.Problems {
+			errs = append(errs, fieldError{Pointer: pr.Pointer, Detail: pr.Detail})
+		}
 		return api.UpdateObservation422ApplicationProblemPlusJSONResponse{
 			UnprocessableApplicationProblemPlusJSONResponse: api.UnprocessableApplicationProblemPlusJSONResponse(
 				newProblem(http.StatusUnprocessableEntity, problemValidation, "Some values fail the rules; nothing was changed.", errs...)),
 		}, nil
-	case isEdited:
-		return api.UpdateObservation409ApplicationProblemPlusJSONResponse(newProblem(http.StatusConflict, problemReadingEdited,
-			"Somebody has edited a reading meanwhile; nothing was changed.", fieldErrors(edited.Problems)...)), nil
 	case errors.Is(err, observations.ErrNotFound):
 		return api.UpdateObservation404ApplicationProblemPlusJSONResponse{
 			NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(observationNotFound()),
@@ -69,15 +68,6 @@ func (s *Server) UpdateObservation(ctx context.Context, req api.UpdateObservatio
 		return nil, err
 	}
 	return api.UpdateObservation200JSONResponse(o), nil
-}
-
-// fieldErrors are the problems of a change as an answer has them.
-func fieldErrors(problems []observations.FieldProblem) []fieldError {
-	var errs []fieldError
-	for _, p := range problems {
-		errs = append(errs, fieldError{Pointer: p.Pointer, Detail: p.Detail})
-	}
-	return errs
 }
 
 // DeleteObservation removes an observation with its readings, its media file
@@ -182,7 +172,7 @@ func parsePatch(body *api.ObservationPatch) (observations.Change, []fieldError) 
 
 // The fields of each kind of reading change.
 var (
-	updateFields = []string{"id", "city", "item", "price", "price_pct", "stock", "if_unedited"}
+	updateFields = []string{"id", "city", "item", "price", "price_pct", "stock"}
 	deleteFields = []string{"id", "delete"}
 	addFields    = []string{"city", "item", "price", "price_pct", "stock"}
 	addRequired  = []string{"city", "item", "price", "price_pct"}
@@ -243,11 +233,6 @@ func parseReadingChange(pointer string, fields map[string]json.RawMessage) (obse
 		return rc, errs
 	}
 
-	if _, ok := fields["if_unedited"]; ok {
-		if decode("if_unedited", &rc.IfUnedited) && !rc.IfUnedited {
-			bad("if_unedited", "if_unedited can only be true; leave it out to update the reading in any case.")
-		}
-	}
 	f := &rc.Fields
 	nonNull := func(name string, v any) bool {
 		raw, ok := fields[name]
