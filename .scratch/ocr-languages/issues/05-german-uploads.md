@@ -25,7 +25,7 @@ Reading:
 Tests:
 
 - [x] Two new tracked JPEGs with hand-labelled ground truth: the Purchase tab (from the German screenshot) and Products Info (from the German recording, with "Schusswa…"). Player names in them are blacked out, in the opened lists and in the chat.
-- [ ] The user has looked at both images and their labels before they are committed.
+- [x] The user has looked at both images and their labels before they are committed.
 - [x] Each of them gets German, and every city, good and number is right. Meat has its stock of 6064.
 - [x] A video made from German images gets German, also with a frame without a known screen in it. A frame that fits both languages gets its names from the language that the other frames decide, if it comes before the language is clear.
 - [x] A recording whose language isn't clear within 12 frames gives the same readings as one in which it is.
@@ -37,7 +37,8 @@ Tests:
 
 ## Comments
 
-- **Waiting for the user:** the two images and their labels are committed at the user's request, but the user hasn't confirmed them yet and does that together with those of tickets 06 and 07. Claude compared every label with the pictures and found no mistake. The box about the English results is open too (see below).
+- **The user has looked at the two images and their labels** on 2027-01-01, with the labels written next to the cards, and confirmed them. At the user's request they were committed before that.
+- **Still open:** whether the one rejected reading more in the real recording is accepted (see below).
 - **No player names had to be blacked out.** Neither picture has an opened list or the chat in it. The Products Info image is the frame at 16.9 s of the German recording.
 - **The real recording has one more rejected reading,** 133 instead of 132. All accepted readings have the same values as before. At 31.5 s, `tessdata_fast` reads "éanuts" on a card without a city. Now that accents are ignored, that fits Peanuts well enough, so the second engine doesn't read it again. The same card was read as "Peanuts" in another frame. Rejected readings are only merged if their raw texts are the same, so there are two now. The two rules of this ticket, to ignore accents on both sides and to keep the results, contradict each other here. The box is open because of it.
 - **The tracked English images** give the same result documents as before, byte by byte (without the time). The two other English recordings have the same readings and pictures. Only the wording of the warning about an unknown screen changed.

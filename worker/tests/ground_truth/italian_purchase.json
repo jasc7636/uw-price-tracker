@@ -1,0 +1,107 @@
+{
+  "file": "italian_purchase.jpg",
+  "language": "it",
+  "screen": "purchase",
+  "city_matched": "Santo Domingo",
+  "cards": [
+    {
+      "item_matched": "Diamonds",
+      "price": 1267,
+      "price_pct": 106,
+      "weight": 80,
+      "partial": false,
+      "stock": 250,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Leather",
+      "price": 212,
+      "price_pct": 106,
+      "weight": 16,
+      "partial": false,
+      "stock": 850,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Bananas",
+      "price": 54,
+      "price_pct": 108,
+      "weight": 4,
+      "partial": false,
+      "stock": 2200,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Dye",
+      "price": 326,
+      "price_pct": 109,
+      "weight": 20,
+      "partial": false,
+      "stock": 633,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Cloth",
+      "price": 273,
+      "price_pct": 109,
+      "weight": 22,
+      "partial": false,
+      "stock": 720,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Paper",
+      "price": 142,
+      "price_pct": 109,
+      "weight": 13,
+      "partial": false,
+      "stock": 1153,
+      "sold_out": false
+    },
+    {
+      "item_matched": "Peanuts",
+      "price": 96,
+      "price_pct": 87,
+      "weight": 10,
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
+    },
+    {
+      "item_matched": "Agate",
+      "price": 910,
+      "price_pct": 91,
+      "weight": 100,
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
+    },
+    {
+      "item_matched": "Tobacco",
+      "price": 460,
+      "price_pct": 92,
+      "weight": 50,
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
+    },
+    {
+      "item_matched": "Meat",
+      "price": 84,
+      "price_pct": 93,
+      "weight": 6,
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
+    },
+    {
+      "item_matched": "Fish",
+      "price": 66,
+      "price_pct": 94,
+      "weight": 5,
+      "partial": false,
+      "stock": 0,
+      "sold_out": true
+    }
+  ]
+}

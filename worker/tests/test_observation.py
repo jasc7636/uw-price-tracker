@@ -16,7 +16,7 @@ from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, RECORDING_FRAME_PREFIX, 
 
 from uncharted_waters_ocr.models import MARKET_SCREENS
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
-from uncharted_waters_ocr.ocr import build_engine
+from uncharted_waters_ocr.ocr import TESSERACT_ENGINES, build_engine
 from uncharted_waters_ocr.pipeline import Pipeline
 
 TEST_IMAGES = sorted(p for p in IMGS.iterdir() if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
@@ -66,7 +66,9 @@ def test_result_document_matches_the_schema(documents: dict[Path, dict[str, Any]
 
 
 @pytest.mark.parametrize("image", TEST_IMAGES, ids=lambda p: p.name)
-def test_result_document_matches_ground_truth(documents: dict[Path, dict[str, Any]], image: Path) -> None:
+def test_result_document_matches_ground_truth(
+    engine_name: str, documents: dict[Path, dict[str, Any]], image: Path
+) -> None:
     truth, doc = ground_truth(image), documents[image]
     expected = _expected_readings(truth)
 
@@ -75,9 +77,12 @@ def test_result_document_matches_ground_truth(documents: dict[Path, dict[str, An
     assert doc["cities"] == [city for city in cities if city is not None]
     seen = [(_value(r["city"]), _value(r["item"]), r["partial"]) for r in doc["readings"]]
     assert [(city, partial) for city, _, partial in seen] == [(city, partial) for city, _, partial in expected]
+    # Tesseract alone can't read every name in other languages than English. The worker reads those with
+    # the RapidOCR fallback, and then test_language_images wants every name.
+    without_fallback = truth.get("language", "en") != "en" and engine_name in TESSERACT_ENGINES
     for (_, good, partial), (_, expected_good, _) in zip(seen, expected, strict=True):
         # A cut-off name may be unreadable (the scoring script measures how often), never wrong.
-        assert good == expected_good or (partial and good is None), (seen, expected)
+        assert good == expected_good or ((partial or without_fallback) and good is None), (seen, expected)
     assert all(r["screen"] == truth["screen"] and [p["frame_ms"] for p in r["locations"]] == [None] for r in doc["readings"])
 
 

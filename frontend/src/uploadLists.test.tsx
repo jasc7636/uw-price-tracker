@@ -52,7 +52,7 @@ test('all uploads of the alliance are listed, newest first, and more are loaded 
   await user.click(await loadMore())
 
   await waitFor(async () => expect(await rows('All uploads')).toHaveLength(60))
-  expect((await rows('All uploads')).slice(48, 52)).toEqual(['old-41.png', 'old-42.png', 'old-43.png', 'old-44.png'])
+  expect((await rows('All uploads')).slice(48, 52)).toEqual(['old-40.png', 'old-41.png', 'old-42.png', 'old-43.png'])
   expect(sentQueries(requests)).toEqual([{}, { cursor: expect.any(String) }])
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
 })
@@ -213,7 +213,7 @@ test('an admin has a list of the uploads that need a review, paged like the othe
   expect(query()).toEqual({ tab: 'review' })
   await user.click(await loadMore())
   // Nothing was read in the last two.
-  await waitFor(async () => expect((await rows('Needs review')).at(-1)).toBe('old-50.png'))
+  await waitFor(async () => expect((await rows('Needs review')).at(-1)).toBe('old-49.png'))
   expect(sentQueries(requests)).toEqual([{ needs_review: 'true' }, { needs_review: 'true', cursor: expect.any(String) }])
 })
 
@@ -238,6 +238,7 @@ test("a member doesn't have the list of uploads that need a review, also not wit
 const [BOSTON, BOSTON_MISREAD, CAPE_TOWN] = SEED_MEDIA
 const WITHOUT_KNOWN_SCREEN = SEED_MEDIA[6]
 const GERMAN = SEED_MEDIA[7]
+const SPANISH = SEED_MEDIA[8]
 const row = async (file: string) => within(await list('All uploads')).findByRole('listitem', { name: file })
 
 test('an upload has a badge with its language, or one that says that it has no known screen', async () => {
@@ -247,6 +248,7 @@ test('an upload has a badge with its language, or one that says that it has no k
   expect(within(await row(BOSTON.file)).queryByText('No known screen')).not.toBeInTheDocument()
   expect(within(await row(GERMAN.file)).getByText('German')).toBeInTheDocument()
   expect(within(await row(GERMAN.file)).queryByText('English')).not.toBeInTheDocument()
+  expect(within(await row(SPANISH.file)).getByText('Spanish')).toBeInTheDocument()
   expect(within(await row(WITHOUT_KNOWN_SCREEN.file)).getByText('No known screen')).toBeInTheDocument()
   expect(within(await row(WITHOUT_KNOWN_SCREEN.file)).queryByText('English')).not.toBeInTheDocument()
 })

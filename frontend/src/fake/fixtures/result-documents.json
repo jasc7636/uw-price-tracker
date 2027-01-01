@@ -10814,6 +10814,558 @@
    }
   ]
  },
+ "spanish_purchase.jpg": {
+  "processing_ms": 377,
+  "language": "es",
+  "screens": [
+   "purchase"
+  ],
+  "cities": [
+   "Hangzhou"
+  ],
+  "warnings": [],
+  "readings": [
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Leather",
+     "raw": "Cuero |",
+     "confidence": 0.7131755065917968,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 190,
+     "raw": " 190 (95%)",
+     "confidence": 0.956764907836914,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 95,
+     "raw": " 190 (95%)",
+     "confidence": 0.956764907836914,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 3570,
+     "raw": "3570",
+     "confidence": 0.9672266387939453,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       727,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Tobacco",
+     "raw": "Tabaco |",
+     "confidence": 0.6759092712402344,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 476,
+     "raw": " 476 (95%)",
+     "confidence": 0.9566530609130859,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 95,
+     "raw": " 476 (95%)",
+     "confidence": 0.9566530609130859,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 1932,
+     "raw": "1932",
+     "confidence": 0.9624469757080079,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       727,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Alcohol",
+     "raw": "Alcohol",
+     "confidence": 0.9675835418701172,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 827,
+     "raw": " 827 (97%)",
+     "confidence": 0.9560523223876953,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 97,
+     "raw": " 827 (97%)",
+     "confidence": 0.9560523223876953,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 1281,
+     "raw": "1281",
+     "confidence": 0.9666944122314454,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       963,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Gold",
+     "raw": "Oro .",
+     "confidence": 0.5459783935546875,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 889,
+     "raw": " 889 (99%)",
+     "confidence": 0.9575350952148437,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 99,
+     "raw": " 889 (99%)",
+     "confidence": 0.9575350952148437,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 1260,
+     "raw": "1260",
+     "confidence": 0.9689322662353516,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       963,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Bananas",
+     "raw": "Bananas ;",
+     "confidence": 0.35310638427734375,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 50,
+     "raw": " 50 (100%)",
+     "confidence": 0.959438705444336,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 100,
+     "raw": " 50 (100%)",
+     "confidence": 0.959438705444336,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 9240,
+     "raw": "9240",
+     "confidence": 0.9685068511962891,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       1199,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Medicine",
+     "raw": "Medicina",
+     "confidence": 0.9676324462890625,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 151,
+     "raw": " 151 (101%)",
+     "confidence": 0.9484375,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 101,
+     "raw": " 151 (101%)",
+     "confidence": 0.9484375,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 4477,
+     "raw": "4477",
+     "confidence": 0.9943,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       1199,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Meat",
+     "raw": "Carne",
+     "confidence": 0.9695086669921875,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 92,
+     "raw": " 92 (102%)",
+     "confidence": 0.9503614807128906,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 102,
+     "raw": " 92 (102%)",
+     "confidence": 0.9503614807128906,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 6064,
+     "raw": "6064",
+     "confidence": 0.9606905364990235,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       1436,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Porcelain",
+     "raw": "Porcelana",
+     "confidence": 0.99992,
+     "engine": "rapidocr"
+    },
+    "price": {
+     "value": 834,
+     "raw": " 834 (104%)",
+     "confidence": 0.98723,
+     "engine": "rapidocr"
+    },
+    "price_pct": {
+     "value": 104,
+     "raw": " 834 (104%)",
+     "confidence": 0.98723,
+     "engine": "rapidocr"
+    },
+    "stock": {
+     "value": 1310,
+     "raw": "1310",
+     "confidence": 0.965032958984375,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       1436,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Dye",
+     "raw": "Tinte",
+     "confidence": 0.9114761352539062,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 318,
+     "raw": " 318 (106%)",
+     "confidence": 0.9640128326416015,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 106,
+     "raw": " 318 (106%)",
+     "confidence": 0.9640128326416015,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 2658,
+     "raw": "2658",
+     "confidence": 0.9662248992919922,
+     "engine": "tessdata_fast"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       30,
+       1672,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Fish",
+     "raw": "Pescado .",
+     "confidence": 0.4410257339477539,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 75,
+     "raw": " 75 (107%)",
+     "confidence": 0.6524505615234375,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 107,
+     "raw": " 75 (107%)",
+     "confidence": 0.6524505615234375,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 7198,
+     "raw": "7198",
+     "confidence": 0.9659,
+     "engine": "rapidocr"
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       548,
+       1672,
+       501,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   },
+   {
+    "city": {
+     "value": "Hangzhou",
+     "raw": "Hangzhou",
+     "confidence": 0.9646498107910156,
+     "engine": "tessdata_fast"
+    },
+    "item": {
+     "value": "Paper",
+     "raw": "Papel",
+     "confidence": 0.9639768981933594,
+     "engine": "tessdata_fast"
+    },
+    "price": {
+     "value": 110,
+     "raw": " 110 (85%)",
+     "confidence": 0.948830337524414,
+     "engine": "tessdata_fast"
+    },
+    "price_pct": {
+     "value": 85,
+     "raw": " 110 (85%)",
+     "confidence": 0.948830337524414,
+     "engine": "tessdata_fast"
+    },
+    "stock": {
+     "value": 0,
+     "raw": null,
+     "confidence": null,
+     "engine": null
+    },
+    "screen": "purchase",
+    "partial": false,
+    "locations": [
+     {
+      "frame_ms": null,
+      "bbox": [
+       26,
+       1908,
+       505,
+       213
+      ],
+      "matches": true
+     }
+    ],
+    "warnings": [],
+    "rejected": false,
+    "reason": null
+   }
+  ]
+ },
  "sell_goods.jpg": {
   "processing_ms": 15,
   "language": null,

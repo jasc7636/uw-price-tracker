@@ -4,27 +4,23 @@
 
 **Blocked by:** 05 — German uploads are read
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The five languages are in the rules file, with the data from `.scratch/ocr-languages/languages.json`, and in the API's list.
-- [ ] Two new tracked JPEGs per language with hand-labelled ground truth: the Purchase tab and Products Info. For Spanish, French and Portuguese the market comes from the screenshots, for Italian and Romanian from the end of the recordings. Each Products Info image has a cut-off name.
-- [ ] Player names in them are blacked out, and the user has looked at the images and their labels before they are committed.
-- [ ] Each of the ten images gets the right language, and every city, good and number is right.
+- [x] Two new tracked JPEGs per language with hand-labelled ground truth: the Purchase tab and Products Info. For Spanish, French and Portuguese the market comes from the screenshots, for Italian and Romanian from the end of the recordings. Each Products Info image has a cut-off name.
+- [x] Player names in them are blacked out, and the user has looked at the images and their labels before they are committed.
+- [x] Each of the ten images gets the right language, and every city, good and number is right.
 - [x] Every name of these languages is matched with and without its accents.
 - [x] "Car…" (Carne or Carta) isn't matched in Italian. "Achat" is no good in French.
 - [x] Spanish "Especialidad / es" on two lines gives no reading.
 - [x] A tie between Spanish and Portuguese goes to the first in the order of the rules file. In a recording, another frame that fits only one of them decides.
-- [ ] The fake backend has an upload in one of these languages.
+- [x] The fake backend has an upload in one of these languages.
 - [x] All images that were tracked before keep their results and their language.
 
 ## Comments
 
-- **Waiting for the user:** the ten images and their labels exist, but aren't committed, and neither is what needs them. Once the user has looked at them, the open boxes can be ticked. Uncommitted are:
-  - the ten images `worker/tests/imgs/<language>_purchase.jpg` and `<language>_products_info.jpg`, with their labels in `worker/tests/ground_truth/`,
-  - a change in `worker/tests/test_observation.py`, which also reads every image with one engine alone. Four of the ten images have a name that Tesseract can't read without the RapidOCR fallback, such as "Estaño". In other languages than English, that test now allows an unread name for Tesseract alone, but still no wrong one,
-  - the fake backend's Spanish upload (`frontend/src/fake/`), the frontend tests that count the seeded uploads or look for its badge, and a line in the frontend's README.
-
-  With these files, all tests pass: each image gets its language, and every city, good and number is right, also as a video of both images and with an unknown screen in it. The web app shows the badge "Spanish".
+- **The user has looked at the ten images and their labels** on 2027-01-01, with the labels written next to the cards, and confirmed them. The one weight that isn't read was marked there.
+- **One test is less strict:** `worker/tests/test_observation.py` also reads every image with one engine alone. Four of the ten images have a name that Tesseract can't read without the RapidOCR fallback, such as "Estaño". In other languages than English, that test now allows an unread name for Tesseract alone, but still no wrong one. With the fallback, as the worker runs, `test_language_images.py` wants every name.
 - **One weight isn't read, found in the review:** on `spanish_purchase.jpg`, Medicine's "Peso 11" is read as "Pesoii", so the worker has no weight for it, and no warning. The label stays as the picture shows it. The weight isn't in the result document, so no saved value is missing or wrong. Only the check of the good against its weight is skipped for this card. The test of the images compares what is in the result document, so it doesn't show this. All other weights on all tracked images are right, and so are the cut-off cities in Products Info.
 - **Where the images are from.** The markets in Spanish, French and Portuguese are the screenshots, the others are frames of the recordings:
 
