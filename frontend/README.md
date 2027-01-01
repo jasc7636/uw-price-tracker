@@ -161,6 +161,10 @@ the user navigates. Pages use it through `useUploads()`.
   and for a recording its first frame with readings (`preview_url`), a small JPEG.
   It is loaded when the row comes near the screen. Without one, or when it can't
   be loaded, the row has an icon. No page loads an original recording.
+- **"Needs review"** has the uploads of the current price cycle with at least one
+  reading that disagrees with the price or was rejected, and that nobody has edited.
+  Warnings don't matter, and at a reset the list is empty. The server decides it
+  (`needs_review=true`).
 - **"All uploads" and "Needs review"** (`AllianceUploads`) load a page of 50 at
   a time. Only this device's uploads are followed in them. They are loaded again,
   with as many rows as before (at most 200), when files were uploaded here or an
@@ -452,6 +456,9 @@ errors, cycles and consensus. A request no handler answers fails the test.
   and the worker's pictures of the recording's frames (`src/fake/fixtures/frames/`).
   Many goods of the recording are on two or more frames. Some of these places
   don't match, e.g. that of Carpets in Basrah at 0:02.7.
+  All these uploads are captured in the current cycle. Among them are one with a disagreement
+  and rejected readings, one with rejected readings but no disagreement, and one with only warnings.
+  One more (`SEED_EARLIER`) is from the cycle before, with rejected readings.
   Every recording that is uploaded to the fake gets the readings and pictures of this one.
 - It has a controllable clock: `backend.clock.set(…)` and
   `backend.clock.advance(ms)`. It also follows the system time, so

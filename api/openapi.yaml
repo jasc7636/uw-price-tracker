@@ -530,8 +530,10 @@ paths:
         - name: needs_review
           in: query
           description: |
-            `true`: observations with at least one reading that is
-            `rejected`, `conflict`, or unedited with warnings.
+            `true`: observations that need a review: captured in the current
+            cycle, with at least one reading that is `conflict` or `rejected`
+            and that nobody has edited. `false`: all others. Warnings don't
+            matter.
           schema:
             type: boolean
         - $ref: '#/components/parameters/Cursor'

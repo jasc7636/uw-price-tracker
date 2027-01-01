@@ -9,7 +9,10 @@ import { server } from '../test/server'
 import { appUrl } from '../test/url'
 import { createFakeBackend, type FakeBackend } from './backend'
 import { createClock } from './clock'
-import { SEED, SEED_MEDIA } from './seed'
+import { SEED, SEED_EARLIER, SEED_MEDIA } from './seed'
+
+/** The IDs of the seeded uploads, oldest first. The first one is from before the last reset. */
+const SEEDED_IDS = [SEED_EARLIER.id, ...SEED_MEDIA.map((m) => m.id)]
 
 let backend: FakeBackend
 
@@ -157,7 +160,7 @@ describe('rotating the links', () => {
     const { admin_url } = (await (await rotate(SEED.adminToken)).json()) as AllianceLinks
 
     const list = (await (await get('/observations', admin_url.split('#')[1])).json()) as ObservationList
-    expect(list.observations).toHaveLength(SEED_MEDIA.length)
+    expect(list.observations).toHaveLength(SEEDED_IDS.length)
     expect((await get(`/observations/${seededId(0)}`, 'uwe_first', { method: 'DELETE' })).status).toBe(204)
     expect((await get('/alliances', SEED.secondMemberToken)).status).toBe(200)
   })
@@ -290,17 +293,18 @@ describe('observations', () => {
 
   const list = async (query = '') => (await (await get(`/observations${query}`)).json()) as ObservationList
   const ids = (page: ObservationList) => page.observations.map((o) => o.id)
+  const needsReview = async () => ids(await list('?needs_review=true'))
 
   test('the list has every observation without its readings, newest upload first', async () => {
     const page = await list()
-    expect(ids(page)).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0].map(seededId))
+    expect(ids(page)).toEqual([...SEEDED_IDS].reverse())
     expect(page.next_cursor ?? null).toBeNull()
     expect(page.observations[7]).toMatchObject({ file_name: 'Screenshot_20250403-214939.png', summary: { conflict: 1 } })
     expect(page.observations[7]).not.toHaveProperty('readings')
   })
 
   test('the list filters by city and good', async () => {
-    expect(ids(await list('?city=Boston&item=Pearls'))).toEqual([seededId(1), seededId(0)])
+    expect(ids(await list('?city=Boston&item=Pearls'))).toEqual([seededId(1), seededId(0), SEED_EARLIER.id])
     expect(ids(await list('?city=Edo'))).toEqual([])
   })
 
@@ -308,40 +312,68 @@ describe('observations', () => {
     expect(ids(await list('?cycle=current'))).toHaveLength(SEED_MEDIA.length)
     backend.clock.set('2026-12-01T14:00:00Z')
     expect(ids(await list('?cycle=current'))).toEqual([])
-    expect(ids(await list('?cycle=all'))).toHaveLength(SEED_MEDIA.length)
+    expect(ids(await list('?cycle=all'))).toHaveLength(SEEDED_IDS.length)
   })
 
   test('the list is paged', async () => {
     const first = await list('?limit=5')
     expect(ids(first)).toEqual([8, 7, 6, 5, 4].map(seededId))
     const second = await list(`?limit=5&cursor=${first.next_cursor}`)
-    expect(ids(second)).toEqual([3, 2, 1, 0].map(seededId))
+    expect(ids(second)).toEqual([...[3, 2, 1, 0].map(seededId), SEED_EARLIER.id])
     expect(second.next_cursor ?? null).toBeNull()
   })
 
   test('a cursor still leads to the next page when the upload it came from is gone', async () => {
     const { next_cursor } = await list('?limit=5')
     await get(`/observations/${seededId(4)}`, SEED.adminToken, { method: 'DELETE' })
-    expect(ids(await list(`?limit=5&cursor=${next_cursor}`))).toEqual([3, 2, 1, 0].map(seededId))
+    expect(ids(await list(`?limit=5&cursor=${next_cursor}`))).toEqual([...[3, 2, 1, 0].map(seededId), SEED_EARLIER.id])
   })
 
   test('the list filters by status', async () => {
     backend.state.observations[2]!.status = 'failed'
     expect(ids(await list('?status=failed'))).toEqual([seededId(2)])
-    expect(ids(await list('?status=done'))).toEqual([8, 7, 6, 5, 4, 3, 1, 0].map(seededId))
+    expect(ids(await list('?status=done'))).toEqual([...[8, 7, 6, 5, 4, 3, 1, 0].map(seededId), SEED_EARLIER.id])
     expect(ids(await list('?status=queued'))).toEqual([])
   })
 
-  test('the list filters by what needs review: a rejected, disputed, or unedited and warned reading', async () => {
-    const observations = backend.state.observations
-    for (const o of observations) o.readings = o.readings.filter((r) => !r.rejected).map((r) => ({ ...r, warnings: [] }))
-    observations[0]!.readings[0]!.warnings = ['low confidence']
-    Object.assign(observations[2]!.readings[0]!, { warnings: ['low confidence'], edited_by: 'admin' })
-    observations[4]!.readings[0]!.rejected = true
+  test('the list filters by what needs a review: an open disagreement or rejected reading of this cycle', async () => {
+    const all = (await list()).observations
+    const summary = (id: string) => all.find((o) => o.id === id)!.summary
+    // The second upload has the disputed price of Pearls and rejected readings, the recording only rejected ones.
+    expect(await needsReview()).toEqual([seededId(5), seededId(1)])
+    expect(ids(await list('?needs_review=false'))).toEqual([...[8, 7, 6, 4, 3, 2, 0].map(seededId), SEED_EARLIER.id])
+    expect(summary(seededId(1)).conflict).toBe(1)
+    expect(summary(seededId(5)).rejected).toBeGreaterThan(0)
+    // Warnings and earlier cycles don't matter.
+    expect(summary(seededId(0))).toMatchObject({ conflict: 0, rejected: 0, warnings: 2 })
+    expect(all.find((o) => o.id === SEED_EARLIER.id)).toMatchObject({ current_cycle: false, summary: { rejected: 4 } })
 
-    // The second one has the disputed price of Pearls.
-    expect(ids(await list('?needs_review=true'))).toEqual([4, 1, 0].map(seededId))
-    expect(ids(await list('?needs_review=false'))).toEqual([8, 7, 6, 5, 3, 2].map(seededId))
+    expect(ids(await list(`?needs_review=true&id=${seededId(1)}&id=${seededId(0)}`))).toEqual([seededId(1)])
+
+    backend.clock.set('2026-12-01T14:00:00Z')
+    expect(await needsReview()).toEqual([])
+    expect(ids(await list('?needs_review=false'))).toHaveLength(all.length)
+  })
+
+  test('an upload needs a review until each of its disagreements and rejected readings was edited', async () => {
+    const edit = async (token: string, id: string, readings: object[]) => {
+      const response = await get(`/observations/${id}`, token, { method: 'PATCH', body: JSON.stringify({ readings }) })
+      expect(response.status).toBe(200)
+      return (await response.json()) as Observation
+    }
+    backend.state.tokens.set('uwe_second', { allianceId: SEED.alliance.id, role: 'edit', covers: [seededId(1)] })
+    const readingsOf = async (id: string) => ((await (await get(`/observations/${id}`)).json()) as Observation).readings
+    const pearlsOf = async (id: string) => (await readingsOf(id)).find((r) => r.item?.value === 'Pearls')!.id
+    // From now on the admin's price of Pearls wins, whatever the uploader says.
+    await edit(SEED.adminToken, seededId(0), [{ id: await pearlsOf(seededId(0)), stock: 5 }])
+
+    const rejected = (await readingsOf(seededId(1))).filter((r) => r.status === 'rejected')
+    await edit('uwe_second', seededId(1), rejected.map(({ id }) => ({ id, city: 'Boston', item: 'Tin', price: 350, price_pct: 100 })))
+    expect(await needsReview()).toContain(seededId(1))
+
+    const { summary } = await edit('uwe_second', seededId(1), [{ id: await pearlsOf(seededId(1)), price: 795, price_pct: 106 }])
+    expect(summary).toMatchObject({ conflict: 1, rejected: 0 })
+    expect(await needsReview()).not.toContain(seededId(1))
   })
 
   const REFUSED = ['city=Atlantis', 'item=Moonstone', 'cycle=last', 'status=lost', 'needs_review=maybe', 'limit=0', 'limit=201', 'cursor=x']
@@ -409,7 +441,7 @@ describe('observations', () => {
 
   test('screenshots have no preview', async () => {
     const screenshots = (await list()).observations.filter((o) => o.kind === 'image')
-    expect(screenshots.map((o) => o.preview_url)).toEqual(Array(SEED_MEDIA.length - 1).fill(null))
+    expect(screenshots.map((o) => o.preview_url)).toEqual(Array(SEEDED_IDS.length - 1).fill(null))
   })
 
   test('there are only pictures of the frames that readings have a place in, for the alliance', async () => {
@@ -530,7 +562,7 @@ describe('uploads', () => {
 
     const refused = await upload([pngFile('b.png'), pngFile('c.png')])
     expect(refused).toMatchObject({ status: 429, retryAfter: '30', body: { type: '/problems/queue-full', detail: expect.stringContaining('at most 2 files') } })
-    expect((await (await get('/observations')).json()).observations).toHaveLength(SEED_MEDIA.length + 1)
+    expect((await (await get('/observations')).json()).observations).toHaveLength(SEEDED_IDS.length + 1)
 
     expect((await upload([pngFile('b.png'), pngFile('a.png')])).status).toBe(202)
     expect((await upload([pngFile('a.png')])).status).toBe(429)

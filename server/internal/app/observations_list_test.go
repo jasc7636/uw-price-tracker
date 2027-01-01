@@ -371,12 +371,6 @@ func TestReadingStatusesFollowTheCurrentPriceAndExpireAtTheReset(t *testing.T) {
 				id, got.Summary, got.CurrentCycle, want)
 		}
 	}
-	if got := h.listed(token, "?needs_review=true"); !slices.Equal(got, []string{warned, rejected, conflicting}) {
-		t.Errorf("needs_review=true = %v, want the warned, the rejected and the conflicting observation", got)
-	}
-	if got := h.listed(token, "?needs_review=false"); !slices.Equal(got, []string{warnedButEdited, agreeing}) {
-		t.Errorf("needs_review=false = %v, want the edited and the agreeing observation", got)
-	}
 	if o := h.getObservation(token, conflicting); o.Readings[0].Status != "conflict" {
 		t.Errorf("GET %s: reading status %s, want conflict", conflicting, o.Readings[0].Status)
 	}
@@ -398,11 +392,6 @@ func TestReadingStatusesFollowTheCurrentPriceAndExpireAtTheReset(t *testing.T) {
 				id, got.Summary, got.CurrentCycle, want)
 		}
 	}
-	// An expired reading is no longer in conflict; rejected readings and
-	// unedited warnings still need a look.
-	if got := h.listed(token, "?needs_review=true"); !slices.Equal(got, []string{warned, rejected}) {
-		t.Errorf("after the reset, needs_review=true = %v, want the warned and the rejected observation", got)
-	}
 	if got := h.listed(token, "?cycle=current"); len(got) != 0 {
 		t.Errorf("after the reset, cycle=current = %v, want none", got)
 	}
@@ -411,6 +400,87 @@ func TestReadingStatusesFollowTheCurrentPriceAndExpireAtTheReset(t *testing.T) {
 		t.Errorf("GET %s after the reset: current_cycle %v, status %s, summary %+v; want an expired reading",
 			conflicting, o.CurrentCycle, o.Readings[0].Status, o.Summary)
 	}
+}
+
+// wantNeedsReview fails the test unless exactly the observations want need a
+// review, and exactly the observations others don't, each newest first.
+func (h *harness) wantNeedsReview(when, token string, want, others []string) {
+	h.t.Helper()
+	if got := h.listed(token, "?needs_review=true"); !slices.Equal(got, want) {
+		h.t.Errorf("%s, needs_review=true = %v, want %v", when, got, want)
+	}
+	if got := h.listed(token, "?needs_review=false"); !slices.Equal(got, others) {
+		h.t.Errorf("%s, needs_review=false = %v, want %v", when, got, others)
+	}
+}
+
+func TestDisagreementsAndRejectedReadingsOfTheCurrentCycleNeedAReview(t *testing.T) {
+	h := newHarness(t)
+	token := h.createAlliance("Northern Traders").memberToken()
+	tick := func() { h.clock.Set(h.clock.Now().Add(time.Minute)) }
+	withRejected := resultDoc(rejectedReading(ocrReading("Lisbon", "Gold", 1, 92, 100, 0.9), "implausible"))
+
+	h.clock.Set(time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)) // the 08:00–11:00 cycle
+	old := h.process(token, withRejected)
+	h.clock.Set(startTime)
+	agreeing := h.process(token, resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 100, 0.9)))
+	tick()
+	conflicting := h.process(token, resultDoc(ocrReading("Seville", "Tobacco", 430, 86, 100, 0.5)))
+	tick()
+	rejected := h.process(token, withRejected)
+	tick()
+	warned := h.process(token, resultDoc(
+		withWarnings(ocrReading("Lisbon", "Pearls", 712, 95, 10, 0.9), "stock_implausible")))
+	tick()
+	queued := h.uploadOne(token, pngFile("waiting.png"))
+
+	h.wantNeedsReview("before the reset", token, []string{rejected, conflicting}, []string{queued, warned, agreeing, old})
+	byID := "&id=" + conflicting + "&id=" + warned + "&id=" + old
+	if got := h.listed(token, "?needs_review=true"+byID); !slices.Equal(got, []string{conflicting}) {
+		t.Errorf("needs_review=true with ids = %v, want only %s", got, conflicting)
+	}
+	if got := h.listed(token, "?needs_review=false"+byID); !slices.Equal(got, []string{warned, old}) {
+		t.Errorf("needs_review=false with ids = %v, want only %s and %s", got, warned, old)
+	}
+
+	h.clock.Set(time.Date(2026, 11, 30, 14, 0, 0, 0, time.UTC)) // the reset
+
+	h.wantNeedsReview("after the reset", token, []string{}, []string{queued, warned, rejected, conflicting, agreeing, old})
+}
+
+func TestAnObservationNeedsAReviewUntilAllItsOpenReadingsAreEdited(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	// The admin has edited both readings, so the uploader's edits can't win.
+	settled := h.process(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 440, 88, 100, 0.9), // 88 % of 500
+		ocrReading("Seville", "Dye", 285, 95, 100, 0.9),     // 95 % of 300
+	))
+	h.mustPatch(a.adminToken(), settled, map[string]any{"readings": []any{
+		map[string]any{"id": "r_01", "stock": 90}, map[string]any{"id": "r_02", "stock": 90},
+	}})
+	h.clock.Set(startTime.Add(time.Minute))
+	id, editToken := h.processEditable(token, resultDoc(
+		ocrReading("Seville", "Tobacco", 430, 86, 100, 0.9),
+		ocrReading("Seville", "Dye", 270, 90, 100, 0.9),
+		rejectedReading(ocrReading("Lisbon", "Dye", 1, 95, 100, 0.9), "implausible"),
+	))
+	edit := func(reading map[string]any) counts {
+		t.Helper()
+		return h.mustPatch(editToken, id, map[string]any{"readings": []any{reading}}).Summary
+	}
+	h.wantNeedsReview("before the edits", token, []string{id}, []string{settled})
+
+	edit(map[string]any{"id": "r_03", "price": 285})
+	edit(map[string]any{"id": "r_01", "stock": 80})
+	h.wantNeedsReview("with one open disagreement", token, []string{id}, []string{settled})
+
+	// An edited reading can still disagree, and is counted as before.
+	if got, want := edit(map[string]any{"id": "r_02", "stock": 80}), (counts{Readings: 3, Current: 1, Conflict: 2}); got != want {
+		t.Errorf("summary = %+v, want %+v", got, want)
+	}
+	h.wantNeedsReview("with all readings edited", token, []string{}, []string{id, settled})
 }
 
 // allPages follows next_cursor from the page of query at cursor (empty for

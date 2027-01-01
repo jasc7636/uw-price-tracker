@@ -107,7 +107,7 @@ export interface ObservationFilter {
   status: string | null
   /** Only captured in the current cycle. */
   currentCycle: boolean
-  /** Only those with (true) or without (false) a reading that is rejected, disputed, or unedited with warnings. */
+  /** Only those that need a review (true), or all others (false). */
   needsReview: boolean | null
 }
 
@@ -285,10 +285,10 @@ const newestFirst = (a: Cursor, b: Cursor) => Date.parse(b.captured_at) - Date.p
 export const listAfter = (list: StoredObservation[], cursor: Cursor | null) =>
   cursor ? list.filter((o) => newestFirst(o, cursor) > 0) : list
 
+/** Whether it is of the current cycle and has a reading in conflict or rejected that nobody has edited. */
 const needsReview = (state: State, obs: StoredObservation, now: Date) =>
-  observationView(state, obs, now).readings.some(
-    (r) => r.status === 'rejected' || r.status === 'conflict' || (r.warnings.length > 0 && !r.edited_by),
-  )
+  inCycle(obs.captured_at, now) &&
+  observationView(state, obs, now).readings.some((r) => (r.status === 'conflict' || r.status === 'rejected') && !r.edited_by)
 
 /** The alliance's observations that pass the filter, newest upload first. City and good may be of different readings. */
 export function listObservations(state: State, allianceId: string, filter: ObservationFilter, now: Date): StoredObservation[] {

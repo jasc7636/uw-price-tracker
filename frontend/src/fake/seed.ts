@@ -1,7 +1,8 @@
 // The fake backend's starting data: an alliance with the worker's real OCR
 // results for the tracked test media and a picture without a known screen
 // (fixtures/result-documents.json, written by fixtures/generate_fixtures.py),
-// captured during the current cycle, and a second alliance without uploads.
+// captured during the current cycle, one more from the cycle before, and a second
+// alliance without uploads.
 import type { City, Language, Reading, Screen } from '../api/types'
 import { cycleAt } from './clock'
 import documents from './fixtures/result-documents.json'
@@ -56,6 +57,9 @@ export const SEED_MEDIA = [
   { file: 'spanish_purchase.jpg', id: '01JF0BZ2D4F6H8K1M3P5R7T9V6', at: 0.98 },
 ] as const
 
+/** An upload from before the last reset, with rejected readings. It shows the same as the second medium, and is the oldest. */
+export const SEED_EARLIER = { file: SEED_MEDIA[1].file, name: 'before_the_reset.png', id: '01JEZX3W5Y7A9C2E4G6J8M1P3R' } as const
+
 const CONTENT_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', mp4: 'video/mp4' }
 
 function contentTypeOf(file: string): string {
@@ -97,24 +101,27 @@ export function seed(now: Date): State {
   const { start } = cycleAt(now)
   const span = now.getTime() - start.getTime()
 
-  const observations: StoredObservation[] = SEED_MEDIA.map((source) => {
+  const finished = (source: { file: string; id: string; name?: string }, capturedAt: Date): StoredObservation => {
     if (!docs[source.file]) throw new Error(`no fixture for ${source.file}`)
     const kind = source.file.endsWith('.mp4') ? 'video' : 'image'
-    const capturedAt = new Date(start.getTime() + span * source.at)
     const uploadedAt = new Date(Math.min(capturedAt.getTime() + 95_000, now.getTime()))
     return {
       id: source.id,
       allianceId: SEED.alliance.id,
       kind,
       status: 'done',
-      file_name: source.file,
+      file_name: source.name ?? source.file,
       media: { file: source.file, contentType: contentTypeOf(source.file) },
       uploaded_at: uploadedAt.toISOString(),
       captured_at: capturedAt.toISOString(),
       error: null,
       ...ocrResult(source.file, kind),
     }
-  })
+  }
+  const observations = [
+    ...SEED_MEDIA.map((source) => finished(source, new Date(start.getTime() + span * source.at))),
+    finished(SEED_EARLIER, new Date(start.getTime() - 30 * 60_000)),
+  ]
 
   // One planted OCR misread (813 read as 818), so there is a disputed price.
   const misread = observations[1]?.readings.find((r) => r.item?.value === 'Pearls')

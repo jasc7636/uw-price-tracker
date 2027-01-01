@@ -108,9 +108,10 @@ type Filter struct {
 	// EditedBy is "none" for no edited reading, or "uploader" or "admin"
 	// for at least one reading edited by that role.
 	EditedBy string
-	// NeedsReview, when set, keeps only the observations that have (true)
-	// or don't have (false) a reading that is rejected, in conflict, or
-	// unedited with warnings.
+	// NeedsReview, when set, keeps only the observations that need a review
+	// (true), or all others (false). An observation needs one when it was
+	// captured in the current cycle and has a reading that is in conflict or
+	// rejected and that nobody has edited.
 	NeedsReview *bool
 }
 
@@ -162,6 +163,10 @@ func cycleQuery(allianceID string, c Cycle) (string, []any) {
 		)`, []any{allianceID, c.Start, c.End, cities, items, priceValues, pcts}
 }
 
+// inCurrentCycle is the SQL for whether observation o, in a cycleQuery, was
+// captured in the current cycle.
+const inCurrentCycle = "(o.captured_at >= $2 AND o.captured_at < $3)"
+
 // readingStatus is the SQL for the status of reading r of observation o, in
 // a cycleQuery, calculated when read: rejected as stored; expired when
 // captured outside the current cycle (capture times never lie after the
@@ -172,7 +177,7 @@ func cycleQuery(allianceID string, c Cycle) (string, []any) {
 const readingStatus = `
 	CASE
 		WHEN r.rejected THEN 'rejected'
-		WHEN NOT (o.captured_at >= $2 AND o.captured_at < $3) THEN 'expired'
+		WHEN NOT ` + inCurrentCycle + ` THEN 'expired'
 		WHEN EXISTS (SELECT FROM consensus c
 		             WHERE (c.city, c.item, c.price, c.price_pct) = (r.city, r.item, r.price, r.price_pct))
 			THEN 'current'
@@ -206,7 +211,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		where = append(where, withReading("r.item = "+arg(filter.Item)))
 	}
 	if filter.CurrentCycle {
-		where = append(where, "o.captured_at >= $2 AND o.captured_at < $3")
+		where = append(where, inCurrentCycle)
 	}
 	switch filter.EditedBy {
 	case "":
@@ -216,18 +221,18 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		where = append(where, withReading("r.edited_by = "+arg(filter.EditedBy)))
 	}
 	if filter.NeedsReview != nil {
-		op := "="
-		if *filter.NeedsReview {
-			op = ">"
+		condition := "(" + inCurrentCycle + " AND s.open_readings > 0)"
+		if !*filter.NeedsReview {
+			condition = "NOT " + condition
 		}
-		where = append(where, "s.rejected + s.conflict + s.unedited_with_warnings "+op+" 0")
+		where = append(where, condition)
 	}
 	if after != nil {
 		where = append(where, "(o.captured_at, o.id) < ("+arg(after.CapturedAt)+"::timestamptz, "+arg(after.ID)+"::text)")
 	}
 	sql += `
 		SELECT o.id, o.kind, o.status, o.file_name, o.uploaded_at, o.captured_at,
-		       o.captured_at >= $2 AND o.captured_at < $3,
+		       ` + inCurrentCycle + `,
 		       o.language, o.screens, o.cities, o.error, o.processing_ms,
 		       o.media_path IS NOT NULL AND o.media_deleted_at IS NULL,
 		       s.first_frame_ms,
@@ -240,7 +245,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 			       count(*) FILTER (WHERE status = 'rejected') AS rejected,
 			       count(*) FILTER (WHERE status = 'expired') AS expired,
 			       count(*) FILTER (WHERE warned) AS warnings,
-			       count(*) FILTER (WHERE warned AND edited_by IS NULL) AS unedited_with_warnings,
+			       count(*) FILTER (WHERE status IN ('conflict', 'rejected') AND edited_by IS NULL) AS open_readings,
 			       CASE WHEN bool_or(edited_by = 'admin') THEN 'admin'
 			            WHEN bool_or(edited_by = 'uploader') THEN 'uploader'
 			       END AS edited_by,

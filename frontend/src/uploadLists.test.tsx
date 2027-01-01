@@ -4,7 +4,7 @@ import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createFakeBackend } from './fake/backend'
-import { SEED, SEED_MEDIA } from './fake/seed'
+import { SEED, SEED_EARLIER, SEED_MEDIA } from './fake/seed'
 import { mp4File, pngFile } from './test/files'
 import { NORTHERN, openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
@@ -24,15 +24,20 @@ const rows = async (name: string) =>
 const sentQueries = (requests: Request[]) => listRequests(requests).map((r) => Object.fromEntries(new URL(r.url).searchParams))
 const loadMore = () => screen.findByRole('button', { name: 'Load more' })
 
-/** A backend with this many uploads: old-1.png is the newest of the added ones, which are all older than the seeded ones. */
+/** The file names of the seeded uploads, newest first. The last one is from before the last reset. */
+const SEEDED = [...SEED_MEDIA.map((m) => m.file).reverse(), SEED_EARLIER.name]
+
+/** A backend with this many uploads: old-1.png is the newest of the added ones, which are all older than the seeded ones of this cycle. */
 function backendWithUploads(count: number) {
   const backend = createFakeBackend()
-  const [first] = backend.state.observations
-  for (let i = 1; i <= count - SEED_MEDIA.length; i++) {
+  const { observations } = backend.state
+  const [first] = observations
+  for (let i = 1; i <= count - SEEDED.length; i++) {
     const uploaded_at = new Date(Date.parse(first!.uploaded_at) - i * 60_000).toISOString()
-    // Captured in the same price cycle as the first one.
+    // Captured in the same price cycle as the first one, unless that has only just begun.
     const captured_at = new Date(Date.parse(first!.captured_at) - i * 1000).toISOString()
-    backend.state.observations.push({ ...first!, id: `01JE${String(i).padStart(22, '0')}`, file_name: `old-${i}.png`, uploaded_at, captured_at, readings: [] })
+    // Before the one from the cycle before, so that the list stays in order.
+    observations.splice(-1, 0, { ...first!, id: `01JE${String(i).padStart(22, '0')}`, file_name: `old-${i}.png`, uploaded_at, captured_at, readings: [] })
   }
   return backend
 }
@@ -46,7 +51,7 @@ test('all uploads of the alliance are listed, newest first, and more are loaded 
 
   const firstPage = await rows('All uploads')
   expect(firstPage).toHaveLength(50)
-  expect(firstPage.slice(0, SEED_MEDIA.length + 1)).toEqual([...SEED_MEDIA.map((m) => m.file).reverse(), 'old-1.png'])
+  expect(firstPage.slice(0, SEED_MEDIA.length + 1)).toEqual([...SEEDED.slice(0, -1), 'old-1.png'])
   expect(sentQueries(requests)).toEqual([{}])
 
   await user.click(await loadMore())
@@ -63,14 +68,14 @@ test('all uploads have a small picture: screenshots their original, and a record
 
   const all = within(await list('All uploads')).getAllByRole('listitem')
   const pictures = all.map((row) => new URL(row.querySelector('img')!.src).pathname.replace('/api/v1/observations/', ''))
-  const newestFirst = [...SEED_MEDIA].reverse()
+  const newestFirst = [...[...SEED_MEDIA].reverse(), SEED_EARLIER]
   expect(pictures).toEqual(newestFirst.map((m) => (m.file.endsWith('.mp4') ? `${m.id}/frames/2733` : `${m.id}/media`)))
   expect(document.querySelector('video')).not.toBeInTheDocument()
 })
 
 test('the newest capture comes first, also when it was uploaded before older ones', async () => {
   const backend = createFakeBackend()
-  const newest = backend.state.observations.at(-1)!
+  const newest = backend.state.observations.find((o) => o.file_name === SEEDED[0])!
   // Uploaded last, but taken before every other one.
   newest.captured_at = new Date(Math.min(...backend.state.observations.map((o) => Date.parse(o.captured_at))) - 60_000).toISOString()
   const { user } = openAsMember('/uploads', { backend })
@@ -78,7 +83,7 @@ test('the newest capture comes first, also when it was uploaded before older one
   await user.click(screen.getByRole('tab', { name: 'All uploads' }))
 
   const shown = await rows('All uploads')
-  expect(shown).toHaveLength(SEED_MEDIA.length)
+  expect(shown).toHaveLength(SEEDED.length)
   expect(shown.at(-1)).toBe(newest.file_name)
 })
 
@@ -169,26 +174,26 @@ test('when nothing passes the filters, the list says so, and a filter can be rem
 
   await choose(user, 'City', 'All cities')
 
-  expect(await rows('All uploads')).toHaveLength(SEED_MEDIA.length)
+  expect(await rows('All uploads')).toHaveLength(SEEDED.length)
   expect(query()).toEqual({ tab: 'all' })
 })
 
 test('values in the URL that mean nothing are ignored', async () => {
   const { requests } = openAsMember('/uploads?tab=all&city=Atlantis&status=lost&cycle=last')
 
-  expect(await rows('All uploads')).toHaveLength(SEED_MEDIA.length)
+  expect(await rows('All uploads')).toHaveLength(SEEDED.length)
   expect(sentQueries(requests)).toEqual([{}])
 })
 
 test('Back from another tab brings the filters back', async () => {
   const { user } = openAsMember('/uploads?tab=all&city=Boston')
-  expect(await rows('All uploads')).toHaveLength(2)
+  expect(await rows('All uploads')).toEqual([BOSTON_MISREAD.file, BOSTON.file, SEED_EARLIER.name])
   await user.click(screen.getByRole('tab', { name: 'My uploads' }))
   expect(location.search).toBe('')
 
   history.back()
 
-  expect(await rows('All uploads')).toHaveLength(2)
+  expect(await rows('All uploads')).toEqual([BOSTON_MISREAD.file, BOSTON.file, SEED_EARLIER.name])
   expect(screen.getByRole('combobox', { name: 'City' })).toHaveTextContent('Boston')
 })
 
@@ -200,7 +205,16 @@ function openAsAdmin(url: string, options?: Parameters<typeof renderApp>[1]) {
   return renderApp(url, options)
 }
 
+test('only uploads of this cycle with open disagreements or rejected readings need a review', async () => {
+  openAsAdmin('/uploads?tab=review')
+
+  // Not the first screenshot, which only has warnings, nor the one from before the reset with rejected readings.
+  expect(await rows('Needs review')).toEqual([RECORDING.file, BOSTON_MISREAD.file])
+})
+
 test('an admin has a list of the uploads that need a review, paged like the others', async () => {
+  // Long enough after a price reset that the added uploads are from this cycle.
+  startAt('2026-12-01T12:30:00Z')
   const backend = backendWithUploads(60)
   const [first] = backend.state.observations
   const rejected = first!.readings.slice(0, 1).map((r) => ({ ...r, rejected: true }))
@@ -212,7 +226,7 @@ test('an admin has a list of the uploads that need a review, paged like the othe
   expect(await rows('Needs review')).toHaveLength(50)
   expect(query()).toEqual({ tab: 'review' })
   await user.click(await loadMore())
-  // Nothing was read in the last two.
+  // Nothing was read in old-50.png.
   await waitFor(async () => expect((await rows('Needs review')).at(-1)).toBe('old-49.png'))
   expect(sentQueries(requests)).toEqual([{ needs_review: 'true' }, { needs_review: 'true', cursor: expect.any(String) }])
 })
@@ -236,6 +250,7 @@ test("a member doesn't have the list of uploads that need a review, also not wit
 // ---- Rows ----
 
 const [BOSTON, BOSTON_MISREAD, CAPE_TOWN] = SEED_MEDIA
+const RECORDING = SEED_MEDIA[5]
 const WITHOUT_KNOWN_SCREEN = SEED_MEDIA[6]
 const GERMAN = SEED_MEDIA[7]
 const SPANISH = SEED_MEDIA[8]
@@ -310,7 +325,7 @@ test('an upload cancelled in the list of all uploads is gone from it', async () 
   await user.click(screen.getByRole('button', { name: 'Cancel the upload' }))
 
   await waitFor(async () => expect(await rows('All uploads')).not.toContain(BOSTON.file))
-  expect(await rows('All uploads')).toHaveLength(SEED_MEDIA.length - 1)
+  expect(await rows('All uploads')).toHaveLength(SEEDED.length - 1)
 })
 
 test("this device's uploads are followed in the list of all uploads too", async () => {

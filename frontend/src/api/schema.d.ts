@@ -1535,8 +1535,10 @@ export interface operations {
                  */
                 edited_by?: "none" | "uploader" | "admin";
                 /**
-                 * @description `true`: observations with at least one reading that is
-                 *     `rejected`, `conflict`, or unedited with warnings.
+                 * @description `true`: observations that need a review: captured in the current
+                 *     cycle, with at least one reading that is `conflict` or `rejected`
+                 *     and that nobody has edited. `false`: all others. Warnings don't
+                 *     matter.
                  */
                 needs_review?: boolean;
                 cursor?: components["parameters"]["Cursor"];
