@@ -101,7 +101,7 @@ func TestTheQueueIsMeasured(t *testing.T) {
 	w.complete(w.mustClaim(), resultDoc())
 	want("with every job finished", 0, 0, 0, size)
 
-	if r := h.do(request{method: "DELETE", path: "/observations/" + ids[0], bearer: admin}); r.status != http.StatusNoContent {
+	if r := h.do(request{method: "DELETE", path: h.changePath(ids[0]), bearer: admin}); r.status != http.StatusNoContent {
 		t.Fatalf("deleting: status %d, body %s", r.status, r.body)
 	}
 	want("after deleting one", 0, 0, 0, size-len(first.data))

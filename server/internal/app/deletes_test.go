@@ -27,7 +27,7 @@ func TestDeletingAnObservationRemovesItsReadingsAndFile(t *testing.T) {
 	w.complete(w.mustClaim(), resultDoc(ocrReading("Lisbon", "Tobacco", 450, 90, 80, 0.95)))
 
 	del := func(token, id string) response {
-		return h.do(request{method: "DELETE", path: "/observations/" + id, bearer: token})
+		return h.do(request{method: "DELETE", path: h.changePath(id), bearer: token})
 	}
 	if r := del(editToken, one); r.status != http.StatusNoContent || len(r.body) != 0 {
 		t.Fatalf("DELETE: status %d, body %s; want 204 without a body", r.status, r.body)
@@ -70,7 +70,7 @@ func TestDeletingARecordingRemovesItsPictures(t *testing.T) {
 		h.putPicture(a, kept, frameMs)
 	}
 
-	r := h.do(request{method: "DELETE", path: "/observations/" + deleted, bearer: a.adminToken()})
+	r := h.do(request{method: "DELETE", path: h.changePath(deleted), bearer: a.adminToken()})
 
 	if r.status != http.StatusNoContent {
 		t.Fatalf("DELETE: status %d, body %s; want 204", r.status, r.body)
@@ -102,7 +102,7 @@ func TestAFileThatCannotBeRemovedDoesNotStopTheDeletion(t *testing.T) {
 	h.writeMediaFile(recording+"/blocked", h.clock.Now())
 	h.writeMediaFile(picture+"/blocked", h.clock.Now())
 
-	r := h.do(request{method: "DELETE", path: "/observations/" + id, bearer: a.adminToken()})
+	r := h.do(request{method: "DELETE", path: h.changePath(id), bearer: a.adminToken()})
 
 	if r.status != http.StatusNoContent {
 		t.Fatalf("DELETE: status %d, body %s; want 204", r.status, r.body)
@@ -139,7 +139,7 @@ func TestAnObservationCanBeDeletedWhileItIsProcessed(t *testing.T) {
 	w := h.worker()
 	job := w.mustClaim()
 
-	if r := h.do(request{method: "DELETE", path: "/observations/" + id, bearer: *res.EditToken}); r.status != http.StatusNoContent {
+	if r := h.do(request{method: "DELETE", path: h.changePath(id), bearer: *res.EditToken}); r.status != http.StatusNoContent {
 		t.Fatalf("DELETE: status %d, body %s; want 204", r.status, r.body)
 	}
 
@@ -154,9 +154,13 @@ func TestAnObservationCanBeDeletedWhileItIsProcessed(t *testing.T) {
 // The queue functions lock a job before its observation. A deletion that locks
 // them the other way round ends in a deadlock with a worker.
 func TestDeletingWhileAWorkerSavesItsResult(t *testing.T) {
-	for name, path := range map[string]func(id string) string{
-		"the observation": func(id string) string { return "/observations/" + id },
-		"the alliance":    func(string) string { return "/alliances" },
+	for name, c := range map[string]struct {
+		path func(h *harness, id string) string
+		want int
+	}{
+		// It is finished by the time it would be deleted, which whoever deletes it doesn't know.
+		"the observation": {(*harness).changePath, http.StatusConflict},
+		"the alliance":    {func(*harness, string) string { return "/alliances" }, http.StatusNoContent},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -173,8 +177,8 @@ func TestDeletingWhileAWorkerSavesItsResult(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.extend(job, time.Minute)
-			deleted := make(chan response, 1)
-			go func() { deleted <- h.do(request{method: "DELETE", path: path(id), bearer: a.adminToken()}) }()
+			deleted, path := make(chan response, 1), c.path(h, id)
+			go func() { deleted <- h.do(request{method: "DELETE", path: path, bearer: a.adminToken()}) }()
 			h.waitForBlockedQuery(ctx)
 			done, err := w.completeUnchecked(job, resultDoc(ocrReading("Seville", "Tobacco", 440, 88, 120, 0.95)))
 			if err != nil || !done {
@@ -184,8 +188,8 @@ func TestDeletingWhileAWorkerSavesItsResult(t *testing.T) {
 				t.Errorf("committing the worker's result: %v", err)
 			}
 
-			if r := <-deleted; r.status != http.StatusNoContent {
-				t.Errorf("DELETE: status %d, body %s; want 204", r.status, r.body)
+			if r := <-deleted; r.status != c.want {
+				t.Errorf("DELETE: status %d, body %s; want %d", r.status, r.body, c.want)
 			}
 		})
 	}

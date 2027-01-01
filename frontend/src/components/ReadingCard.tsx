@@ -1,9 +1,11 @@
 import { memo, useId, type MouseEvent } from 'react'
 import type { Reading } from '../api/types'
+import { wishFor, type Mine } from '../lib/merge'
 import { readingTitle } from '../lib/readings'
 import { Button } from './Button'
 import { ConfirmButton, ConfirmHint, type Confirmation } from './ConfirmReading'
 import { FrameTimes, type OpenFrame } from './FrameTimes'
+import { MyVersion } from './MyVersion'
 import styles from './ReadingCard.module.scss'
 import { ReadingFacts } from './ReadingFacts'
 import { ReadingBadges, ReadingWarnings } from './ReadingState'
@@ -32,6 +34,11 @@ interface ReadingCardProps {
   actions?: CardActions
   /** With it, `actions` have a button to confirm the reading. */
   confirmation?: Confirmation
+  /** Someone else changed it since the page was loaded. */
+  meanwhile?: boolean
+  /** What one had wanted for it oneself. */
+  mine?: Mine
+  onUseMine: (readingId: string) => void
 }
 
 /**
@@ -39,7 +46,18 @@ interface ReadingCardProps {
  * warnings, and the times of its frames. A click selects it. A recording may
  * have hundreds of these, so one renders only when its own props change.
  */
-export const ReadingCard = memo(function ReadingCard({ reading, id, selected, onSelect, onOpenFrame, actions, confirmation }: ReadingCardProps) {
+export const ReadingCard = memo(function ReadingCard({
+  reading,
+  id,
+  selected,
+  onSelect,
+  onOpenFrame,
+  actions,
+  confirmation,
+  meanwhile,
+  mine,
+  onUseMine,
+}: ReadingCardProps) {
   const titleId = useId()
   // The card's click would select it, which leads to the media on a phone.
   const own = (action: (readingId: string) => void) => (e: MouseEvent) => {
@@ -83,7 +101,8 @@ export const ReadingCard = memo(function ReadingCard({ reading, id, selected, on
         )}
       </div>
       <FrameTimes reading={reading} onOpen={onOpenFrame} />
-      <ReadingBadges reading={reading} />
+      <ReadingBadges reading={reading} meanwhile={meanwhile} />
+      {mine && <MyVersion wish={wishFor(reading, mine)} onUse={() => onUseMine(reading.id)} />}
       {confirmation === 'made' && <ConfirmHint />}
       <ReadingFacts reading={reading} />
       <ReadingWarnings reading={reading} />

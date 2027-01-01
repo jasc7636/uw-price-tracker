@@ -9,10 +9,13 @@ import type { Confirmation } from '../components/ConfirmReading'
 import { EditBar } from '../components/EditBar'
 import { LanguageBadge } from '../components/LanguageBadge'
 import { useUnsavedChanges } from '../components/LeaveGuard'
+import { MyVersion } from '../components/MyVersion'
 import { OcrDetails } from '../components/OcrDetails'
 import { Page } from '../components/Page'
 import { ReadingCard, type CardActions } from '../components/ReadingCard'
 import { ReadingEditor } from '../components/ReadingEditor'
+import { ChangedMeanwhile } from '../components/ReadingState'
+import { Toast } from '../components/Toast'
 import { DeleteUpload, UploadNotices } from '../components/UploadActions'
 import { UploadMedia } from '../components/UploadMedia'
 import { addReading, changeAdded, confirmReading, deleteReading, removeAdded, restoreReading, unconfirmReading } from '../lib/draft'
@@ -142,7 +145,7 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
       if (wrong) scrollToCard(wrong.id)
     },
   })
-  const { draft, problems, change, open } = editor
+  const { draft, problems, change, open, meanwhile, toast, takeMine } = editor
   useUnsavedChanges(editor.count > 0)
   const hintId = useId()
   const [deleteFailed, setDeleteFailed] = useState(false)
@@ -228,6 +231,17 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
     },
     [change, allReadings],
   )
+  const restoreMine = useCallback(
+    (readingId: string) => {
+      focusNext.current = { elementId: cardId(readingId), selector: 'select, input, [data-card-action="restore"]' }
+      takeMine(readingId)
+    },
+    [takeMine],
+  )
+  const restoreMyTime = () => {
+    focusNext.current = { elementId: CAPTURE_TIME, selector: 'input' }
+    editor.takeMyTime()
+  }
   const editTime = () => {
     focusNext.current = { elementId: CAPTURE_TIME, selector: 'input' }
     editor.openTime()
@@ -240,9 +254,20 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
   const card = (reading: Reading) => {
     const { id } = reading
     // A reading with changed inputs is corrected, so there is nothing to confirm.
-    const mayConfirm = editor.editing && canBeConfirmed(reading) && !draft.changed[id]
+    // One that is to be confirmed can be taken back, also when it agrees with the price meanwhile.
+    const mayConfirm = editor.editing && (canBeConfirmed(reading) || draft.confirmed[id]) && !draft.changed[id]
     const confirmation: Confirmation | undefined = mayConfirm ? (draft.confirmed[id] ? 'made' : 'possible') : undefined
-    const props = { id: cardId(id), reading, selected: reading === selected, confirmation, onSelect: selectCard, onOpenFrame: openFrameOf }
+    const props = {
+      id: cardId(id),
+      reading,
+      selected: reading === selected,
+      confirmation,
+      meanwhile: meanwhile.changed.has(id),
+      mine: editor.busy ? undefined : meanwhile.mine[id],
+      onUseMine: restoreMine,
+      onSelect: selectCard,
+      onOpenFrame: openFrameOf,
+    }
     const deleted = draft.deleted.includes(id)
     if (!opened.has(id) && !deleted) return <ReadingCard key={id} {...props} actions={mayEdit ? actions : undefined} />
     return (
@@ -265,10 +290,17 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
   return (
     <Page
       title={upload.file_name}
-      actions={mayEdit && <DeleteUpload upload={upload} disabled={editor.count > 0 || editor.saving} onFailed={setDeleteFailed} />}
+      actions={mayEdit && <DeleteUpload upload={upload} disabled={editor.count > 0 || editor.saving} onFailed={setDeleteFailed} onOutdated={editor.showChangedBeforeDelete} />}
     >
       <About upload={upload} editTime={mayEdit && !editor.timeOpened ? { disabled: editor.busy, hintId, onEdit: editTime } : undefined} />
       {mayEdit && <UploadNotices upload={upload} editor={editor} hintId={hintId} deleteFailed={deleteFailed} onCheck={onReload} />}
+      {meanwhile.capturedAt && (
+        <section className={styles.changedTime} aria-label="Changed capture time" inert={editor.saving}>
+          <p>Captured {formatDateTime(upload.captured_at)}</p>
+          <ChangedMeanwhile />
+          {meanwhile.myTime && !editor.busy && <MyVersion wish={`You had entered ${formatDateTime(meanwhile.myTime)}.`} onUse={restoreMyTime} />}
+        </section>
+      )}
       {editor.timeOpened && (
         <div id={CAPTURE_TIME} inert={editor.saving}>
           <CaptureTime upload={upload} draft={draft} problem={problems.capturedAt} onChange={editor.changeCapturedAt} />
@@ -301,6 +333,21 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
         </div>
       </div>
       {!isPending(upload) && <OcrDetails upload={upload} />}
+      {toast && (
+        <Toast
+          label="Changed meanwhile"
+          text={toast.text}
+          action={
+            toast.aboutSaving &&
+            editor.count > 0 && (
+              <Button variant="primary" size="sm" onClick={editor.save}>
+                Save again
+              </Button>
+            )
+          }
+          onDismiss={editor.dismissToast}
+        />
+      )}
       {editor.editing && <EditBar count={editor.count} saving={editor.saving} error={editor.error} onDiscard={editor.stop} onSave={editor.save} />}
     </Page>
   )

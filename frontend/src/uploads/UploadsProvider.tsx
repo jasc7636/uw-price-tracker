@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useAccess } from '../access/AccessProvider'
-import { ApiError } from '../api/client'
+import { ApiError, isOutdated, type KnownUpload } from '../api/client'
 import { ApiContext } from '../api/context'
 import type { Editor, Observation, ObservationPatch, ObservationSummary } from '../api/types'
 import { createMyUploads, isPending, type MyUploads } from './myUploads'
@@ -14,10 +14,10 @@ interface Uploads {
   pickFiles(): void
   /** As whom this device may change or delete an upload: its uploader, with the edit token that covers it, or else an admin. Null: it may not. */
   mayEditAs(uploadId: string): Editor | null
-  /** Saves changes to an upload and its readings, and returns it as it is now. Null: it was deleted in the meantime. */
-  updateUpload(uploadId: string, patch: ObservationPatch): Promise<Observation | null>
-  /** Deletes an upload. One that is gone already is no error. */
-  deleteUpload(uploadId: string): Promise<void>
+  /** Saves changes to an upload and its readings, and returns it as it is now. Null: it was deleted in the meantime. Fails with isOutdated() when it was changed. */
+  updateUpload(upload: KnownUpload, patch: ObservationPatch): Promise<Observation | null>
+  /** Deletes an upload. One that is gone already is no error. Fails with isOutdated() when it was changed or finished in the meantime. */
+  deleteUpload(upload: KnownUpload): Promise<void>
   /**
    * Deletes an upload that isn't finished. A list may not know yet that it is,
    * so the server is asked first: a finished one keeps its readings, and is
@@ -69,9 +69,10 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
     const reloadIfMine = (id: string) => {
       if (tokenStore.myUploads(allianceId).includes(id)) myUploads.reload()
     }
-    const updateUpload = async (id: string, patch: ObservationPatch) => {
+    const updateUpload = async (upload: KnownUpload, patch: ObservationPatch) => {
+      const { id } = upload
       try {
-        const changed = await change(id, (editToken) => api.updateObservation(id, patch, editToken))
+        const changed = await change(id, (editToken) => api.updateObservation(upload, patch, editToken))
         if (!changed) tokenStore.removeUploads([id])
         return changed
       } finally {
@@ -79,27 +80,29 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
         tellUploadChanged(allianceId)
       }
     }
-    const deleteUpload = async (id: string) => {
+    const deleteUpload = async (upload: KnownUpload) => {
       try {
-        await change(id, (editToken) => api.deleteObservation(id, editToken))
-        tokenStore.removeUploads([id])
+        await change(upload.id, (editToken) => api.deleteObservation(upload, editToken))
+        tokenStore.removeUploads([upload.id])
       } finally {
         tellUploadChanged(allianceId)
       }
     }
-    const cancelUpload = async (id: string) => {
+    const cancelUpload = async (id: string): Promise<Observation | null> => {
       try {
         const upload = await api.getObservation(id)
         if (!isPending(upload)) {
           reloadIfMine(id)
           return upload
         }
+        await deleteUpload(upload)
+        return null
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return null
+        // It was finished in between: the next answer says so.
+        if (isOutdated(error)) return cancelUpload(id)
         throw error
       }
-      await deleteUpload(id)
-      return null
     }
     return { queue, myUploads, pickFiles: () => input.current?.click(), updateUpload, deleteUpload, cancelUpload }
   }, [allianceId, api, queues, tokenStore])

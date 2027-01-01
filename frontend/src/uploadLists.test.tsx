@@ -1,7 +1,7 @@
 // Browsing the alliance's uploads: all of them with their filters, and what each row shows.
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { getResponse, http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createFakeBackend } from './fake/backend'
 import { SEED, SEED_EARLIER, SEED_MEDIA } from './fake/seed'
@@ -315,6 +315,33 @@ test('an upload that was read since the list was loaded is not deleted by Cancel
   expect(await row(BOSTON.file)).toHaveTextContent('It was finished before it could be cancelled.')
   expect(within(await row(BOSTON.file)).queryByRole('button')).not.toBeInTheDocument()
   expect(requests.filter((r) => r.method === 'DELETE')).toEqual([])
+})
+
+test('an upload that is read while it is being cancelled is not deleted', async () => {
+  const backend = createFakeBackend()
+  const upload = backend.state.observations[0]!
+  upload.status = 'queued'
+  // It is finished right after Cancel has seen that it is still waiting.
+  const others = [...backend.handlers]
+  backend.handlers.unshift(
+    http.get(
+      '/api/v1/observations/:oid',
+      async ({ request }) => {
+        const answer = await getResponse(others, request)
+        Object.assign(upload, { status: 'done', version: upload.version + 1 })
+        return answer
+      },
+      { once: true },
+    ),
+  )
+  const { user } = openAsAdmin('/uploads?tab=all', { backend })
+
+  await user.click(within(await row(BOSTON.file)).getByRole('button', { name: `Cancel ${BOSTON.file}` }))
+  await user.click(screen.getByRole('button', { name: 'Cancel the upload' }))
+
+  await waitFor(async () => expect(await row(BOSTON.file)).toHaveTextContent('It was finished before it could be cancelled.'))
+  // The server was asked again, and still had it.
+  expect(await row(BOSTON.file)).toHaveTextContent('Done')
 })
 
 test('files uploaded while the list of all uploads is open appear in it, and the loaded pages stay', async () => {

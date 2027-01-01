@@ -323,6 +323,8 @@ export interface paths {
          *     Changed and added readings get `edited_by` (`admin` or `uploader`)
          *     and `edited_at`. Changing `captured_at` can move all readings of the
          *     observation into another cycle. Affected prices are recalculated.
+         *
+         *     Every change raises the `version` of the observation.
          */
         patch: operations["updateObservation"];
         trace?: never;
@@ -742,6 +744,12 @@ export interface components {
             warnings: number;
         };
         Observation: components["schemas"]["ObservationSummary"] & {
+            /**
+             * @description Goes up with every change, and when the observation is
+             *     finished (`done` or `failed`). Changing and deleting the
+             *     observation need the newest one.
+             */
+            version: number;
             /** @description Set when `status` is `failed`. */
             error?: string | null;
             processing_ms?: number | null;
@@ -1208,6 +1216,11 @@ export interface components {
     };
     parameters: {
         ObservationId: components["schemas"]["Ulid"];
+        /**
+         * @description The `version` of the observation that the change is based on. If it
+         *     isn't the newest one any more, the change is refused with `409`.
+         */
+        ObservationVersion: number;
         /** @description The `id` that `POST /uploads/chunked` answered with. */
         ChunkedUploadId: components["schemas"]["Ulid"];
         Cursor: string;
@@ -1600,7 +1613,13 @@ export interface operations {
     };
     deleteObservation: {
         parameters: {
-            query?: never;
+            query: {
+                /**
+                 * @description The `version` of the observation that the change is based on. If it
+                 *     isn't the newest one any more, the change is refused with `409`.
+                 */
+                version: components["parameters"]["ObservationVersion"];
+            };
             header?: never;
             path: {
                 oid: components["parameters"]["ObservationId"];
@@ -1620,11 +1639,30 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description `version` isn't the newest one, type `/problems/outdated-version`:
+             *     somebody has changed the observation, or it was finished
+             *     meanwhile. Nothing was deleted.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     updateObservation: {
         parameters: {
-            query?: never;
+            query: {
+                /**
+                 * @description The `version` of the observation that the change is based on. If it
+                 *     isn't the newest one any more, the change is refused with `409`.
+                 */
+                version: components["parameters"]["ObservationVersion"];
+            };
             header?: never;
             path: {
                 oid: components["parameters"]["ObservationId"];
@@ -1671,7 +1709,13 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The observation is still `queued` or `processing`. */
+            /**
+             * @description Nothing was changed. By `type`:
+             *     - `/problems/outdated-version`: `version` isn't the newest one.
+             *       Load the observation again to see what is different.
+             *     - `/problems/conflict`: the observation is still `queued` or
+             *       `processing`.
+             */
             409: {
                 headers: {
                     [name: string]: unknown;

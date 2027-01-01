@@ -1,12 +1,14 @@
 import { memo, useId } from 'react'
 import type { Reading } from '../api/types'
 import { changeReading, inputOf, type ReadingInput, type ReadingProblems } from '../lib/draft'
+import { wishFor, type Mine } from '../lib/merge'
 import { readingTitle, readingValues } from '../lib/readings'
 import type { UploadEditor } from '../uploads/useUploadEditor'
 import { Button } from './Button'
 import { ConfirmButton, ConfirmHint, type Confirmation } from './ConfirmReading'
 import { ErrorText } from './ErrorText'
 import { FrameTimes, type OpenFrame } from './FrameTimes'
+import { MyVersion } from './MyVersion'
 import cardStyles from './ReadingCard.module.scss'
 import { ReadingInputs } from './ReadingInputs'
 import { ReadingBadges, ReadingWarnings } from './ReadingState'
@@ -22,6 +24,11 @@ interface ReadingEditorProps {
   deleted: boolean
   /** With it, there is a button to confirm the reading. */
   confirmation?: Confirmation
+  /** Someone else changed it since the page was loaded. */
+  meanwhile?: boolean
+  /** What one had wanted for it oneself. */
+  mine?: Mine
+  onUseMine: (readingId: string) => void
   problems: ReadingProblems | undefined
   /** Its name was clicked. */
   onSelect: (readingId: string) => void
@@ -49,6 +56,9 @@ export const ReadingEditor = memo(function ReadingEditor({
   changed,
   deleted,
   confirmation,
+  meanwhile,
+  mine,
+  onUseMine,
   problems,
   onSelect,
   onFocus,
@@ -88,7 +98,8 @@ export const ReadingEditor = memo(function ReadingEditor({
         </p>
       ) : (
         <>
-          <ReadingBadges reading={reading} />
+          <ReadingBadges reading={reading} meanwhile={meanwhile} />
+          {mine && <MyVersion wish={wishFor(reading, mine)} onUse={() => onUseMine(reading.id)} />}
           {confirmation === 'made' && <ConfirmHint />}
           <ReadingInputs
             input={{ ...inputOf(reading), ...changed }}

@@ -52,6 +52,17 @@ export function changeReading(draft: Draft, reading: Reading, field: ReadingFiel
   return { ...draft, changed: Object.keys(changes).length > 0 ? { ...others, [reading.id]: changes } : others }
 }
 
+/** Enters several values at once, instead of those entered before. They are taken as they are. */
+export function enterReading(draft: Draft, reading: Reading, values: Partial<ReadingInput>): Draft {
+  const { [reading.id]: _, ...changed } = draft.changed
+  const kept = { ...draft, changed }
+  return READING_FIELDS.reduce((d, { key }) => {
+    const value = values[key]
+    if (value === undefined || value === inputOf(reading)[key]) return d
+    return { ...d, changed: { ...d.changed, [reading.id]: { ...d.changed[reading.id], [key]: value } } }
+  }, kept)
+}
+
 export const confirmReading = (draft: Draft, reading: Reading): Draft => ({
   ...draft,
   confirmed: { ...draft.confirmed, [reading.id]: inputOf(reading) },
@@ -82,7 +93,7 @@ export const changeCapturedAt = (draft: Draft, { captured_at }: Observation, val
 })
 
 /** The readings to update, with the values to send: all of a confirmed one, but only the changed ones of another. One that is to be deleted needs no update. */
-const updates = ({ changed, confirmed, deleted }: Draft): [string, Partial<ReadingInput>][] =>
+export const updates = ({ changed, confirmed, deleted }: Draft): [string, Partial<ReadingInput>][] =>
   Object.entries({ ...confirmed, ...changed }).filter(([id]) => !deleted.includes(id))
 
 /** How many changes a draft has. A reading counts once, however many of its fields were changed. */
@@ -95,12 +106,6 @@ export function cycleMove({ capturedAt }: Draft, { captured_at, uploaded_at }: O
   // The server refuses a time after the upload.
   if (Number.isNaN(time) || time > Date.parse(uploaded_at) || inSameCycle(time, Date.parse(captured_at))) return null
   return inSameCycle(time, Date.now()) ? 'current' : 'earlier'
-}
-
-/** Whether someone changed an upload between two answers. Every change of a reading gives it a new time. */
-export function wasEdited(before: Observation, after: Observation): boolean {
-  const edits = ({ captured_at, readings }: Observation) => JSON.stringify([captured_at, readings.map((r) => [r.id, r.edited_at ?? null])])
-  return edits(before) !== edits(after)
 }
 
 /** What is wrong with a reading: with one of its fields, or (`reading`) with all of it. */

@@ -185,7 +185,8 @@ the user navigates. Pages use it through `useUploads()`.
   an upload of this device finished. Only this device's uploads are followed in it.
   What other members do shows when a list is opened again.
 - **Cancel** asks for the upload's status first: a list may be out of date, and
-  deleting a finished upload would delete its readings.
+  deleting a finished upload would delete its readings. If it is finished right
+  after that, the server refuses to delete it, and Cancel asks again.
 - **`mayEditAs(id)`** tells whether this device may change an upload: as its
   uploader ("Yours"), or else as an admin ("Editable").
 
@@ -277,10 +278,20 @@ reading's card, where they stay in view while the list scrolls.
 - **Errors** of a `400` or `422` go to their field by their pointer, through the
   order of the entries that were sent. Only missing values are checked before
   sending: the rules are the server's.
-- **Without an answer** to the `PATCH`, the changes may have been saved. The next
-  Save loads the upload first, and sends them only when nobody changed it, so
-  that no reading is added twice.
-- **A `409`** drops the draft, because the readings will be other ones.
+- **Saving sends the `version`** of the upload that the changes were made on, also
+  when the page has loaded a newer one since. Deleting sends the one that the question
+  was about. When someone else changed it meanwhile, the server refuses with a `409`
+  (`isOutdated()` in `src/api/client.ts`). The page then loads the upload again, and
+  `merge()` in `src/lib/merge.ts` brings the draft to the new state. A toast says what
+  is different, with "Save again" if changes are left. Nothing is sent by itself.
+- **"Changed meanwhile"** marks what someone else changed, until the page is left or
+  loaded again. Where both changed the same reading, whichever of its fields, the
+  saved state is shown. A note says what one had wanted, and "Use mine" puts that
+  into the draft again. Where both did the same, it counts as saved.
+- **Without an answer** to the `PATCH`, the changes may have been saved. Saving again
+  is safe: if they arrived, the version is outdated, and the merge finds them saved.
+- **Any other `409`** means that the upload is being processed again. It drops the
+  draft, because the readings will be other ones.
 - **The warning about another price cycle** needs the reset times, which the API
   doesn't have. `src/lib/cycles.ts` repeats the server's default of
   `PRICE_RESET_TIMES_UTC`, so change both. "Needs review" uses them too, to load
@@ -443,7 +454,7 @@ git config core.hooksPath .githooks
 - `src/pages/`: one component per page.
 - `src/components/`: the shared components.
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
-  draft of an upload's changes, the URL state of the market, uploads, routes and map pages,
+  draft of an upload's changes and its merge with those of others, the URL state of the market, uploads, routes and map pages,
   the map's cities and viewport, a route's cargo, arcs and view on it, and hooks for loading data.
 - `src/uploads/`: sending files, following this device's uploads, loading lists and
   those that need a review, loading one and editing it, what the tabs tell each other about them, and how each status is shown.

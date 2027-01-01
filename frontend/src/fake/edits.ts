@@ -184,5 +184,6 @@ export function editObservation(obs: StoredObservation, body: unknown, editor: E
     }
   }
   if (patch.captured_at !== undefined) obs.captured_at = new Date(patch.captured_at).toISOString()
+  obs.version++
   return { status: 200 }
 }

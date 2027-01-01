@@ -28,6 +28,9 @@ const get = (path: string, token: string | null = SEED.memberToken, init: Reques
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
   })
 
+/** Where an observation is changed or deleted by someone who knows its newest version. */
+const changePath = (id: string | undefined) => `/observations/${id}?version=${backend.state.observations.find((o) => o.id === id)?.version ?? 1}`
+
 /** A JPEG's size in pixels, from the header of its frame. */
 function jpegSize(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset)
@@ -161,7 +164,7 @@ describe('rotating the links', () => {
 
     const list = (await (await get('/observations', admin_url.split('#')[1])).json()) as ObservationList
     expect(list.observations).toHaveLength(SEEDED_IDS.length)
-    expect((await get(`/observations/${seededId(0)}`, 'uwe_first', { method: 'DELETE' })).status).toBe(204)
+    expect((await get(changePath(seededId(0)), 'uwe_first', { method: 'DELETE' })).status).toBe(204)
     expect((await get('/alliances', SEED.secondMemberToken)).status).toBe(200)
   })
 
@@ -181,7 +184,7 @@ describe('deleting an alliance', () => {
     expect((await remove(SEED.adminToken)).status).toBe(204)
 
     for (const token of [SEED.memberToken, SEED.adminToken]) expect((await get('/alliances', token)).status).toBe(401)
-    expect((await get(`/observations/${seededId(0)}`, 'uwe_first', { method: 'DELETE' })).status).toBe(401)
+    expect((await get(changePath(seededId(0)), 'uwe_first', { method: 'DELETE' })).status).toBe(401)
     expect((await get('/alliances', SEED.secondMemberToken)).status).toBe(200)
   })
 
@@ -325,7 +328,7 @@ describe('observations', () => {
 
   test('a cursor still leads to the next page when the upload it came from is gone', async () => {
     const { next_cursor } = await list('?limit=5')
-    await get(`/observations/${seededId(4)}`, SEED.adminToken, { method: 'DELETE' })
+    await get(changePath(seededId(4)), SEED.adminToken, { method: 'DELETE' })
     expect(ids(await list(`?limit=5&cursor=${next_cursor}`))).toEqual([...[3, 2, 1, 0].map(seededId), SEED_EARLIER.id])
   })
 
@@ -357,7 +360,7 @@ describe('observations', () => {
 
   test('an upload needs a review until each of its disagreements and rejected readings was edited', async () => {
     const edit = async (token: string, id: string, readings: object[]) => {
-      const response = await get(`/observations/${id}`, token, { method: 'PATCH', body: JSON.stringify({ readings }) })
+      const response = await get(changePath(id), token, { method: 'PATCH', body: JSON.stringify({ readings }) })
       expect(response.status).toBe(200)
       return (await response.json()) as Observation
     }
@@ -383,7 +386,7 @@ describe('observations', () => {
     const { id, city, item, price, price_pct, stock } = await pearlsOf(seededId(1))
     const same = { id, city: city!.value, item: item!.value, price: price!.value, price_pct: price_pct!.value, stock: stock?.value ?? null }
 
-    const response = await get(`/observations/${seededId(1)}`, 'uwe_second', { method: 'PATCH', body: JSON.stringify({ readings: [same] }) })
+    const response = await get(changePath(seededId(1)), 'uwe_second', { method: 'PATCH', body: JSON.stringify({ readings: [same] }) })
 
     expect(response.status).toBe(200)
     expect(await pearlsOf(seededId(1))).toMatchObject({ status: 'current', edited_by: 'uploader', edited_at: expect.any(String), price, price_pct })
@@ -498,7 +501,7 @@ describe('uploads', () => {
   const accepted = async (files: File[], token?: string) => (await upload(files, token)).body as UploadResult
 
   const observation = async (id: string) => (await (await get(`/observations/${id}`)).json()) as Observation
-  const remove = (id: string, token: string) => get(`/observations/${id}`, token, { method: 'DELETE' })
+  const remove = (id: string, token: string) => get(changePath(id), token, { method: 'DELETE' })
 
   test('new files become queued observations, covered by one edit token', async () => {
     const { status, body } = await upload([pngFile('a.png'), mp4File('b.mp4')])
@@ -682,8 +685,7 @@ describe('uploads in chunks', () => {
     const again = await completed()
 
     expect(again.observations).toEqual(first.observations)
-    const path = `/observations/${first.observations[0]!.id}`
-    const remove = async (token: string) => (await get(path, token, { method: 'DELETE' })).status
+    const remove = async (token: string) => (await get(changePath(first.observations[0]!.id), token, { method: 'DELETE' })).status
     expect(await remove(first.edit_token!)).toBe(401)
     // It isn't unfinished any more.
     expect((await send(id, 1, file, 0, 40)).status).toBe(404)
@@ -715,7 +717,7 @@ describe('uploads in chunks', () => {
     const { id } = await started(file)
     await send(id, 1, file, 0)
     const { edit_token, observations } = (await (await complete(id)).json()) as UploadResult
-    expect((await get(`/observations/${observations[0]!.id}`, edit_token, { method: 'DELETE' })).status).toBe(204)
+    expect((await get(changePath(observations[0]!.id), edit_token, { method: 'DELETE' })).status).toBe(204)
     expect((await complete(id)).status).toBe(404)
   })
 
@@ -843,7 +845,7 @@ describe('editing an observation', () => {
     backend.state.tokens.set(EDIT_TOKEN, { allianceId: SEED.alliance.id, role: 'edit', covers: [seededId(0)] })
   })
   const patch = (body: unknown, { token = EDIT_TOKEN, id = seededId(0) } = {}) =>
-    get(`/observations/${id}`, token, { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
+    get(changePath(id), token, { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
   const edited = async (...args: Parameters<typeof patch>) => {
     const response = await patch(...args)
     expect(response.status).toBe(200)
@@ -907,6 +909,22 @@ describe('editing an observation', () => {
     expect((await patch(change, { token: SEED.memberToken })).status).toBe(403)
     expect((await patch(change, { id: seededId(1) })).status).toBe(403)
     expect((await patch(change, { token: SEED.secondAdminToken })).status).toBe(404)
+  })
+
+  test('a change and a deletion need the newest version, which goes up with every change', async () => {
+    const at = (version: string, method: string) =>
+      get(`/observations/${seededId(0)}${version}`, EDIT_TOKEN, { method, body: method === 'PATCH' ? JSON.stringify({ readings: [{ id: 'r_01', stock: 7 }] }) : undefined })
+    const { version } = await edited({ readings: [{ id: 'r_01', stock: 5 }] })
+
+    for (const method of ['PATCH', 'DELETE']) {
+      const outdated = await at(`?version=${version - 1}`, method)
+      expect(outdated.status).toBe(409)
+      expect(await outdated.json()).toMatchObject({ type: '/problems/outdated-version' })
+      expect((await at('', method)).status).toBe(400)
+    }
+
+    expect((await (await at(`?version=${version}`, 'PATCH')).json()).version).toBe(version + 1)
+    expect((await at(`?version=${version + 1}`, 'DELETE')).status).toBe(204)
   })
 
   test.each(['queued', 'processing'] as const)('while it is %s, it is a 409', async (status) => {

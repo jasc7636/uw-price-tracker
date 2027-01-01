@@ -37,7 +37,7 @@ func (s *Server) UpdateObservation(ctx context.Context, req api.UpdateObservatio
 		editor = observations.EditorUploader
 	}
 	at := s.now().UTC().Truncate(time.Microsecond)
-	err := s.observations.Edit(ctx, p.AllianceID, req.Oid, p.EditToken, editor, at, change)
+	err := s.observations.Edit(ctx, p.AllianceID, req.Oid, req.Params.Version, p.EditToken, editor, at, change)
 	var o api.Observation
 	if err == nil {
 		o, err = s.observation(ctx, p.AllianceID, req.Oid) // ErrNotFound when deleted meanwhile
@@ -61,6 +61,8 @@ func (s *Server) UpdateObservation(ctx context.Context, req api.UpdateObservatio
 		return api.UpdateObservation403ApplicationProblemPlusJSONResponse{
 			ForbiddenApplicationProblemPlusJSONResponse: api.ForbiddenApplicationProblemPlusJSONResponse(notCovered()),
 		}, nil
+	case errors.Is(err, observations.ErrOutdated):
+		return api.UpdateObservation409ApplicationProblemPlusJSONResponse(outdatedVersion()), nil
 	case errors.Is(err, observations.ErrBusy):
 		return api.UpdateObservation409ApplicationProblemPlusJSONResponse(newProblem(http.StatusConflict, problemConflict,
 			"The observation is still queued or being processed; edit it once it is done.")), nil
@@ -77,7 +79,7 @@ func (s *Server) DeleteObservation(ctx context.Context, req api.DeleteObservatio
 	if !ok {
 		return nil, errors.New("DeleteObservation without a principal")
 	}
-	err := s.deleteObservation(ctx, p.AllianceID, req.Oid, p.EditToken)
+	err := s.deleteObservation(ctx, p.AllianceID, req.Oid, &req.Params.Version, p.EditToken)
 	switch {
 	case errors.Is(err, observations.ErrNotFound):
 		return api.DeleteObservation404ApplicationProblemPlusJSONResponse{
@@ -87,6 +89,8 @@ func (s *Server) DeleteObservation(ctx context.Context, req api.DeleteObservatio
 		return api.DeleteObservation403ApplicationProblemPlusJSONResponse{
 			ForbiddenApplicationProblemPlusJSONResponse: api.ForbiddenApplicationProblemPlusJSONResponse(notCovered()),
 		}, nil
+	case errors.Is(err, observations.ErrOutdated):
+		return api.DeleteObservation409ApplicationProblemPlusJSONResponse(outdatedVersion()), nil
 	case err != nil:
 		return nil, err
 	}
@@ -95,9 +99,10 @@ func (s *Server) DeleteObservation(ctx context.Context, req api.DeleteObservatio
 
 // deleteObservation removes an observation with its readings, then its media
 // file and its pictures. Files that can't be removed are left to the media
-// cleanup. editToken and the errors are those of observations.Store.Delete.
-func (s *Server) deleteObservation(ctx context.Context, allianceID, id string, editToken int64) error {
-	path, err := s.observations.Delete(ctx, allianceID, id, editToken)
+// cleanup. version, editToken and the errors are those of
+// observations.Store.Delete.
+func (s *Server) deleteObservation(ctx context.Context, allianceID, id string, version *int, editToken int64) error {
+	path, err := s.observations.Delete(ctx, allianceID, id, version, editToken)
 	if err != nil {
 		return err
 	}
@@ -118,6 +123,13 @@ func (s *Server) deleteObservation(ctx context.Context, allianceID, id string, e
 // doesn't have.
 func observationNotFound() api.Problem {
 	return newProblem(http.StatusNotFound, problemNotFound, "The alliance has no such observation.")
+}
+
+// outdatedVersion is the problem for a change or deletion based on a version
+// that isn't the newest one.
+func outdatedVersion() api.Problem {
+	return newProblem(http.StatusConflict, problemOutdatedVersion,
+		"The observation was changed or finished meanwhile; nothing was done. Load it again.")
 }
 
 // notCovered is the problem for an edit token used on an observation of

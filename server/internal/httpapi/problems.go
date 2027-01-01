@@ -20,6 +20,7 @@ const (
 	problemMethodNotAllowed    = "/problems/method-not-allowed"
 	problemValidation          = "/problems/validation"
 	problemConflict            = "/problems/conflict"
+	problemOutdatedVersion     = "/problems/outdated-version"
 	problemUnsupportedMedia    = "/problems/unsupported-media-type"
 	problemTooLarge            = "/problems/payload-too-large"
 	problemQueueFull           = "/problems/queue-full"
@@ -32,7 +33,7 @@ const (
 // problemTypes are all of them, for the counter of problems.
 var problemTypes = []string{
 	problemBadRequest, problemUnauthorized, problemForbidden, problemNotFound, problemMethodNotAllowed,
-	problemValidation, problemConflict, problemUnsupportedMedia, problemTooLarge, problemQueueFull,
+	problemValidation, problemConflict, problemOutdatedVersion, problemUnsupportedMedia, problemTooLarge, problemQueueFull,
 	problemRangeNotSatisfiable, problemPreconditionFailed, problemTooManyRequests, problemInternal,
 }
 

@@ -155,12 +155,17 @@ export function createFakeBackend({ clock = createClock(), loadMedia = noBytes, 
   const findObservation = (principal: Principal, id: Params[string]) =>
     state.observations.find((o) => o.id === id && o.allianceId === principal.allianceId)
 
-  /** The observation, if the caller may change it; else the error response. */
-  function findEditable(principal: Principal, id: Params[string]): StoredObservation | Response {
+  /** The observation, if the caller may change it and knows its newest version; else the error response. */
+  function findEditable(principal: Principal, id: Params[string], request: Request): StoredObservation | Response {
     const obs = findObservation(principal, id)
     if (!obs) return problem(404, 'not-found', 'The alliance has no such observation.')
     if (principal.role === 'edit' && !principal.covers?.includes(obs.id)) {
       return problem(403, 'forbidden', 'This edit token covers only the observations of the upload it came with.')
+    }
+    const version = new URL(request.url).searchParams.get('version')
+    if (!version || !/^-?\d+$/.test(version)) return problem(400, 'bad-request', 'The parameter version must be a whole number.')
+    if (Number(version) !== obs.version) {
+      return problem(409, 'outdated-version', 'The observation was changed or finished meanwhile; nothing was done. Load it again.')
     }
     return obs
   }
@@ -279,7 +284,7 @@ export function createFakeBackend({ clock = createClock(), loadMedia = noBytes, 
     http.patch(
       `${API}/observations/:oid`,
       allow(['admin', 'edit'], async ({ request, params, principal }) => {
-        const obs = findEditable(principal, params.oid)
+        const obs = findEditable(principal, params.oid, request)
         if (obs instanceof Response) return obs
         const body: unknown = await request.json().catch(() => null)
         const answer = editObservation(obs, body, principal.role === 'edit' ? 'uploader' : 'admin', clock.now())
@@ -290,8 +295,8 @@ export function createFakeBackend({ clock = createClock(), loadMedia = noBytes, 
 
     http.delete(
       `${API}/observations/:oid`,
-      allow(['admin', 'edit'], ({ params, principal }) => {
-        const obs = findEditable(principal, params.oid)
+      allow(['admin', 'edit'], ({ request, params, principal }) => {
+        const obs = findEditable(principal, params.oid, request)
         if (obs instanceof Response) return obs
         deleteObservation(state, obs.id)
         return new HttpResponse(null, { status: 204 })

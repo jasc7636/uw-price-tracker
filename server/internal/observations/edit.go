@@ -15,6 +15,9 @@ import (
 var (
 	// ErrForbidden means the edit token doesn't cover the observation.
 	ErrForbidden = errors.New("the edit token doesn't cover this observation")
+	// ErrOutdated means the observation has another version than the one a
+	// change is based on.
+	ErrOutdated = errors.New("the observation has a newer version")
 	// ErrBusy means the observation is queued or in processing, so the
 	// worker would overwrite an edit.
 	ErrBusy = errors.New("the observation is still being processed")
@@ -70,16 +73,22 @@ func (e *InvalidError) Error() string {
 }
 
 // Edit applies a change to the alliance's observation id as editor at time
-// at, all or nothing. With an edit token (editToken > 0) the observation
-// must be one the token covers.
+// at, all or nothing, and raises its version. version is the one the change is
+// based on. With an edit token (editToken > 0) the observation must be one the
+// token covers.
 //
-// Errors: ErrNotFound, ErrForbidden, ErrBusy while the observation is
-// queued or processing, *InvalidError when a value fails the rules.
-func (s *Store) Edit(ctx context.Context, allianceID, id string, editToken int64, editor string, at time.Time, c Change) error {
+// Errors: ErrNotFound, ErrForbidden, ErrOutdated when version isn't the newest
+// one, ErrBusy while the observation is queued or processing, *InvalidError
+// when a value fails the rules.
+func (s *Store) Edit(ctx context.Context, allianceID, id string, version int, editToken int64, editor string, at time.Time, c Change) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		o, err := lockCovered(ctx, tx, allianceID, id, editToken)
 		if err != nil {
 			return err
+		}
+		// The row stays locked until the commit, so the version can't change any more.
+		if o.version != version {
+			return ErrOutdated
 		}
 		if o.status == "queued" || o.status == "processing" {
 			return ErrBusy
@@ -137,9 +146,9 @@ func (s *Store) Edit(ctx context.Context, allianceID, id string, editToken int64
 			}
 		}
 		if _, err := tx.Exec(ctx,
-			"UPDATE observations SET added_readings = $2 WHERE id = $1", id, added,
+			"UPDATE observations SET added_readings = $2, version = version + 1 WHERE id = $1", id, added,
 		); err != nil {
-			return fmt.Errorf("counting the added readings of %s: %w", id, err)
+			return fmt.Errorf("raising the version of %s: %w", id, err)
 		}
 		return nil
 	})
@@ -221,6 +230,7 @@ func (f Fields) sets(field string) bool {
 
 // locked is the row of an observation locked for a change.
 type locked struct {
+	version       int
 	status        string
 	editToken     *int64
 	uploadedAt    time.Time
@@ -234,9 +244,9 @@ type locked struct {
 func lockCovered(ctx context.Context, tx pgx.Tx, allianceID, id string, editToken int64) (locked, error) {
 	var o locked
 	err := tx.QueryRow(ctx, `
-		SELECT status, edit_token_id, uploaded_at, added_readings, media_path FROM observations
+		SELECT version, status, edit_token_id, uploaded_at, added_readings, media_path FROM observations
 		WHERE id = $1 AND alliance_id = $2 FOR UPDATE`, id, allianceID,
-	).Scan(&o.status, &o.editToken, &o.uploadedAt, &o.addedReadings, &o.mediaPath)
+	).Scan(&o.version, &o.status, &o.editToken, &o.uploadedAt, &o.addedReadings, &o.mediaPath)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return locked{}, ErrNotFound
 	}
@@ -298,12 +308,14 @@ func loadValues(ctx context.Context, tx pgx.Tx, observationID string) (map[strin
 // Delete removes the alliance's observation id with its readings and job,
 // also while it is queued or processing (the worker's complete_job then
 // finds the job gone and does nothing), and returns the path of its media file (empty when it has none), which
-// the caller deletes after this commit. With an edit token (editToken > 0)
-// the observation must be one the token covers. An edit token none of
-// whose observations is left is removed too.
+// the caller deletes after this commit. version is the one that whoever
+// deletes it knows; nil deletes any. With an edit token (editToken > 0) the
+// observation must be one the token covers. An edit token none of whose
+// observations is left is removed too.
 //
-// Errors: ErrNotFound, ErrForbidden.
-func (s *Store) Delete(ctx context.Context, allianceID, id string, editToken int64) (string, error) {
+// Errors: ErrNotFound, ErrForbidden, ErrOutdated when version isn't the newest
+// one.
+func (s *Store) Delete(ctx context.Context, allianceID, id string, version *int, editToken int64) (string, error) {
 	var mediaPath *string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The queue functions lock a job before its observation. The other way
@@ -314,6 +326,9 @@ func (s *Store) Delete(ctx context.Context, allianceID, id string, editToken int
 		o, err := lockCovered(ctx, tx, allianceID, id, editToken)
 		if err != nil {
 			return err
+		}
+		if version != nil && o.version != *version {
+			return ErrOutdated
 		}
 		mediaPath = o.mediaPath
 		if _, err := tx.Exec(ctx, "DELETE FROM observations WHERE id = $1", id); err != nil {

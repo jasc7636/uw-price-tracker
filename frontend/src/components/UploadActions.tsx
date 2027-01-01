@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useLocation } from 'wouter'
+import { isOutdated } from '../api/client'
 import type { Observation } from '../api/types'
 import { isPending } from '../uploads/myUploads'
 import { useUploads } from '../uploads/UploadsProvider'
@@ -14,37 +15,43 @@ interface DeleteUploadProps {
   /** It can't be deleted now: there are changes that aren't saved. */
   disabled: boolean
   onFailed: (failed: boolean) => void
+  /** It wasn't deleted, because it was changed or finished since the question. `asked`: the upload as it was then. */
+  onOutdated: (asked: Observation) => Promise<void>
 }
 
 /** Deletes the upload after a confirm, and leads to the list. It goes next to the title. */
-export function DeleteUpload({ upload: { id, file_name }, disabled, onFailed }: DeleteUploadProps) {
+export function DeleteUpload({ upload, disabled, onFailed, onOutdated }: DeleteUploadProps) {
   const { deleteUpload } = useUploads()
   const [, navigate] = useLocation()
-  const [step, setStep] = useState<'idle' | 'asking' | 'deleting'>('idle')
+  const [deleting, setDeleting] = useState(false)
+  /** The upload that the question is about. The page may learn meanwhile that it is another one now. */
+  const [asked, setAsked] = useState<Observation | null>(null)
 
-  const remove = async () => {
+  const remove = async (asked: Observation) => {
     const page = location.pathname
-    setStep('deleting')
+    setAsked(null)
+    setDeleting(true)
     onFailed(false)
     try {
-      await deleteUpload(id)
+      await deleteUpload(asked)
       // The user may be elsewhere by now. Otherwise Back must not lead to an upload that is gone.
       if (location.pathname === page) navigate('/uploads', { replace: true })
-    } catch {
-      onFailed(true)
-      setStep('idle')
+    } catch (reason) {
+      if (isOutdated(reason)) await onOutdated(asked).catch(() => onFailed(true))
+      else onFailed(true)
+      setDeleting(false)
     }
   }
 
   return (
     <>
-      <Button variant="danger" icon="trash" aria-label="Delete upload" disabled={disabled || step === 'deleting'} onClick={() => setStep('asking')}>
+      <Button variant="danger" icon="trash" aria-label="Delete upload" disabled={disabled || deleting} onClick={() => setAsked(upload)}>
         {/* A phone needs the room for the file name. */}
         <span className={styles.deleteLabel}>Delete upload</span>
       </Button>
-      {step === 'asking' && (
-        <ConfirmDialog title="Delete this upload?" confirmLabel="Delete" danger onConfirm={() => void remove()} onCancel={() => setStep('idle')}>
-          {file_name} and all its readings are deleted for the whole alliance. This can't be undone.
+      {asked && (
+        <ConfirmDialog title="Delete this upload?" confirmLabel="Delete" danger onConfirm={() => void remove(asked)} onCancel={() => setAsked(null)}>
+          {asked.file_name} and all its readings are deleted for the whole alliance. This can't be undone.
         </ConfirmDialog>
       )}
     </>

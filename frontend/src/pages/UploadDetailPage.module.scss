@@ -26,6 +26,16 @@
   font-weight: $weight-bold;
 }
 
+.changedTime {
+  @include surface;
+  @include text-body($font-size-sm);
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2 $space-3;
+  padding: $space-3 $space-4;
+}
+
 .columns {
   align-items: start;
   display: grid;

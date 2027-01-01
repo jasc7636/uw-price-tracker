@@ -45,6 +45,7 @@ func (s *Server) observation(ctx context.Context, allianceID, id string) (api.Ob
 	summary := apiSummary(o.Summary)
 	out := api.Observation{
 		Id:           summary.Id,
+		Version:      o.Version,
 		Kind:         api.ObservationKind(summary.Kind),
 		Status:       summary.Status,
 		FileName:     summary.FileName,

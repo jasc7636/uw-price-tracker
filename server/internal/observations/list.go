@@ -23,7 +23,9 @@ type Cycle struct {
 
 // Summary is a stored observation with its reading counts.
 type Summary struct {
-	ID           string
+	ID string
+	// Version goes up with every edit, and when the observation is finished.
+	Version      int
 	Kind         string
 	Status       string
 	FileName     string
@@ -231,7 +233,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		where = append(where, "(o.captured_at, o.id) < ("+arg(after.CapturedAt)+"::timestamptz, "+arg(after.ID)+"::text)")
 	}
 	sql += `
-		SELECT o.id, o.kind, o.status, o.file_name, o.uploaded_at, o.captured_at,
+		SELECT o.id, o.version, o.kind, o.status, o.file_name, o.uploaded_at, o.captured_at,
 		       ` + inCurrentCycle + `,
 		       o.language, o.screens, o.cities, o.error, o.processing_ms,
 		       o.media_path IS NOT NULL AND o.media_deleted_at IS NULL,
@@ -268,7 +270,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Summary, error) {
 		var o Summary
 		c := &o.Counts
-		err := row.Scan(&o.ID, &o.Kind, &o.Status, &o.FileName, &o.UploadedAt, &o.CapturedAt, &o.CurrentCycle,
+		err := row.Scan(&o.ID, &o.Version, &o.Kind, &o.Status, &o.FileName, &o.UploadedAt, &o.CapturedAt, &o.CurrentCycle,
 			&o.Language, &o.Screens, &o.Cities, &o.Error, &o.ProcessingMs, &o.MediaAvailable, &o.FirstFrameMs,
 			&c.Readings, &c.Current, &c.Conflict, &c.Rejected, &c.Expired, &c.Warnings, &o.EditedBy)
 		o.UploadedAt, o.CapturedAt = o.UploadedAt.UTC(), o.CapturedAt.UTC()
@@ -286,7 +288,9 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 }
 
 // Get returns the observation id of the alliance with its readings, or
-// ErrNotFound. Reading statuses are calculated against cycle.
+// ErrNotFound. Reading statuses are calculated against cycle. When it is
+// edited at the same time, the readings may be newer than the version, but
+// never older: the version is loaded first.
 func (s *Store) Get(ctx context.Context, allianceID, id string, cycle Cycle) (Observation, error) {
 	list, _, err := s.List(ctx, allianceID, cycle, Filter{IDs: []string{id}}, nil, 1)
 	if err != nil {

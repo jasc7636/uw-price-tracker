@@ -1,0 +1,26 @@
+@use '@/styles' as *;
+
+.toast {
+  @include surface(raised);
+  @include text-body($font-size-sm);
+  align-items: start;
+  border-color: $color-accent;
+  display: flex;
+  gap: $space-3;
+  left: 50%;
+  max-width: $sheet-width;
+  padding: $space-3 $space-4;
+  position: fixed;
+  top: calc(#{$header-height} + #{$space-3});
+  transform: translateX(-50%);
+  width: calc(100% - #{$space-8});
+  z-index: $z-toast;
+}
+
+.message {
+  align-items: start;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-2;
+}

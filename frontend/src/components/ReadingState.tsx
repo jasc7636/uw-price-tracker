@@ -11,10 +11,18 @@ const REASON: Record<string, string> = {
   implausible: 'implausible values',
 }
 
-/** Whether a reading counts, who changed it, and whether its card was cut off. */
-export function ReadingBadges({ reading }: { reading: Reading }) {
+/** Marks what someone else changed since the page was loaded. */
+export const ChangedMeanwhile = () => (
+  <Badge tone="accent" icon="info">
+    Changed meanwhile
+  </Badge>
+)
+
+/** Whether a reading counts, who changed it, and whether its card was cut off. `meanwhile`: someone changed it since the page was loaded. */
+export function ReadingBadges({ reading, meanwhile = false }: { reading: Reading; meanwhile?: boolean }) {
   return (
     <div className={styles.badges}>
+      {meanwhile && <ChangedMeanwhile />}
       {reading.status === 'current' && (
         <Badge tone="ok" icon="check">
           Agrees with the price

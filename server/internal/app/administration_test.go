@@ -134,7 +134,7 @@ func TestDeletingAnAllianceRemovesAllItsData(t *testing.T) {
 	t.Run("its tokens are unknown", func(t *testing.T) {
 		h.wantUnknown(a.adminToken(), request{method: "GET", path: "/alliances"})
 		h.wantUnknown(a.memberToken(), request{method: "GET", path: "/alliances"})
-		h.wantUnknown(editToken, request{method: "DELETE", path: "/observations/" + done})
+		h.wantUnknown(editToken, request{method: "DELETE", path: h.changePath(done)})
 	})
 	t.Run("the database holds nothing of it", func(t *testing.T) {
 		dump := h.dumpDatabase()

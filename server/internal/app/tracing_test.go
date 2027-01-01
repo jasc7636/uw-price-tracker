@@ -283,7 +283,7 @@ func TestTelemetryHasNoPersonalData(t *testing.T) {
 	requests := append(requestsWithTokens(a.adminToken(), a.memberToken()),
 		request{method: "GET", path: "/observations/" + id + "/media?token=" + a.memberToken()},
 		request{method: "GET", path: "/observations?city=" + city, bearer: a.memberToken()},
-		request{method: "DELETE", path: "/observations/" + id, bearer: edit},
+		request{method: "DELETE", path: h.changePath(id), bearer: edit},
 	)
 	for _, r := range requests {
 		r.remoteAddr = address + ":4711"

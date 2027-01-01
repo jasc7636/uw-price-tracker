@@ -107,6 +107,8 @@ export function seed(now: Date): State {
     const uploadedAt = new Date(Math.min(capturedAt.getTime() + 95_000, now.getTime()))
     return {
       id: source.id,
+      // It was queued as version 1.
+      version: 2,
       allianceId: SEED.alliance.id,
       kind,
       status: 'done',

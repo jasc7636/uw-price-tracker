@@ -30,6 +30,8 @@ export type StoredReading = Omit<Reading, 'status'> & { rejected: boolean }
 
 export interface StoredObservation {
   id: string
+  /** Goes up with every edit, and when the worker is done. */
+  version: number
   allianceId: string
   kind: 'image' | 'video'
   status: S['ObservationStatus']
@@ -240,6 +242,7 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
   const editedBy = (editor: Editor) => readings.some((r) => r.edited_by === editor)
   return {
     id: obs.id,
+    version: obs.version,
     kind: obs.kind,
     status: obs.status,
     file_name: obs.file_name,
@@ -308,7 +311,7 @@ export function listObservations(state: State, allianceId: string, filter: Obser
 
 /** An observation as the list shows it: without its readings. */
 export function summaryView(state: State, obs: StoredObservation, now: Date): ObservationSummary {
-  const { readings: _readings, error: _error, processing_ms: _ms, ...summary } = observationView(state, obs, now)
+  const { version: _version, readings: _readings, error: _error, processing_ms: _ms, ...summary } = observationView(state, obs, now)
   return summary
 }
 

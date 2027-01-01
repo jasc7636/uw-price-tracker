@@ -129,6 +129,7 @@ export async function takeFiles(state: State, allianceId: string, files: File[],
     const existing = [...state.observations, ...added].find((o) => o.allianceId === allianceId && o.hash === hash)
     const observation: StoredObservation = existing ?? {
       id: ulid(now),
+      version: 1,
       allianceId,
       kind: type.kind,
       status: 'queued',
@@ -190,6 +191,7 @@ export function workQueue(state: State, now: Date) {
     if (now.getTime() >= job.startsAt) observation.status = 'processing'
     if (now.getTime() < job.startsAt + READ_MS[kind]) continue
     delete observation.job
+    observation.version++
     if (observation.file_name.includes('fail')) {
       Object.assign(observation, { status: 'failed', error: `The file can't be read as ${kind === 'video' ? 'a video' : 'an image'}.` })
     } else {

@@ -144,7 +144,7 @@ func TestAVideoSentInChunksIsTheSameAsOneSentWhole(t *testing.T) {
 	if o := h.mustPatch(editToken, file.ID, map[string]any{"captured_at": "2026-11-30T12:00:00Z"}); o.CapturedAt != "2026-11-30T12:00:00Z" {
 		t.Errorf("captured_at = %s after a correction with the edit token", o.CapturedAt)
 	}
-	if r := h.do(request{method: "DELETE", path: "/observations/" + file.ID, bearer: editToken}); r.status != http.StatusNoContent {
+	if r := h.do(request{method: "DELETE", path: h.changePath(file.ID), bearer: editToken}); r.status != http.StatusNoContent {
 		t.Errorf("deleting with the edit token: status %d, body %s", r.status, r.body)
 	}
 	if _, more := w.claim(); more {
@@ -488,7 +488,7 @@ func TestCompletingAgainGivesTheSameObservationWithANewEditToken(t *testing.T) {
 	}
 	change := map[string]any{"captured_at": "2026-11-30T12:00:00Z"}
 	for _, old := range []string{firstToken, secondToken} {
-		wantProblem(t, h.do(request{method: "PATCH", path: "/observations/" + first.ID, bearer: old, body: change}), http.StatusUnauthorized)
+		wantProblem(t, h.do(request{method: "PATCH", path: h.changePath(first.ID), bearer: old, body: change}), http.StatusUnauthorized)
 	}
 	h.mustPatch(thirdToken, first.ID, change)
 }
@@ -529,7 +529,7 @@ func TestDiscardingACompletedUploadDeletesItsObservation(t *testing.T) {
 		}
 
 		wantProblem(t, h.do(request{method: "GET", path: "/observations/" + file.ID, bearer: a.memberToken()}), http.StatusNotFound)
-		wantProblem(t, h.do(request{method: "DELETE", path: "/observations/" + file.ID, bearer: editToken}), http.StatusUnauthorized)
+		wantProblem(t, h.do(request{method: "DELETE", path: h.changePath(file.ID), bearer: editToken}), http.StatusUnauthorized)
 		if jobs, files := h.count("SELECT count(*) FROM jobs"), h.mediaFiles(); jobs != 0 || len(files) != 0 {
 			t.Errorf("%d jobs and the media files %v are left, want none", jobs, files)
 		}
@@ -589,7 +589,7 @@ func TestCompletingAgainAfterARestartOrADeletion(t *testing.T) {
 	}
 
 	// A deleted observation doesn't come back.
-	if r := h.do(request{method: "DELETE", path: "/observations/" + first.ID, bearer: editToken}); r.status != http.StatusNoContent {
+	if r := h.do(request{method: "DELETE", path: h.changePath(first.ID), bearer: editToken}); r.status != http.StatusNoContent {
 		t.Fatalf("deleting with the edit token: status %d, body %s", r.status, r.body)
 	}
 	h.wantEnded(token, u)
@@ -657,7 +657,7 @@ func TestCompletingInParallelMakesOneObservation(t *testing.T) {
 		r.json(t, &res)
 		ids[res.Observations[0].ID] = true
 		// Still in the queue: a working token gets as far as the 409.
-		p := h.do(request{method: "PATCH", path: "/observations/" + res.Observations[0].ID, bearer: *res.EditToken,
+		p := h.do(request{method: "PATCH", path: h.changePath(res.Observations[0].ID), bearer: *res.EditToken,
 			body: map[string]any{"captured_at": "2026-11-30T12:00:00Z"}})
 		if p.status == http.StatusConflict {
 			working++

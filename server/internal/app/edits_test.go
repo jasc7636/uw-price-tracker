@@ -88,7 +88,7 @@ func (h *harness) processFile(token string, f uploadFile, doc map[string]any) (i
 // patch sends PATCH /observations/{id} with body and token.
 func (h *harness) patch(token, id string, body any) response {
 	h.t.Helper()
-	return h.do(request{method: "PATCH", path: "/observations/" + id, bearer: token, body: body})
+	return h.do(request{method: "PATCH", path: h.changePath(id), bearer: token, body: body})
 }
 
 // mustPatch patches and fails the test unless the answer is 200 with the
@@ -216,7 +216,7 @@ func TestAnEditTokenOnlyCoversItsOwnUpload(t *testing.T) {
 	change := map[string]any{"readings": []any{map[string]any{"id": "r_01", "stock": 10}}}
 
 	wantProblem(t, h.patch(editToken, other, change), http.StatusForbidden)
-	wantProblem(t, h.do(request{method: "DELETE", path: "/observations/" + other, bearer: editToken}), http.StatusForbidden)
+	wantProblem(t, h.do(request{method: "DELETE", path: h.changePath(other), bearer: editToken}), http.StatusForbidden)
 	if r := h.getObservation(a.memberToken(), other).readingByID("r_01"); r.Stock.Value != 80.0 {
 		t.Errorf("stock = %v, want the other upload unchanged at 80", r.Stock.Value)
 	}

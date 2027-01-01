@@ -605,7 +605,7 @@ test('changes that were saved without an answer are not saved twice', async () =
     http.patch('/api/v1/observations/:oid', async ({ request }) => {
       await getResponse(backend.handlers, request)
       return HttpResponse.error()
-    }),
+    }, { once: true }),
   )
   await user.click(save())
   await bar().findByRole('alert')
@@ -613,8 +613,8 @@ test('changes that were saved without an answer are not saved twice', async () =
   await saveAll(user)
 
   expect(screen.getAllByRole('listitem', { name: 'Tin in Boston' })).toHaveLength(1)
-  expect(screen.getByText(/The upload has changed since/)).toBeInTheDocument()
-  expect(patches(requests)).toHaveLength(1)
+  expect(patches(requests)).toHaveLength(2)
+  expect(screen.queryByText(/hanged meanwhile/)).not.toBeInTheDocument()
 })
 
 test('after changes were refused, Discard shows the upload as it is now', async () => {

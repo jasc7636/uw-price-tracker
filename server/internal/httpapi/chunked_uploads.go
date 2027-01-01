@@ -261,11 +261,12 @@ func (s *Server) DiscardChunkedUpload(ctx context.Context, req api.DiscardChunke
 }
 
 // discardAccepted deletes the observation that an upload became. The upload
-// itself goes with it.
+// itself goes with it. Its client never learned of the observation, so it
+// can't know a version.
 func (s *Server) discardAccepted(ctx context.Context, allianceID, id string) (api.DiscardChunkedUploadResponseObject, error) {
 	observationID, err := s.observations.AcceptedAs(ctx, allianceID, id, s.now())
 	if err == nil {
-		err = s.deleteObservation(ctx, allianceID, observationID, 0)
+		err = s.deleteObservation(ctx, allianceID, observationID, nil, 0)
 	}
 	if errors.Is(err, observations.ErrNotFound) {
 		return api.DiscardChunkedUpload404ApplicationProblemPlusJSONResponse{

@@ -157,6 +157,7 @@ func (h *harness) mediaFiles() []string {
 // observation is the response of GET /observations/{oid}.
 type observation struct {
 	ID           string    `json:"id"`
+	Version      int       `json:"version"`
 	Kind         string    `json:"kind"`
 	Status       string    `json:"status"`
 	FileName     string    `json:"file_name"`

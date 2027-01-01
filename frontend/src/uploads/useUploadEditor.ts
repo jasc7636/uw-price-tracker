@@ -1,19 +1,21 @@
-import { useCallback, useState } from 'react'
-import { ApiError } from '../api/client'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { ApiError, isOutdated } from '../api/client'
 import { useApi } from '../api/context'
 import type { Observation } from '../api/types'
 import {
   changeCapturedAt,
   countChanges,
+  deleteReading,
   EMPTY_DRAFT,
+  enterReading,
   missingValues,
   NO_PROBLEMS,
   problemsOf,
   toPatch,
-  wasEdited,
   type Draft,
   type DraftProblems,
 } from '../lib/draft'
+import { addMeanwhile, merge, NOTHING_MEANWHILE, refusedDelete, refusedSave, type Meanwhile } from '../lib/merge'
 import { isPending } from './myUploads'
 import { useUploads } from './UploadsProvider'
 
@@ -48,12 +50,28 @@ export interface UploadEditor {
   change: (readingId: string | null, next: (draft: Draft) => Draft) => void
   changeCapturedAt: (value: string) => void
   save: () => void
+  /** What others changed since the page was loaded, as far as it is known. */
+  meanwhile: Meanwhile
+  /** What one has to know about it now. */
+  toast: EditorToast | null
+  dismissToast: () => void
+  /** Makes what one had wanted for a reading, which someone else changed first, an unsaved change again. */
+  takeMine: (readingId: string) => void
+  takeMyTime: () => void
+  /** The upload wasn't deleted, because it was changed meanwhile: shows how it is now. `asked`: the upload as it was when one wanted to delete it. Fails when that can't be loaded. */
+  showChangedBeforeDelete: (asked: Observation) => Promise<void>
+}
+
+export interface EditorToast {
+  text: string
+  /** It is about changes that weren't saved, which can be saved again. */
+  aboutSaving: boolean
 }
 
 const SOME_WRONG = 'Nothing was saved: some values are not right.'
-const NO_ANSWER = 'The server did not answer. The changes may have been saved or not: Save checks that before it tries again.'
+const NO_ANSWER = 'The server did not answer. The changes may have been saved or not. You can save again: nothing is saved twice.'
 const PROCESSED_AGAIN = 'The upload is being processed again, so your changes could not be saved.'
-const CHANGED_SINCE = 'The upload has changed since you tried to save. This is how it is now: check whether your changes are there.'
+const NOT_LOADED = 'The upload was changed meanwhile, and how it is now could not be loaded. Save again to try it once more.'
 
 interface Outcome {
   /** The upload as it is now. */
@@ -72,30 +90,46 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
   const [opened, setOpened] = useState<string[]>([])
   const [timeOpened, setTimeOpened] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
+  /** The upload as it was at the first of these changes. They are saved only on top of that one, also when the page has a newer one by then. */
+  const [base, setBase] = useState<Observation | null>(null)
+  const shown = useRef(upload)
+  useLayoutEffect(() => {
+    shown.current = upload
+  }, [upload])
+  const keepBase = useCallback(() => {
+    const now = shown.current
+    setBase((before) => before ?? now)
+  }, [])
   const [problems, setProblems] = useState(NO_PROBLEMS)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  /** How the last try to save these changes went wrong. */
-  const [failure, setFailure] = useState<'refused' | 'unanswered' | null>(null)
+  /** Whether the last try to save these changes went wrong. */
+  const [failed, setFailed] = useState(false)
   /** The upload that the server says is being processed, against what the page has. Not the same once it is loaded again. */
   const [busyUpload, setBusyUpload] = useState<Observation | null>(null)
+
+  const [meanwhile, setMeanwhile] = useState(NOTHING_MEANWHILE)
+  const [toast, setToast] = useState<EditorToast | null>(null)
 
   const restart = (edit: boolean, why: string | null = null) => {
     setEditing(edit)
     setOpened([])
     setTimeOpened(false)
     setDraft(EMPTY_DRAFT)
+    setBase(null)
     setProblems(NO_PROBLEMS)
     setError(null)
     setNotice(why)
     setSaving(false)
-    setFailure(null)
+    setFailed(false)
+    setToast(null)
   }
   const stop = () => {
     restart(false)
+    setMeanwhile((m) => ({ ...m, mine: {}, myTime: null }))
     // It may have been refused because someone else changed the upload.
-    if (failure) onOutdated()
+    if (failed) onOutdated()
   }
 
   // Without a draft, the draft is empty: starting to edit only needs to say so. What became of the last one is history then.
@@ -118,14 +152,79 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
   const change = useCallback<UploadEditor['change']>((readingId, next) => {
     setEditing(true)
     setNotice(null)
+    keepBase()
     setDraft(next)
     setError(null)
     if (readingId !== null) setProblems((old) => ({ ...old, readings: { ...old.readings, [readingId]: undefined } }))
-  }, [])
+  }, [keepBase])
   const changeTime = (value: string) => {
+    keepBase()
     setDraft((d) => changeCapturedAt(d, upload, value))
     setError(null)
     setProblems((old) => ({ ...old, capturedAt: null }))
+  }
+
+  const { readings } = upload
+  const takeMine = useCallback(
+    (readingId: string) => {
+      const mine = meanwhile.mine[readingId]
+      const reading = readings.find((r) => r.id === readingId)
+      if (!mine || !reading) return
+      if (mine.kind !== 'delete') open(readingId)
+      change(readingId, (d) => (mine.kind === 'delete' ? deleteReading(d, readingId) : enterReading(d, reading, mine.input)))
+      setMeanwhile((m) => ({ ...m, mine: { ...m.mine, [readingId]: undefined } }))
+    },
+    [meanwhile.mine, readings, open, change],
+  )
+  const takeMyTime = () => {
+    if (meanwhile.myTime === null) return
+    openTime()
+    changeTime(meanwhile.myTime)
+    setMeanwhile((m) => ({ ...m, myTime: null }))
+  }
+
+  /** The changes were refused because the upload was changed meanwhile: shows both, as far as they differ. */
+  const mergeWithNewest = async (madeOn: Observation) => {
+    let now: Observation
+    try {
+      now = await api.getObservation(upload.id)
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) throw reason
+      setSaving(false)
+      setFailed(true)
+      return setError(NOT_LOADED)
+    }
+    if (isPending(now)) {
+      restart(false, PROCESSED_AGAIN)
+      return onLoaded(now)
+    }
+    const merged = merge(draft, madeOn, now, meanwhile)
+    const left = countChanges(merged.draft) > 0
+    setDraft(merged.draft)
+    setBase(left ? now : null)
+    setEditing(left)
+    // The saved values of a reading are easier to see without its inputs.
+    setOpened((before) => (left ? before.filter((id) => !merged.mine[id] && now.readings.some((r) => r.id === id)) : []))
+    setTimeOpened((before) => before && merged.draft.capturedAt !== null)
+    setSaving(false)
+    setFailed(false)
+    setMeanwhile((m) => addMeanwhile(m, merged))
+    const text = refusedSave(merged)
+    setToast(text === null ? null : { text, aboutSaving: true })
+    onLoaded(now)
+  }
+  const showChangedBeforeDelete = async (asked: Observation) => {
+    const now = await api.getObservation(asked.id)
+    if (isPending(asked)) {
+      // All of it is new.
+      setToast({ text: 'This upload was finished meanwhile. It was not deleted.', aboutSaving: false })
+    } else {
+      // There were no unsaved changes then. Those made since have their own base.
+      const merged = merge(EMPTY_DRAFT, asked, now, meanwhile)
+      setMeanwhile((m) => addMeanwhile(m, merged))
+      setToast({ text: refusedDelete(merged), aboutSaving: false })
+    }
+    onLoaded(now)
   }
 
   const showProblems = (found: DraftProblems) => {
@@ -140,7 +239,7 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
   const handle = (reason: unknown, ids: string[]) => {
     setSaving(false)
     if (!(reason instanceof ApiError) || reason.status >= 500) {
-      setFailure('unanswered')
+      setFailed(true)
       setError(NO_ANSWER)
     } else if (reason.status === 404) {
       restart(false)
@@ -151,7 +250,7 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
       setBusyUpload(upload)
       onOutdated()
     } else {
-      setFailure('refused')
+      setFailed(true)
       if (reason.errors.length > 0) showProblems(problemsOf(reason.errors, ids))
       else setError(`Nothing was saved. ${reason.detail ?? ''}`)
     }
@@ -161,24 +260,25 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
     const missing = missingValues(draft)
     if (missing) return showProblems(missing)
     const { patch, ids } = toPatch(draft)
+    const madeOn = base ?? upload
     setSaving(true)
     setError(null)
     setProblems(NO_PROBLEMS)
+    setToast(null)
     try {
-      if (failure === 'unanswered') {
-        // The changes may have arrived. Sent again, they would add their readings twice.
-        const now = await api.getObservation(upload.id)
-        if (wasEdited(upload, now)) {
-          restart(false, CHANGED_SINCE)
-          return onLoaded(now)
-        }
-      }
-      const saved = await updateUpload(upload.id, patch)
+      const saved = await updateUpload(madeOn, patch)
       restart(false)
+      setMeanwhile((m) => ({
+        ...m,
+        mine: Object.fromEntries(Object.entries(m.mine).filter(([id]) => !ids.includes(id))),
+        myTime: patch.captured_at ? null : m.myTime,
+      }))
       if (saved) onLoaded(saved)
       else onOutdated()
     } catch (reason) {
-      handle(reason, ids)
+      // Also when the changes had arrived before, but not the answer.
+      if (isOutdated(reason)) await mergeWithNewest(madeOn).catch((why: unknown) => handle(why, ids))
+      else handle(reason, ids)
     }
   }
 
@@ -199,5 +299,11 @@ export function useUploadEditor(upload: Observation, { onLoaded, onOutdated, onP
     change,
     changeCapturedAt: changeTime,
     save: () => void save(),
+    meanwhile,
+    toast,
+    dismissToast: () => setToast(null),
+    takeMine,
+    takeMyTime,
+    showChangedBeforeDelete,
   }
 }

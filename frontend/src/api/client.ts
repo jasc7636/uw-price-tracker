@@ -20,6 +20,9 @@ import type {
   UploadResult,
 } from './types'
 
+/** An upload as someone knows it who wants to change it. */
+export type KnownUpload = Pick<Observation, 'id' | 'version'>
+
 /** What the pages need from the API (/api/v1). Grows with the pages. */
 export interface Api {
   getAlliance(): Promise<Alliance>
@@ -45,10 +48,13 @@ export interface Api {
   /** The uploads with these IDs that pass the filter, in no order. Those the alliance doesn't have are left out. */
   listUploads(ids: string[], filter?: UploadFilter): Promise<ObservationSummary[]>
   getObservation(id: string): Promise<Observation>
-  /** Changes an upload and its readings, all or nothing, and returns it as it is now. The token is chosen as in deleteObservation(). */
-  updateObservation(id: string, patch: ObservationPatch, editToken: string | null): Promise<Observation>
-  /** Deletes an upload with the edit token that covers it, or else with the token of the alliance, which must be an admin's. */
-  deleteObservation(id: string, editToken: string | null): Promise<void>
+  /**
+   * Changes an upload and its readings, all or nothing, and returns it as it is now. The token is chosen
+   * as in deleteObservation(). Refused when the version of `upload` isn't the newest one: see isOutdated().
+   */
+  updateObservation(upload: KnownUpload, patch: ObservationPatch, editToken: string | null): Promise<Observation>
+  /** Deletes an upload, if its version is the newest one, with the edit token that covers it, or else with the token of the alliance, which must be an admin's. */
+  deleteObservation(upload: KnownUpload, editToken: string | null): Promise<void>
   /**
    * Uploads at most 20 files in one request. `onProgress` gets the share sent
    * so far, from 0 to 1. Files that aren't accepted have an `error` in the
@@ -98,6 +104,9 @@ export class ApiError extends Error {
     return this.type !== 'about:blank'
   }
 }
+
+/** Whether a change or deletion was refused because the upload was changed or finished meanwhile. Nothing was done then. */
+export const isOutdated = (error: unknown) => error instanceof ApiError && error.type === '/problems/outdated-version'
 
 async function errorFrom(response: Response): Promise<ApiError> {
   const seconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10)
@@ -204,9 +213,10 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
   /** A request about one upload. */
   async function requestUpload(
     id: string,
-    { method, body, editToken }: { method?: string; body?: unknown; editToken?: string | null } = {},
+    { method, body, editToken, version }: { method?: string; body?: unknown; editToken?: string | null; version?: number } = {},
   ): Promise<Response> {
-    const response = await send(`/observations/${encodeURIComponent(id)}`, editToken ?? token, method, body)
+    const query = version === undefined ? '' : `?version=${version}`
+    const response = await send(`/observations/${encodeURIComponent(id)}${query}`, editToken ?? token, method, body)
     if (response.status === 404) onMissing?.(id)
     // A 401 to an edit token says nothing about the alliance's link.
     if (editToken && !response.ok) throw await errorFrom(response)
@@ -250,10 +260,10 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
       return found
     },
     getObservation: async (id) => (await (await requestUpload(id)).json()) as Observation,
-    updateObservation: async (id, patch, editToken) =>
-      (await (await requestUpload(id, { method: 'PATCH', body: patch, editToken })).json()) as Observation,
-    deleteObservation: async (id, editToken) => {
-      await requestUpload(id, { method: 'DELETE', editToken })
+    updateObservation: async ({ id, version }, patch, editToken) =>
+      (await (await requestUpload(id, { method: 'PATCH', body: patch, editToken, version })).json()) as Observation,
+    deleteObservation: async ({ id, version }, editToken) => {
+      await requestUpload(id, { method: 'DELETE', editToken, version })
     },
     upload: async (files, onProgress) => {
       const body = new FormData()
