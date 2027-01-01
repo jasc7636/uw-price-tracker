@@ -235,6 +235,7 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
     return { ...structuredClone(reading), status }
   })
   const count = (status: ReadingStatus) => readings.filter((r) => r.status === status).length
+  const frames = readings.flatMap((r) => r.location?.frame_ms ?? [])
   const editedBy = (editor: Editor) => readings.some((r) => r.edited_by === editor)
   return {
     id: obs.id,
@@ -242,6 +243,7 @@ export function observationView(state: State, obs: StoredObservation, now: Date)
     status: obs.status,
     file_name: obs.file_name,
     media_url: obs.media ? `${API}/observations/${obs.id}/media` : null,
+    preview_url: frames.length > 0 ? `${API}/observations/${obs.id}/frames/${Math.min(...frames)}` : null,
     uploaded_at: obs.uploaded_at,
     captured_at: obs.captured_at,
     current_cycle: current,

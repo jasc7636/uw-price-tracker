@@ -13,15 +13,13 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import styles from './UploadRow.module.scss'
 
-/** A small picture of the upload: the screenshot, or the start of the recording. */
-function Thumbnail({ upload: { media_url, kind } }: { upload: ObservationSummary }) {
+/** A small picture of the upload: the screenshot, or the recording's first frame with readings. Without one, an icon. */
+function Thumbnail({ upload: { kind, media_url, preview_url } }: { upload: ObservationSummary }) {
   const api = useApi()
   const [broken, setBroken] = useState(false)
-  if (!media_url || broken) return <Icon name={kind === 'video' ? 'film' : 'image'} />
-  const src = api.mediaUrl(media_url)
-  if (kind === 'image') return <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
-  // Safari shows a frame only when it is asked for one.
-  return <video src={`${src}#t=0.1`} preload="metadata" muted playsInline aria-hidden tabIndex={-1} onError={() => setBroken(true)} />
+  const picture = kind === 'video' ? preview_url : media_url
+  if (!picture || broken) return <Icon name={kind === 'video' ? 'film' : 'image'} />
+  return <img src={api.mediaUrl(picture)} alt="" loading="lazy" onError={() => setBroken(true)} />
 }
 
 /** What was read: the cities, and how many readings count and how many don't. What needs a look is bold. */

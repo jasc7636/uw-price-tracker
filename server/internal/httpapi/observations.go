@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"uncharted-waters/server/internal/api"
 	"uncharted-waters/server/internal/observations"
@@ -48,6 +49,7 @@ func (s *Server) observation(ctx context.Context, allianceID, id string) (api.Ob
 		Status:       summary.Status,
 		FileName:     summary.FileName,
 		MediaUrl:     summary.MediaUrl,
+		PreviewUrl:   summary.PreviewUrl,
 		UploadedAt:   summary.UploadedAt,
 		CapturedAt:   summary.CapturedAt,
 		CurrentCycle: summary.CurrentCycle,
@@ -100,6 +102,10 @@ func apiSummary(o observations.Summary) api.ObservationSummary {
 		url := mediaURL(o.ID)
 		out.MediaUrl = &url
 	}
+	if o.FirstFrameMs != nil {
+		url := frameURL(o.ID, *o.FirstFrameMs)
+		out.PreviewUrl = &url
+	}
 	for _, sc := range o.Screens {
 		out.Screens = append(out.Screens, api.Screen(sc))
 	}
@@ -117,6 +123,12 @@ func apiSummary(o observations.Summary) api.ObservationSummary {
 // token, as ?token= in <img> and <video> tags.
 func mediaURL(observationID string) string {
 	return BasePath + "/observations/" + observationID + "/media"
+}
+
+// frameURL is where the picture of a recording's frame is served, if there is
+// one. Clients add the token, as for mediaURL.
+func frameURL(observationID string, frameMs int) string {
+	return BasePath + "/observations/" + observationID + "/frames/" + strconv.Itoa(frameMs)
 }
 
 func apiReading(r observations.Reading) api.Reading {

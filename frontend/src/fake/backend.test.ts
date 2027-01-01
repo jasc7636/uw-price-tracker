@@ -383,6 +383,34 @@ describe('observations', () => {
     }
   })
 
+  test('the preview of a recording is the picture of its earliest frame with a reading, rejected ones included', async () => {
+    const recording = backend.state.observations[5]!
+    const preview = async () => {
+      const { preview_url } = (await (await get(`/observations/${seededId(5)}`)).json()) as Observation
+      expect((await list()).observations[0]).toMatchObject({ id: seededId(5), preview_url })
+      return preview_url
+    }
+    expect(await preview()).toBe(`/api/v1/observations/${seededId(5)}/frames/2733`)
+    expect((await fetch(appUrl(`${await preview()}?token=${SEED.memberToken}`))).headers.get('Content-Type')).toBe('image/jpeg')
+
+    const inOrder = [...recording.readings].reverse()
+    inOrder[0]!.location!.frame_ms = 1500
+    inOrder[0]!.rejected = true
+    recording.readings = inOrder
+    expect(await preview()).toBe(`/api/v1/observations/${seededId(5)}/frames/1500`)
+
+    // Added by hand.
+    recording.readings = [{ ...inOrder[0]!, location: null }]
+    expect(await preview()).toBeNull()
+    recording.readings = []
+    expect(await preview()).toBeNull()
+  })
+
+  test('screenshots have no preview', async () => {
+    const screenshots = (await list()).observations.filter((o) => o.kind === 'image')
+    expect(screenshots.map((o) => o.preview_url)).toEqual([null, null, null, null, null])
+  })
+
   test('there are only pictures of the frames that readings were taken from, for the alliance', async () => {
     const path = (index: number, ms: string) => `/observations/${seededId(index)}/frames/${ms}`
     expect((await get(path(5, '2733'))).status).toBe(200)

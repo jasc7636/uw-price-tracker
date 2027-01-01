@@ -28,7 +28,7 @@ There are no accounts: an alliance's link carries its token in the fragment
 - **Without an alliance whose link works**, every page except `/new` leads to
   the landing page (`/`). With one, `/` leads to `/prices`.
 - **The API client** (`src/api/client.ts`) sends the token as
-  `Authorization: Bearer …`. Only the media URLs for `<img>` and `<video>`
+  `Authorization: Bearer …`. Only the addresses of pictures for `<img>`
   carry it as `?token=`, through `api.mediaUrl()` and `api.frameUrl()`. Error answers become an
   `ApiError`.
 
@@ -152,6 +152,10 @@ the user navigates. Pages use it through `useUploads()`.
   string, with the filters of "All uploads" (`city`, `status`,
   `cycle=current`). Changing the tab adds a history entry, changing a filter
   doesn't.
+- **The small picture** of a row is the original of a screenshot (`media_url`),
+  and for a recording its first frame with readings (`preview_url`), a small JPEG.
+  It is loaded when the row comes near the screen. Without one, or when it can't
+  be loaded, the row has an icon. No page loads an original recording.
 - **"All uploads" and "Needs review"** (`AllianceUploads`) load a page of 50 at
   a time. Only this device's uploads are followed in them. They are loaded again,
   with as many rows as before (at most 200), when files were uploaded here or an

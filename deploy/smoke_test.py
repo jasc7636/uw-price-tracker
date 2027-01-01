@@ -13,9 +13,10 @@ its capture time, so that it counts for the current price cycle), polls
 the observation until the worker has finished it, and checks that GET /prices shows prices
 from it, valid until the next reset. With ``--video``, it does the same for a screen
 recording, which must have no capture time either (``worker/tests/videos.py`` writes one
-from the tracked screenshots), loads the picture of one of its readings, and plays it from the
-middle. It also checks that the web app loads, that the alliance's links have the domain of the
-given address, and that GET /healthz says that the database and the workers are up.
+from the tracked screenshots), loads the picture of one of its readings and the one at its
+``preview_url``, and plays it from the middle. It also checks that the web app loads, that the
+alliance's links have the domain of the given address, and that GET /healthz says that the
+database and the workers are up.
 
 With ``--logs``, it also checks the logs of the stack through ``docker compose``: every
 container's log files are limited, every line of the workers is a JSON object, Caddy's output
@@ -70,7 +71,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.error import HTTPError
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 from urllib.request import HTTPSHandler, Request, build_opener, urlopen
 
 SCREENSHOT = Path(__file__).resolve().parents[1] / "worker" / "tests" / "imgs" / "Screenshot_20251103-174706.png"
@@ -248,7 +249,7 @@ def main() -> int:
     if args.video:
         video = args.video.read_bytes()
         recording = upload_and_check(client, args.video.name, video, args.timeout, in_chunks=args.web_hosting)
-        if not recording or not (check_picture(client, recording) and check_playback(client, recording, video)):
+        if not recording or not (check_pictures(client, recording) and check_playback(client, recording, video)):
             return 1
     if not (check_web_app(client) and check_health(client)):
         return 1
@@ -329,24 +330,33 @@ def send_in_chunks(client: Client, name: str, data: bytes) -> Any:
     return client.call("POST", f"/uploads/chunked/{upload['id']}/complete")
 
 
-def check_picture(client: Client, observation: str) -> bool:
-    """The picture of a reading's frame loads, as in an ``<img>``."""
-    readings = client.call("GET", f"/observations/{observation}")["readings"]
-    frames = [r["location"]["frame_ms"] for r in readings if r["location"]]
+def check_pictures(client: Client, observation: str) -> bool:
+    """The picture of a reading's frame loads, and the recording's ``preview_url``."""
+    recording = client.call("GET", f"/observations/{observation}")
+    frames = [r["location"]["frame_ms"] for r in recording["readings"] if r["location"]]
     if not frames or None in frames:
         print(f"FAIL the recording's readings are from the frames {frames}")
         return False
-    url = f"{client.base}/observations/{observation}/frames/{frames[0]}"
+    if not recording["preview_url"]:
+        print("FAIL the recording has no preview_url")
+        return False
+    return check_picture(
+        client, f"the picture at {frames[0]} ms", f"{client.base}/observations/{observation}/frames/{frames[0]}"
+    ) and check_picture(client, "the preview_url", urljoin(client.base, recording["preview_url"]))
+
+
+def check_picture(client: Client, name: str, url: str) -> bool:
+    """The address loads a JPEG, as in an ``<img>``."""
     try:
         with client.open(Request(f"{url}?token={client.token}")) as response:
             kind, picture = response.headers.get_content_type(), response.read()
     except HTTPError as exc:
-        print(f"FAIL the picture at {frames[0]} ms: {exc.code} {exc.read().decode(errors='replace')}")
+        print(f"FAIL {name}: {exc.code} {exc.read().decode(errors='replace')}")
         return False
     if kind != "image/jpeg" or not picture.startswith(b"\xff\xd8\xff"):
-        print(f"FAIL the picture at {frames[0]} ms is {kind} and starts with {picture[:3]!r}")
+        print(f"FAIL {name} is {kind} and starts with {picture[:3]!r}")
         return False
-    print(f"the picture at {frames[0]} ms loads, {len(picture)} bytes")
+    print(f"{name} loads, {len(picture)} bytes")
     return True
 
 

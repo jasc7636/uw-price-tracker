@@ -59,11 +59,17 @@ func TestAnUploadWithoutNewFilesHasNoEditToken(t *testing.T) {
 	}
 }
 
-// processEditable uploads a file, lets a worker complete its job with doc
-// and returns the observation id with the upload's edit token.
+// processEditable is processFile for a screenshot.
 func (h *harness) processEditable(token string, doc map[string]any) (id, editToken string) {
 	h.t.Helper()
-	r := h.upload(token, pngFile("shot.png"))
+	return h.processFile(token, pngFile("shot.png"), doc)
+}
+
+// processFile uploads f, lets a worker complete its job with doc and returns
+// the observation id with the upload's edit token.
+func (h *harness) processFile(token string, f uploadFile, doc map[string]any) (id, editToken string) {
+	h.t.Helper()
+	r := h.upload(token, f)
 	var res uploadResult
 	r.json(h.t, &res)
 	if r.status != http.StatusAccepted || res.EditToken == nil {

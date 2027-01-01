@@ -66,7 +66,7 @@ export interface Api {
   completeChunkedUpload(uploadId: string, file: File): Promise<UploadResult>
   /** Gives up a started upload with the chunks that were sent. One that was completed, although the answer got lost, is deleted. */
   discardChunkedUpload(uploadId: string): Promise<void>
-  /** The address `<img>` and `<video>` load an observation's `media_url` from. Only this and frameUrl() put a token in a URL. */
+  /** The address `<img>` loads an observation's `media_url` or `preview_url` from. Only this and frameUrl() put a token in a URL. */
   mediaUrl(path: string): string
   /** The address of the picture of a recording's frame, for `<img>`: also with the token. */
   frameUrl(observationId: string, frameMs: number): string

@@ -36,7 +36,10 @@ type Summary struct {
 	ProcessingMs *int
 	// MediaAvailable is set while the observation has its media file.
 	MediaAvailable bool
-	Counts         Counts
+	// FirstFrameMs is the time of the earliest frame of a recording that a
+	// reading was taken from, rejected ones included. It is nil without one.
+	FirstFrameMs *int
+	Counts       Counts
 	// EditedBy is admin if an admin edited any reading, else uploader if
 	// the uploader did, else nil.
 	EditedBy *string
@@ -215,6 +218,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		       o.captured_at >= $2 AND o.captured_at < $3,
 		       o.screens, o.cities, o.error, o.processing_ms,
 		       o.media_path IS NOT NULL AND o.media_deleted_at IS NULL,
+		       s.first_frame_ms,
 		       s.readings, s.current, s.conflict, s.rejected, s.expired, s.warnings, s.edited_by
 		FROM observations o
 		CROSS JOIN LATERAL (
@@ -227,9 +231,10 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 			       count(*) FILTER (WHERE warned AND edited_by IS NULL) AS unedited_with_warnings,
 			       CASE WHEN bool_or(edited_by = 'admin') THEN 'admin'
 			            WHEN bool_or(edited_by = 'uploader') THEN 'uploader'
-			       END AS edited_by
+			       END AS edited_by,
+			       min(frame_ms) AS first_frame_ms
 			FROM (SELECT ` + readingStatus + ` AS status,
-			             cardinality(r.warnings) > 0 AS warned, r.edited_by
+			             cardinality(r.warnings) > 0 AS warned, r.edited_by, r.frame_ms
 			      FROM readings r WHERE r.observation_id = o.id) statuses
 		) s
 		WHERE ` + strings.Join(where, " AND ") + `
@@ -246,7 +251,7 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 		var o Summary
 		c := &o.Counts
 		err := row.Scan(&o.ID, &o.Kind, &o.Status, &o.FileName, &o.UploadedAt, &o.CapturedAt, &o.CurrentCycle,
-			&o.Screens, &o.Cities, &o.Error, &o.ProcessingMs, &o.MediaAvailable,
+			&o.Screens, &o.Cities, &o.Error, &o.ProcessingMs, &o.MediaAvailable, &o.FirstFrameMs,
 			&c.Readings, &c.Current, &c.Conflict, &c.Rejected, &c.Expired, &c.Warnings, &o.EditedBy)
 		o.UploadedAt, o.CapturedAt = o.UploadedAt.UTC(), o.CapturedAt.UTC()
 		return o, err

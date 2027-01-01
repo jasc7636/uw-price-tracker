@@ -434,6 +434,7 @@ test('files that could not be sent can be sent again', async () => {
 const askedIds = (request: Request) => new URL(request.url).searchParams.getAll('id')
 
 const [BOSTON, BOSTON_MISREAD] = SEED_MEDIA
+const RECORDING = SEED_MEDIA[5]
 
 test('an upload is listed with its thumbnail, times, cities and counts, and leads to its page', async () => {
   storeUploads({ token: 'uwe_a', ids: [BOSTON.id, BOSTON_MISREAD.id] })
@@ -467,6 +468,44 @@ test('an upload whose picture can not be shown has an icon instead', async () =>
   fireEvent.error(upload.querySelector('img')!)
 
   expect(upload.querySelector('img')).not.toBeInTheDocument()
+})
+
+test('a recording is listed with the picture of its first frame with readings, loaded when its row comes near', async () => {
+  storeUploads({ token: 'uwe_a', ids: [RECORDING.id] })
+  openAsMember('/uploads')
+
+  const upload = await row(RECORDING.file)
+
+  const picture = upload.querySelector('img')!
+  expect(picture).toHaveAttribute('loading', 'lazy')
+  const address = new URL(picture.src)
+  expect(address.pathname).toBe(`/api/v1/observations/${RECORDING.id}/frames/2733`)
+  expect(address.searchParams.get('token')).toBe(SEED.memberToken)
+  // Never the recording itself.
+  expect(upload.querySelector('video')).not.toBeInTheDocument()
+})
+
+test('a recording whose picture can not be loaded has the film icon', async () => {
+  storeUploads({ token: 'uwe_a', ids: [RECORDING.id] })
+  openAsMember('/uploads')
+  const upload = await row(RECORDING.file)
+
+  fireEvent.error(upload.querySelector('img')!)
+
+  expect(upload.querySelector('img, video')).not.toBeInTheDocument()
+  expect(upload.querySelector('[data-icon=film]')).toBeInTheDocument()
+})
+
+test.each(['queued', 'processing', 'done', 'failed'] as const)('a recording without readings that is %s has the film icon', async (status) => {
+  storeUploads({ token: 'uwe_a', ids: [RECORDING.id] })
+  const backend = createFakeBackend()
+  Object.assign(backend.state.observations[5]!, { status, readings: [], pictureTimes: [] })
+  openAsMember('/uploads', { backend })
+
+  const upload = await row(RECORDING.file)
+
+  expect(upload.querySelector('img, video')).not.toBeInTheDocument()
+  expect(upload.querySelector('[data-icon=film]')).toBeInTheDocument()
 })
 
 test('without uploads from this device, the list says so and asks for nothing', async () => {
@@ -568,6 +607,19 @@ test('an upload moves from waiting to processing to done without a reload, and t
   expect(asked).toBeLessThanOrEqual(5)
   await passSeconds(60)
   expect(listRequests(requests)).toHaveLength(asked)
+})
+
+test('a recording gets its picture once it was read, without a reload', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user } = openAsMember('/uploads')
+  await user.upload(picker(), mp4File('rec.mp4'))
+  expect(await row('rec.mp4')).toHaveTextContent('Waiting')
+  expect((await row('rec.mp4')).querySelector('img, video')).not.toBeInTheDocument()
+
+  await passSeconds(18)
+
+  await waitFor(async () => expect(await row('rec.mp4')).toHaveTextContent('Done'))
+  expect(new URL((await row('rec.mp4')).querySelector('img')!.src).pathname).toMatch(/^\/api\/v1\/observations\/\w+\/frames\/2733$/)
 })
 
 test('only the uploads that are not finished are asked for again, every 3 seconds, or every 15 in a hidden tab', async () => {

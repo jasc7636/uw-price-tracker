@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createFakeBackend } from './fake/backend'
 import { SEED, SEED_MEDIA } from './fake/seed'
-import { pngFile } from './test/files'
+import { mp4File, pngFile } from './test/files'
 import { NORTHERN, openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
@@ -55,6 +55,17 @@ test('all uploads of the alliance are listed, newest first, and more are loaded 
   expect((await rows('All uploads')).slice(48, 52)).toEqual(['old-43.png', 'old-44.png', 'old-45.png', 'old-46.png'])
   expect(sentQueries(requests)).toEqual([{}, { cursor: expect.any(String) }])
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+})
+
+test('all uploads have a small picture: screenshots their original, and a recording its first frame with readings', async () => {
+  openAsMember('/uploads?tab=all')
+  await rows('All uploads')
+
+  const all = within(await list('All uploads')).getAllByRole('listitem')
+  const pictures = all.map((row) => new URL(row.querySelector('img')!.src).pathname.replace('/api/v1/observations/', ''))
+  const [recording, ...screenshots] = [...SEED_MEDIA].reverse()
+  expect(pictures).toEqual([`${recording!.id}/frames/2733`, ...screenshots.map((m) => `${m.id}/media`)])
+  expect(document.querySelector('video')).not.toBeInTheDocument()
 })
 
 test('the newest capture comes first, also when it was uploaded before older ones', async () => {
@@ -285,6 +296,18 @@ test("this device's uploads are followed in the list of all uploads too", async 
   await passSeconds(10)
 
   await waitFor(async () => expect(await row('a.png')).toHaveTextContent('Done'))
+})
+
+test('a recording of this device gets its picture in the list of all uploads once it was read', async () => {
+  startAt('2026-12-01T12:30:00Z')
+  const { user } = openAsMember('/uploads?tab=all')
+  await user.upload(screen.getByLabelText('Screenshots and recordings to upload'), mp4File('rec.mp4'))
+  expect(await row('rec.mp4')).toHaveTextContent('Waiting')
+  expect((await row('rec.mp4')).querySelector('img')).not.toBeInTheDocument()
+
+  await passSeconds(18)
+
+  await waitFor(async () => expect((await row('rec.mp4')).querySelector('img')?.src).toMatch(/\/frames\/2733\?token=/))
 })
 
 test('an upload that was read since the list was loaded is not deleted by Cancel', async () => {

@@ -170,6 +170,7 @@ type observation struct {
 	Summary      counts    `json:"summary"`
 	EditedBy     *string   `json:"edited_by"`
 	MediaURL     *string   `json:"media_url"`
+	PreviewURL   *string   `json:"preview_url"`
 }
 
 type reading struct {

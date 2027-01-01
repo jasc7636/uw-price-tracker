@@ -697,6 +697,14 @@ export interface components {
              * @example /api/v1/observations/01JE5Q8M3XK2T4V7W9Y0Z1A2B3/media
              */
             media_url: string | null;
+            /**
+             * @description For a recording, the address of the picture of the earliest frame
+             *     that a reading has as its `location`, rejected readings included.
+             *     In rare cases that picture is missing. Null for screenshots, for
+             *     recordings that aren't `done`, and when no reading has a frame.
+             * @example /api/v1/observations/01JE5Q8M3XK2T4V7W9Y0Z1A2B3/frames/4200
+             */
+            preview_url: string | null;
             /** Format: date-time */
             uploaded_at: string;
             /** Format: date-time */

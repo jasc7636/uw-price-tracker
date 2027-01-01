@@ -30,8 +30,7 @@
   overflow: hidden;
   width: $thumb-size;
 
-  img,
-  video {
+  img {
     height: 100%;
     object-fit: cover;
     width: 100%;

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -23,6 +24,7 @@ type observationSummary struct {
 	Status       string   `json:"status"`
 	FileName     string   `json:"file_name"`
 	MediaURL     *string  `json:"media_url"`
+	PreviewURL   *string  `json:"preview_url"`
 	UploadedAt   string   `json:"uploaded_at"`
 	CapturedAt   string   `json:"captured_at"`
 	CurrentCycle bool     `json:"current_cycle"`
@@ -108,12 +110,96 @@ func TestObservationsAreListedNewestFirstWithTheirCounts(t *testing.T) {
 	}
 }
 
+// atFrame returns the reading as one of a recording, taken from the frame at
+// frameMs.
+func atFrame(reading map[string]any, frameMs int) map[string]any {
+	r := maps.Clone(reading)
+	r["location"] = map[string]any{"frame_ms": frameMs, "bbox": []any{40, 600, 1000, 210}}
+	return r
+}
+
+// previewURLs returns the preview_url of every listed observation, and fails
+// the test unless GET /observations/{oid} has the same ones.
+func (h *harness) previewURLs(token string) map[string]*string {
+	h.t.Helper()
+	urls := map[string]*string{}
+	for _, o := range h.listObservations(token, "").Observations {
+		urls[o.ID] = o.PreviewURL
+		if got := h.getObservation(token, o.ID).PreviewURL; !reflect.DeepEqual(got, o.PreviewURL) {
+			h.t.Errorf("GET /observations/%s has another preview_url than the list", o.ID)
+		}
+	}
+	return urls
+}
+
+func TestARecordingHasThePictureOfItsFirstFrameWithAReadingAsPreview(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	id, editToken := h.processFile(token, recordingFile("rec.mp4"), resultDoc(
+		// Not in the order of the recording, and the first one is rejected.
+		atFrame(ocrReading("Seville", "Tobacco", 412, 88, 100, 0.95), 11800),
+		atFrame(rejectedReading(ocrReading("Seville", "Pearls", 9999, 95, 1, 0.9), "implausible"), 4200),
+		atFrame(ocrReading("Lisbon", "Pearls", 712, 95, 10, 0.9), 9000),
+	))
+
+	url := h.previewURLs(token)[id]
+	if want := "/api/v1/observations/" + id + "/frames/4200"; url == nil || *url != want {
+		t.Fatalf("preview_url = %v, want %s", url, want)
+	}
+	// The address is there without its picture, and works as it is once that is saved.
+	load := request{method: "GET", path: strings.TrimPrefix(*url, "/api/v1") + "?token=" + token}
+	wantProblem(t, h.do(load), http.StatusNotFound)
+	picture := h.putPicture(a, id, 4200)
+	if r := h.do(load); r.status != http.StatusOK || !bytes.Equal(r.body, picture) {
+		t.Errorf("GET %s: status %d, want 200 with the picture", *url, r.status)
+	}
+
+	// Without that reading, it is the next frame.
+	rejected := h.getObservation(token, id).Readings[1].ID
+	h.mustPatch(editToken, id, map[string]any{"readings": []any{map[string]any{"id": rejected, "delete": true}}})
+	url = h.previewURLs(token)[id]
+	if want := "/api/v1/observations/" + id + "/frames/9000"; url == nil || *url != want {
+		t.Errorf("preview_url without the first reading = %v, want %s", url, want)
+	}
+}
+
+func TestWithoutAFrameOfAReadingThereIsNoPreview(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	token := a.memberToken()
+	w := h.worker()
+	// Recordings of different lengths, or they would be the same file.
+	recording := func(seconds float64) uploadFile {
+		return video{brand: "isom", width: 888, height: 1920, seconds: seconds}.file("rec.mp4")
+	}
+	names := map[string]string{}
+
+	names[h.process(token, resultDoc(ocrReading("Seville", "Tobacco", 412, 88, 100, 0.95)))] = "a screenshot"
+	empty, _ := h.processFile(token, recording(10), resultDoc())
+	names[empty] = "a recording without readings"
+	names[h.uploadOne(token, recording(20))] = "a recording that failed"
+	if !w.fail(w.mustClaim(), "cannot decode the video") {
+		t.Fatal("fail_job returned false")
+	}
+	names[h.uploadOne(token, recording(30))] = "a recording being read"
+	w.mustClaim()
+	names[h.uploadOne(token, recording(40))] = "a waiting recording"
+
+	urls := h.previewURLs(token)
+	if len(urls) != len(names) {
+		t.Fatalf("%d observations, want %d", len(urls), len(names))
+	}
+	for id, url := range urls {
+		if url != nil {
+			t.Errorf("%s has the preview_url %s, want null", names[id], *url)
+		}
+	}
+}
+
 // withWarnings returns the reading with warnings added.
 func withWarnings(reading map[string]any, warnings ...any) map[string]any {
-	r := map[string]any{}
-	for k, v := range reading {
-		r[k] = v
-	}
+	r := maps.Clone(reading)
 	r["warnings"] = warnings
 	return r
 }
