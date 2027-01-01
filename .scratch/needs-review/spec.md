@@ -105,6 +105,7 @@ Two smaller things: the search for routes in "Current stock" mode stops after on
 - **It is part of the draft,** as deleting is: it counts as one change, can be undone, and is sent with "Save".
 - **If a value of that reading is changed as well,** it is an ordinary correction.
 - **It is sent as an update with the values the reading already has.** The contract's form for updates is enough. The server notes who edited the reading and when, also when no value changes. If it doesn't do that today, it is changed to.
+- **A confirmation never overwrites somebody's correction** (decided after the tickets were built). The update says `if_unedited`, a new optional field of the contract. The server checks it while it holds the lock on the upload, and refuses the whole change with `409` if somebody has edited the reading. Ordinary corrections still overwrite the fields they change.
 - **The existing price rules do the rest:** an edited reading wins against those of the OCR, one of an admin against one of an uploader, and a later one against an earlier one.
 - **The badge "Corrected by …"** would be wrong for a confirmed reading, and the API doesn't tell the two apart. So it says "Checked by uploader" or "Checked by admin" for both. The badges of readings added by hand keep their text.
 

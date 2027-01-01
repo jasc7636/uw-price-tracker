@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -208,6 +209,75 @@ func TestConfirmingAReadingLetsItsPriceWinAgainstASurerOne(t *testing.T) {
 	h.wantNeedsReview("after both confirmations", token, []string{}, []string{surer, unsure})
 }
 
+// wantEditedSince checks the refusal of a change because of the reading at
+// pointer, which somebody has edited.
+func wantEditedSince(t *testing.T, r response, pointer string) {
+	t.Helper()
+	p := wantProblem(t, r, http.StatusConflict)
+	if p.Type != "/problems/reading-edited" || len(p.Errors) != 1 || p.Errors[0].Pointer != pointer {
+		t.Errorf("problem = %+v, want /problems/reading-edited at %s", p, pointer)
+	}
+}
+
+func TestAConfirmationIsRefusedOnceTheReadingWasEdited(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(
+		ocrReading("Seville", "Tobacco", 430, 86, 120, 0.5),
+		ocrReading("Seville", "Dye", 300, 100, 50, 0.9),
+	))
+	confirm := map[string]any{"id": "r_01", "price": 430, "price_pct": 86, "if_unedited": true}
+	h.mustPatch(a.adminToken(), id, map[string]any{"readings": []any{map[string]any{"id": "r_01", "price": 440, "price_pct": 88}}})
+
+	r := h.patch(editToken, id, map[string]any{"readings": []any{map[string]any{"id": "r_02", "stock": 7}, confirm}})
+
+	wantEditedSince(t, r, "/readings/1")
+	o := h.getObservation(a.memberToken(), id)
+	if r := o.readingByID("r_01"); r.Price.Value != 440.0 || deref(r.EditedBy) != "admin" {
+		t.Errorf("r_01 = price %v by %v, want the admin's 440", r.Price.Value, deref(r.EditedBy))
+	}
+	if r := o.readingByID("r_02"); r.Stock.Value != 50.0 || r.EditedBy != nil {
+		t.Errorf("r_02 = stock %v by %v, want nothing of the change stored", r.Stock.Value, deref(r.EditedBy))
+	}
+	// A reading that nobody has edited can be confirmed, but only once.
+	dye := map[string]any{"readings": []any{map[string]any{"id": "r_02", "stock": 50, "if_unedited": true}}}
+	if r := h.mustPatch(editToken, id, dye).readingByID("r_02"); deref(r.EditedBy) != "uploader" {
+		t.Errorf("r_02 was edited by %v, want uploader", deref(r.EditedBy))
+	}
+	wantEditedSince(t, h.patch(editToken, id, dye), "/readings/0")
+}
+
+func TestAConfirmationDoesntOverwriteAnEditThatIsJustBeingStored(t *testing.T) {
+	h := newHarness(t)
+	a := h.createAlliance("Northern Traders")
+	id, editToken := h.processEditable(a.memberToken(), resultDoc(ocrReading("Seville", "Tobacco", 430, 86, 120, 0.5)))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// Another edit has the observation's row, as Edit does, and isn't committed.
+	conn := connect(t, h.dbURL)
+	if _, err := conn.Exec(ctx, `
+		BEGIN;
+		SELECT FROM observations FOR UPDATE;
+		UPDATE readings SET price = 440, price_pct = 88, edited_by = 'admin', edited_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	answer := make(chan response, 1)
+	go func() {
+		answer <- h.patch(editToken, id, map[string]any{"readings": []any{
+			map[string]any{"id": "r_01", "price": 430, "price_pct": 86, "if_unedited": true},
+		}})
+	}()
+	h.waitForBlockedQuery(ctx)
+	if _, err := conn.Exec(ctx, "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+
+	wantEditedSince(t, <-answer, "/readings/0")
+	if r := h.getObservation(a.memberToken(), id).readingByID("r_01"); r.Price.Value != 440.0 || deref(r.EditedBy) != "admin" {
+		t.Errorf("r_01 = price %v by %v, want the admin's 440", r.Price.Value, deref(r.EditedBy))
+	}
+}
+
 func TestAnEditTokenOnlyCoversItsOwnUpload(t *testing.T) {
 	h := newHarness(t)
 	a := h.createAlliance("Northern Traders")
@@ -399,6 +469,8 @@ func TestMalformedChangesAreBadRequests(t *testing.T) {
 		"unknown field":       map[string]any{"readings": []any{map[string]any{"id": "r_01", "weight": 50}}},
 		"add without a price": map[string]any{"readings": []any{map[string]any{"city": "Seville", "item": "Dye", "price_pct": 95}}},
 		"price as text":       map[string]any{"readings": []any{map[string]any{"id": "r_01", "price": "412"}}},
+		"if_unedited false":   map[string]any{"readings": []any{map[string]any{"id": "r_01", "price": 412, "if_unedited": false}}},
+		"delete if unedited":  map[string]any{"readings": []any{map[string]any{"id": "r_01", "delete": true, "if_unedited": true}}},
 		"null price":          map[string]any{"readings": []any{map[string]any{"id": "r_01", "price": nil}}},
 	} {
 		t.Run(name, func(t *testing.T) {

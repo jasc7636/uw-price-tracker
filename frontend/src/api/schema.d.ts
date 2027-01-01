@@ -315,6 +315,8 @@ export interface paths {
          *       reading is validated again; a rejected reading that becomes valid
          *       counts from now on. With the values it already has, this confirms
          *       the reading: it counts as edited, although no value changes.
+         *       With `if_unedited: true`, the whole change is refused when
+         *       somebody has edited the reading already.
          *     - `{id, delete: true}`: remove the reading.
          *     - `{city, item, price, …}` without `id`: add a reading the OCR missed.
          *
@@ -938,6 +940,13 @@ export interface components {
             price_pct?: number;
             /** @description 0 means sold out. */
             stock?: number | null;
+            /**
+             * @description Update the reading only if nobody has edited it yet. Otherwise
+             *     the whole change is refused with `409`, so that confirming what
+             *     the OCR read never overwrites somebody's correction.
+             * @enum {boolean}
+             */
+            if_unedited?: true;
         };
         ReadingDelete: {
             id: string;
@@ -1088,8 +1097,9 @@ export interface components {
             instance?: string;
             /**
              * @description Field-level validation errors (400 / 422), the reason for each
-             *     file when an upload has no accepted one, or the missing chunks
-             *     of a chunked upload (409).
+             *     file when an upload has no accepted one, the missing chunks of
+             *     a chunked upload (409), or the readings that somebody has edited
+             *     meanwhile (409).
              */
             errors?: {
                 /**
@@ -1671,7 +1681,13 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The observation is still `queued` or `processing`. */
+            /**
+             * @description Nothing was changed. By `type`:
+             *     - `/problems/conflict`: the observation is still `queued` or
+             *       `processing`.
+             *     - `/problems/reading-edited`: somebody has edited a reading that
+             *       was to be updated with `if_unedited`. `errors` points at each.
+             */
             409: {
                 headers: {
                     [name: string]: unknown;

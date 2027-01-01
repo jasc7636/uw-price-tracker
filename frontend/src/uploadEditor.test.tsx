@@ -389,8 +389,8 @@ test('an added reading can be removed again, and Discard drops every change', as
 /** The buttons of all cards that confirm a reading. */
 const confirmButtons = () => screen.queryAllByRole('button', { name: 'Confirm values' })
 const CONFIRMED = 'Confirmed when you save.'
-/** What is sent to confirm Pearls in the second screenshot: the values it has. */
-const SAME_PEARLS = { id: 'r_05', city: 'Boston', item: 'Pearls', price: 795, price_pct: 106, stock: 7465 }
+/** What is sent to confirm Pearls in the second screenshot: the values it has, unless somebody has edited it. */
+const SAME_PEARLS = { id: 'r_05', city: 'Boston', item: 'Pearls', price: 795, price_pct: 106, stock: 7465, if_unedited: true }
 
 test('"Confirm values" is there while the upload is edited, and only for a reading that disagrees', async () => {
   const { user } = openUpload({ id: BOSTON_LATER.id })
@@ -448,6 +448,29 @@ test('a confirmation is one change that can be undone, and is saved with the val
   expect(confirmed.getByText('Agrees with the price')).toBeInTheDocument()
   expect(confirmed.getByRole('row', { name: /^Price 795 795 \(106%\)/ })).toBeInTheDocument()
   expect(await patches(requests)[0]!.json()).toEqual({ readings: [SAME_PEARLS] })
+})
+
+test("a confirmation doesn't overwrite what somebody else has corrected meanwhile, and the other changes stay", async () => {
+  const { user, backend, requests } = openUpload({ id: BOSTON_LATER.id })
+  await fill(user, 'Leather in Boston', 'Stock', '600')
+  await user.click((await card('Pearls in Boston')).getByRole('button', { name: 'Confirm values' }))
+  const pearls = backend.state.observations[1]!.readings.find((r) => r.id === 'r_05')!
+  Object.assign(pearls, { price: { ...pearls.price, value: 780 }, price_pct: { ...pearls.price_pct, value: 104 } })
+  Object.assign(pearls, { edited_by: 'admin', edited_at: new Date().toISOString() })
+
+  await user.click(save())
+
+  expect(await bar().findByRole('alert')).toHaveTextContent('Nothing was saved: someone else has edited a reading that you wanted to confirm.')
+  const now = await card('Pearls in Boston')
+  expect(await now.findByText('Checked by admin')).toBeInTheDocument()
+  expect(now.getByRole('row', { name: /^Price 780/ })).toBeInTheDocument()
+  expect(now.queryByText(CONFIRMED)).not.toBeInTheDocument()
+  expect(bar().getByText('1 change')).toBeInTheDocument()
+
+  await saveAll(user)
+  expect(await patches(requests)[1]!.json()).toEqual({ readings: [{ id: expect.any(String), stock: 600 }] })
+  expect((await card('Leather in Boston')).getByRole('row', { name: /^Stock 600/ })).toBeInTheDocument()
+  expect((await card('Pearls in Boston')).getByRole('row', { name: /^Price 780/ })).toBeInTheDocument()
 })
 
 test('a reading whose values are changed as well is corrected, not confirmed', async () => {

@@ -139,10 +139,13 @@ function valuesOf(input: Partial<ReadingInput>) {
   }
 }
 
+/** A confirmation is refused when somebody has edited the reading, so that it never overwrites a correction. */
+const condition = ({ changed, confirmed }: Draft, id: string) => (confirmed[id] && !changed[id] ? { if_unedited: true as const } : {})
+
 /** The one request that saves a draft without missing values, and the ID of the reading behind each entry of its `readings`. */
 export function toPatch(draft: Draft): { patch: ObservationPatch; ids: string[] } {
   const entries = [
-    ...updates(draft).map(([id, input]) => ({ id, entry: { id, ...valuesOf(input) } })),
+    ...updates(draft).map(([id, input]) => ({ id, entry: { id, ...valuesOf(input), ...condition(draft, id) } })),
     ...draft.deleted.map((id) => ({ id, entry: { id, delete: true as const } })),
     ...draft.added.map(({ id, input }) => ({ id, entry: valuesOf(input) as Required<ReturnType<typeof valuesOf>> })),
   ]
@@ -152,12 +155,22 @@ export function toPatch(draft: Draft): { patch: ObservationPatch; ids: string[] 
   return { patch, ids: entries.map(({ id }) => id) }
 }
 
+/** The ID of the reading that an error of an answer to a PATCH is about, if it is about one. `ids`: from toPatch(). */
+const readingOf = (pointer: string, ids: string[]) => ids[Number(pointer.match(/^\/readings\/(\d+)/)?.[1])]
+
+/** The draft without the confirmations that were refused, because somebody has edited those readings. `ids`: from toPatch(). */
+export const withoutRefused = (draft: Draft, errors: NonNullable<Problem['errors']>, ids: string[]): Draft =>
+  errors.reduce((d, { pointer }) => {
+    const id = readingOf(pointer, ids)
+    return id === undefined ? d : unconfirmReading(d, id)
+  }, draft)
+
 /** Finds the place of each error of an answer to a PATCH. `ids`: from toPatch(). */
 export function problemsOf(errors: NonNullable<Problem['errors']>, ids: string[]): DraftProblems {
   const problems: DraftProblems = { readings: {}, capturedAt: null, other: [] }
   for (const { pointer, detail } of errors) {
-    const [, index, name] = pointer.match(/^\/readings\/(\d+)(?:\/(\w+))?$/) ?? []
-    const id = index === undefined ? undefined : ids[Number(index)]
+    const name = pointer.match(/^\/readings\/\d+\/(\w+)$/)?.[1]
+    const id = readingOf(pointer, ids)
     if (id !== undefined) {
       const place = READING_FIELDS.find(({ key }) => key === name)?.key ?? 'reading'
       const ofReading = (problems.readings[id] ??= {})

@@ -11,7 +11,7 @@ const FIELDS = ['city', 'item', 'price', 'price_pct', 'stock'] as const
 type Field = (typeof FIELDS)[number]
 type Values = Record<Field, string | number | null>
 /** One entry of `readings`: an update or deletion of the reading with the ID, or an addition without one. */
-type Entry = Partial<Values> & { id?: string; delete?: true }
+type Entry = Partial<Values> & { id?: string; delete?: true; if_unedited?: true }
 interface Patch {
   captured_at?: string
   readings?: Entry[]
@@ -20,7 +20,7 @@ interface Patch {
 export type EditAnswer =
   | { status: 200 }
   | { status: 400 | 422; type: string; detail: string; errors: Errors }
-  | { status: 409; type: string; detail: string }
+  | { status: 409; type: string; detail: string; errors?: Errors }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -36,7 +36,11 @@ function entryErrors(entry: unknown, pointer: string): Errors {
   if (isDeletion && entry.delete !== true) bad('delete', 'delete can only be true; leave it out to update the reading.')
   if (isUpdate && names.length < 2) errors.push({ pointer, detail: 'Give the fields to change, or delete: true.' })
 
-  const allowed: string[] = isDeletion ? ['id', 'delete'] : isUpdate ? ['id', ...FIELDS] : [...FIELDS]
+  if (isUpdate && 'if_unedited' in entry && entry.if_unedited !== true) {
+    bad('if_unedited', 'if_unedited can only be true; leave it out to update the reading in any case.')
+  }
+
+  const allowed: string[] = isDeletion ? ['id', 'delete'] : isUpdate ? ['id', ...FIELDS, 'if_unedited'] : [...FIELDS]
   for (const name of names) if (!allowed.includes(name)) bad(name, `${name} isn't allowed here.`)
   const missing = isUpdate ? undefined : FIELDS.find((field) => field !== 'stock' && !(field in entry))
   if (missing) bad(missing, 'An added reading needs city, item, price, price_pct.')
@@ -169,6 +173,12 @@ export function editObservation(obs: StoredObservation, body: unknown, editor: E
     return { status: 409, type: 'conflict', detail: 'The observation is still queued or being processed; edit it once it is done.' }
   }
   const patch = body as Patch
+  const edited = (patch.readings ?? []).flatMap(({ id, if_unedited }, i) =>
+    if_unedited && obs.readings.some((r) => r.id === id && r.edited_at)
+      ? [{ pointer: `/readings/${i}`, detail: `Somebody has edited the reading "${id}" already.` }]
+      : [],
+  )
+  if (edited.length > 0) return { status: 409, type: 'reading-edited', detail: 'Somebody has edited a reading meanwhile; nothing was changed.', errors: edited }
   const invalid = valueErrors(obs, patch)
   if (invalid.length > 0) return { status: 422, type: 'validation', detail: 'Some values fail the rules; nothing was changed.', errors: invalid }
 

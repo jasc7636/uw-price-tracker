@@ -391,6 +391,21 @@ describe('observations', () => {
     expect(await needsReview()).toContain(seededId(0))
   })
 
+  test('an update with if_unedited is refused as a whole once somebody has edited the reading', async () => {
+    const patch = (readings: unknown[]) =>
+      get(`/observations/${seededId(1)}`, SEED.adminToken, { method: 'PATCH', body: JSON.stringify({ readings }) })
+    const confirm = { id: 'r_05', price: 795, price_pct: 106, if_unedited: true }
+    expect((await patch([confirm])).status).toBe(200)
+    const before = structuredClone(backend.state.observations[1]!.readings)
+
+    const response = await patch([{ id: 'r_01', stock: 7 }, confirm])
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ type: '/problems/reading-edited', errors: [{ pointer: '/readings/1' }] })
+    expect(backend.state.observations[1]!.readings).toEqual(before)
+    expect((await patch([{ ...confirm, if_unedited: false }])).status).toBe(400)
+  })
+
   const REFUSED = ['city=Atlantis', 'item=Moonstone', 'cycle=last', 'status=lost', 'needs_review=maybe', 'limit=0', 'limit=201', 'cursor=x']
   test.each(REFUSED)('the list refuses %s', async (query) => {
     expect((await get(`/observations?${query}`)).status).toBe(400)
