@@ -1,5 +1,4 @@
 import type { Ref } from 'react'
-import { useApi } from '../api/context'
 import type { Observation, Reading } from '../api/types'
 import { boxesIn, frameOf, framesOf, readingTitle, readingValues } from '../lib/readings'
 import { FrameStrip } from './FrameStrip'
@@ -22,24 +21,18 @@ interface UploadMediaProps {
  * with readings.
  */
 export function UploadMedia({ ref, upload, selected, onSelect, onChooseFrame }: UploadMediaProps) {
-  const api = useApi()
   const frames = framesOf(upload.readings)
   const shown = (selected && frameOf(selected)) ?? frames[0]?.frameMs ?? null
   return (
     <section ref={ref} className={styles.media} aria-label="Media">
-      {upload.media_url ? (
-        <MediaFrame
-          src={api.mediaUrl(upload.media_url)}
-          kind={upload.kind}
-          frameMs={shown}
-          boxes={boxesIn(upload.readings, shown)}
-          selected={selected?.id ?? null}
-          label={selected ? [readingTitle(selected), readingValues(selected)].filter(Boolean).join(' · ') : ''}
-          onSelect={onSelect}
-        />
-      ) : (
-        <p className={styles.missing}>The file is no longer available.</p>
-      )}
+      <MediaFrame
+        upload={upload}
+        frameMs={shown}
+        boxes={boxesIn(upload.readings, shown)}
+        selected={selected?.id ?? null}
+        label={selected ? [readingTitle(selected), readingValues(selected)].filter(Boolean).join(' · ') : ''}
+        onSelect={onSelect}
+      />
       {frames.length > 0 && <FrameStrip frames={frames} shown={shown} onChoose={onChooseFrame} />}
     </section>
   )

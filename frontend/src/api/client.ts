@@ -66,8 +66,10 @@ export interface Api {
   completeChunkedUpload(uploadId: string, file: File): Promise<UploadResult>
   /** Gives up a started upload with the chunks that were sent. One that was completed, although the answer got lost, is deleted. */
   discardChunkedUpload(uploadId: string): Promise<void>
-  /** The address `<img>` and `<video>` load an observation's `media_url` from. The only place a token is in a URL. */
+  /** The address `<img>` and `<video>` load an observation's `media_url` from. Only this and frameUrl() put a token in a URL. */
   mediaUrl(path: string): string
+  /** The address of the picture of a recording's frame, for `<img>`: also with the token. */
+  frameUrl(observationId: string, frameMs: number): string
 }
 
 /** An error answer of the API, from its problem+json body. */
@@ -206,6 +208,10 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     return checked(response)
   }
   const get = async <T>(path: string) => (await (await request(path)).json()) as T
+  const withToken = (url: URL) => {
+    url.searchParams.set('token', token)
+    return url.href
+  }
 
   return {
     getAlliance: () => get<Alliance>('/alliances'),
@@ -262,10 +268,7 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
     discardChunkedUpload: async (uploadId) => {
       await request(`/uploads/chunked/${encodeURIComponent(uploadId)}`, 'DELETE')
     },
-    mediaUrl: (path) => {
-      const url = new URL(path, location.origin)
-      url.searchParams.set('token', token)
-      return url.href
-    },
+    mediaUrl: (path) => withToken(new URL(path, location.origin)),
+    frameUrl: (observationId, frameMs) => withToken(addressOf(`/observations/${encodeURIComponent(observationId)}/frames/${frameMs}`)),
   }
 }

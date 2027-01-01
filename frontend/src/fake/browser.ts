@@ -1,5 +1,6 @@
 // Runs the fake backend in the browser for `npm run dev:mock`, with the
-// seeded observations' real media files.
+// seeded observations' real media files, and the pictures the worker makes of
+// the recording's frames.
 import boston1 from '@testmedia/Screenshot_20250403-212831.png'
 import boston2 from '@testmedia/Screenshot_20250403-214939.png'
 import capeTown1 from '@testmedia/Screenshot_20251103-174706.png'
@@ -19,9 +20,15 @@ const MEDIA: Record<(typeof SEED_MEDIA)[number]['file'], string> = {
   'screencapture_after_reset.mp4': recording,
 }
 
+/** The addresses of the pictures, by their path in this folder. */
+const FRAMES = import.meta.glob<string>('./fixtures/frames/*.jpg', { query: '?url', import: 'default', eager: true })
+
+const load = async (url: string) => (await fetch(url)).arrayBuffer()
+
 export async function startFakeBackend() {
   const backend = createFakeBackend({
-    loadMedia: async (file) => (await fetch(MEDIA[file as keyof typeof MEDIA])).arrayBuffer(),
+    loadMedia: (file) => load(MEDIA[file as keyof typeof MEDIA]),
+    loadFrame: (frameMs) => load(FRAMES[`./fixtures/frames/${frameMs}ms.jpg`]!),
   })
   await setupWorker(...backend.handlers).start({ onUnhandledFrame: 'bypass' })
   console.info(

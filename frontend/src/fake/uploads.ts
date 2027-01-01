@@ -142,6 +142,7 @@ export async function takeFiles(state: State, allianceId: string, files: File[],
       error: null,
       processing_ms: null,
       readings: [],
+      pictureTimes: [],
     }
     if (!existing) added.push(observation)
     results.push({

@@ -29,7 +29,7 @@ There are no accounts: an alliance's link carries its token in the fragment
   the landing page (`/`). With one, `/` leads to `/prices`.
 - **The API client** (`src/api/client.ts`) sends the token as
   `Authorization: Bearer …`. Only the media URLs for `<img>` and `<video>`
-  carry it as `?token=`, through `api.mediaUrl()`. Error answers become an
+  carry it as `?token=`, through `api.mediaUrl()` and `api.frameUrl()`. Error answers become an
   `ApiError`.
 
 ## Starting an alliance and the alliance page
@@ -174,9 +174,13 @@ loads it.
   selects its reading and scrolls to it. On a phone the media is above the list,
   so selecting in the list scrolls back up to it. From `lg` it stays in view.
 - **A recording** shows the frame the selected reading was taken from
-  (`frame_ms`), or else the first one with readings. The video is loaded once,
-  and asked for one frame after another. `frame_ms` is rounded, so it seeks a
-  millisecond later: otherwise it would often show the frame before.
+  (`frame_ms`), or else the first one with readings. It is a small JPEG that the
+  worker saved (`GET /observations/{oid}/frames/{frame_ms}`), and the boxes are
+  in its pixels. Only the picture of the frame shown is loaded, and never the
+  recording itself, so it doesn't matter whether the browser could play it, or
+  whether there is a `media_url`.
+- **Without a picture** the page says why: the recording wasn't read yet, no
+  reading has a frame, or the picture can't be loaded. The readings stay.
 - **A reading without a location** was added by hand. It has no box.
 - **An upload that isn't finished** is loaded again when this device's uploads
   tell that its status changed. Others have "Check again".
@@ -352,9 +356,7 @@ npm run gen:api       # regenerate src/api/schema.d.ts from ../api/openapi.yaml
 
 - **`npm run dev:mock`** runs the fake backend in the browser (a Mock Service
   Worker). The browser console prints a member link and an admin link of the
-  seeded alliance, and a member link of a second one without uploads. Recordings
-  always show their first frame there: a `<video>` can't seek in what a service
-  worker answers. Use `npm run dev` to see the others.
+  seeded alliance, and a member link of a second one without uploads.
 
 CI runs the typecheck, the style check, the tests and the build. It fails
 when `src/api/schema.d.ts` differs from a fresh `npm run gen:api`, so run it
@@ -409,7 +411,9 @@ errors, cycles and consensus. A request no handler answers fails the test.
 
 - It is seeded with two alliances (`SEED` in `src/fake/seed.ts` has their
   tokens). The first has the worker's real OCR results for the tracked test media in
-  `worker/tests/imgs`. `src/fake/fixtures/generate_fixtures.py` writes them.
+  `worker/tests/imgs`. `src/fake/fixtures/generate_fixtures.py` writes them,
+  and the worker's pictures of the recording's frames (`src/fake/fixtures/frames/`).
+  Every recording that is uploaded to the fake gets the readings and pictures of this one.
 - It has a controllable clock: `backend.clock.set(…)` and
   `backend.clock.advance(ms)`. It also follows the system time, so
   `vi.setSystemTime` moves it too.
@@ -423,7 +427,7 @@ errors, cycles and consensus. A request no handler answers fails the test.
   the limit per hour in `backend.state.limits`, rotating the links, and deleting), prices (also as CSV),
   uploads (also in chunks), the observations list (filters `id`, `city`, `item`, `status`,
   `cycle` and `needs_review`, and paging), one observation, changing and deleting
-  one, media, routes, and coverage (only as JSON). Each new page extends it.
+  one, media, the pictures of a recording's frames, routes, and coverage (only as JSON). Each new page extends it.
 - Its routes (`src/fake/routes.ts`) follow the rules of the contract, but come from
   a simpler search than the server's. They are the same for the same prices, not
   always the best ones.
@@ -435,8 +439,8 @@ errors, cycles and consensus. A request no handler answers fails the test.
   `backend.state.limits` holds the size limits, the queue caps, and how many unfinished
   uploads there may be and when they expire. `src/test/files.ts`
   makes files that pass the checks.
-- jsdom loads no images and no videos. `loadImages()` and `loadVideos()` in
-  `src/test/` let them load, so that a test can see the picture or the frame.
+- jsdom loads no images. `loadImages()` in `src/test/images.ts` lets them load, so that
+  a test can see the screenshot or the picture of a frame.
 - No test needs a large file. `src/chunkedUploads.test.tsx` replaces `src/uploads/sizes.ts`
   with sizes a million times smaller, and lowers `backend.state.limits.chunkBytes`.
 - `src/fake/backend.test.ts` checks the fake itself against the contract, over

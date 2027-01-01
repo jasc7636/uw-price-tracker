@@ -35,6 +35,8 @@ export interface FakeBackendOptions {
   clock?: Clock
   /** The bytes of a seeded media file. Defaults to an empty file. */
   loadMedia?: (file: string) => Promise<ArrayBuffer>
+  /** The bytes of the picture of a frame, by its time. All recordings have those of the seeded one. Defaults to an empty file. */
+  loadFrame?: (frameMs: number) => Promise<ArrayBuffer>
 }
 
 export interface FakeBackend {
@@ -118,7 +120,9 @@ const unauthorized = () =>
     headers: { 'WWW-Authenticate': 'Bearer realm="api"' },
   })
 
-export function createFakeBackend({ clock = createClock(), loadMedia = async () => new ArrayBuffer(0) }: FakeBackendOptions = {}): FakeBackend {
+const noBytes = async () => new ArrayBuffer(0)
+
+export function createFakeBackend({ clock = createClock(), loadMedia = noBytes, loadFrame = noBytes }: FakeBackendOptions = {}): FakeBackend {
   const state = seed(clock.now())
 
   /** The caller, from the bearer header or ?token=, if its role may make this call; else the error response. */
@@ -348,6 +352,18 @@ export function createFakeBackend({ clock = createClock(), loadMedia = async () 
         const obs = findObservation(principal, params.oid)
         if (!obs?.media) return problem(404, 'not-found', 'The alliance has no such observation, or its file is not available.')
         return mediaResponse(obs.media.bytes ?? (await loadMedia(obs.media.file)), obs.media.contentType, request.headers.get('Range'))
+      }),
+    ),
+
+    http.get(
+      `${API}/observations/:oid/frames/:frame_ms`,
+      allow(readers, async ({ params, principal }) => {
+        if (!/^-?\d+$/.test(String(params.frame_ms))) return problem(400, 'bad-request', 'frame_ms must be a whole number.')
+        const frameMs = Number(params.frame_ms)
+        if (!findObservation(principal, params.oid)?.pictureTimes.includes(frameMs)) {
+          return problem(404, 'not-found', 'The alliance has no such observation, or it has no picture of this frame.')
+        }
+        return new HttpResponse(await loadFrame(frameMs), { headers: { 'Content-Type': 'image/jpeg' } })
       }),
     ),
 

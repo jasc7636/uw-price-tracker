@@ -1,5 +1,6 @@
 // The fake backend answers over HTTP the way the API contract says, so that
 // app tests can trust it. These tests talk to it only through fetch and XHR.
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, test } from 'vitest'
 import type { Alliance, AllianceCreated, AllianceLinks, ChunkedUpload, Coverage, Observation, ObservationList, PriceList, Problem, RouteList, UploadResult } from '../api/types'
 import { cutOffPngFile, mp4File, pngFile } from '../test/files'
@@ -23,6 +24,16 @@ const get = (path: string, token: string | null = SEED.memberToken, init: Reques
     ...init,
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
   })
+
+/** A JPEG's size in pixels, from the header of its frame. */
+function jpegSize(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset)
+  expect(view.getUint16(0)).toBe(0xffd8)
+  let at = 2
+  // Every segment before it has a marker and a length.
+  while (view.getUint16(at) !== 0xffc0) at += 2 + view.getUint16(at + 2)
+  return { height: view.getUint16(at + 5), width: view.getUint16(at + 7) }
+}
 
 describe('tokens', () => {
   test('a member token reads its alliance as member, an admin token as admin', async () => {
@@ -353,6 +364,33 @@ describe('observations', () => {
     expect(video.headers.get('Content-Type')).toBe('video/mp4')
 
     expect((await fetch(appUrl(`/api/v1/observations/${seededId(0)}/media`))).status).toBe(401)
+  })
+
+  test("the pictures of a recording's frames are JPEGs in which the boxes of its readings lie", async () => {
+    const loadFrame = async (ms: number) => new Uint8Array(readFileSync(`src/fake/fixtures/frames/${ms}ms.jpg`)).buffer
+    server.use(...createFakeBackend({ loadFrame }).handlers)
+    const { readings } = (await (await get(`/observations/${seededId(5)}`)).json()) as Observation
+
+    for (const ms of new Set(readings.map((r) => r.location!.frame_ms!))) {
+      const response = await fetch(appUrl(`/api/v1/observations/${seededId(5)}/frames/${ms}?token=${SEED.memberToken}`))
+      expect(response.headers.get('Content-Type')).toBe('image/jpeg')
+      const { width, height } = jpegSize(new Uint8Array(await response.arrayBuffer()))
+      for (const { location } of readings.filter((r) => r.location!.frame_ms === ms)) {
+        const [x, y, w, h] = location!.bbox!
+        expect(x! + w!).toBeLessThanOrEqual(width)
+        expect(y! + h!).toBeLessThanOrEqual(height)
+      }
+    }
+  })
+
+  test('there are only pictures of the frames that readings were taken from, for the alliance', async () => {
+    const path = (index: number, ms: string) => `/observations/${seededId(index)}/frames/${ms}`
+    expect((await get(path(5, '2733'))).status).toBe(200)
+    expect((await get(path(5, '2734'))).status).toBe(404)
+    expect((await get(path(5, 'first'))).status).toBe(400)
+    expect((await get(path(0, '2733'))).status).toBe(404)
+    expect((await get(path(5, '2733'), SEED.secondMemberToken)).status).toBe(404)
+    expect((await fetch(appUrl(`/api/v1${path(5, '2733')}`))).status).toBe(401)
   })
 
   test('media answers a Range request with the bytes asked for', async () => {

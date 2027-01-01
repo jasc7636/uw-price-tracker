@@ -138,7 +138,7 @@
               "minimum": 0
             },
             "bbox": {
-              "description": "[x, y, width, height] in pixels of the image or frame: the card, or the popup's goods cell.",
+              "description": "[x, y, width, height] of the card, or of the popup's goods cell. For an image, in its pixels. For a video, in the pixels of the frame's saved picture, also when that is smaller than the video.",
               "type": "array",
               "minItems": 4,
               "maxItems": 4,

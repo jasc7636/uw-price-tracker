@@ -66,6 +66,7 @@ export function ocrResult(file: string, kind: StoredObservation['kind']) {
     screens: doc.screens as Screen[],
     cities: doc.cities as City[],
     processing_ms: doc.processing_ms,
+    pictureTimes: [...new Set(doc.readings.flatMap((r) => r.location.frame_ms ?? []))],
     readings: doc.readings.map(
       (r, i): StoredReading => ({
         id: `r_${String(i + 1).padStart(width, '0')}`,

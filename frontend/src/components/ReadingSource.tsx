@@ -1,4 +1,3 @@
-import { useApi } from '../api/context'
 import type { Observation, Reading } from '../api/types'
 import { formatDateTime, formatFrameTime, SCREEN_LABEL } from '../lib/format'
 import { boxesIn, frameOf, isAddedByHand, readingValues, type ReadingAspect, type ReadingField } from '../lib/readings'
@@ -18,17 +17,14 @@ interface ReadingSourceProps {
   aspects: ReadingAspect[]
 }
 
-/** The image or video frame a reading was taken from, with the reading boxed. */
+/** The screenshot, or the picture of the frame, a reading was taken from, with the reading boxed. */
 function Frame({ observation, reading, aspects }: ReadingSourceProps) {
-  const api = useApi()
   if (isAddedByHand(reading)) return <p className={styles.noFrame}>This reading was added by hand, so there is no picture of it.</p>
-  if (!observation.media_url) return <p className={styles.noFrame}>The file is no longer available.</p>
 
   const frameMs = frameOf(reading)
   return (
     <MediaFrame
-      src={api.mediaUrl(observation.media_url)}
-      kind={observation.kind}
+      upload={observation}
       frameMs={frameMs}
       boxes={boxesIn(observation.readings, frameMs)}
       selected={reading.id}

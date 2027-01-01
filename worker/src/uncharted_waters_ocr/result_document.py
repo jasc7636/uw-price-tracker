@@ -79,7 +79,8 @@ class Location(BaseModel):
     frame_ms: int | None = None
     """Position in the video; None for images."""
     bbox: BBox
-    """The card, or the popup's goods cell."""
+    """The card, or the popup's goods cell. ``ObservationProcessor`` gives those of a video in the
+    pixels of the frame's saved picture."""
 
 
 class Reading(BaseModel):

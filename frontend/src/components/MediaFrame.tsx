@@ -1,7 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { BBox } from '../api/types'
+import type { Api } from '../api/client'
+import { useApi } from '../api/context'
+import type { BBox, Observation } from '../api/types'
 import type { ReadingBox } from '../lib/readings'
+import { isPending } from '../uploads/myUploads'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import styles from './MediaFrame.module.scss'
@@ -9,74 +12,39 @@ import styles from './MediaFrame.module.scss'
 type Frame = { url: string; width: number; height: number }
 type FrameState = { status: 'loading' } | { status: 'error' } | ({ status: 'done' } & Frame)
 
-/** The image, with its pixel size. Null: there is none to load. */
-function useImage(src: string | null): FrameState {
-  const [state, setState] = useState<FrameState>({ status: 'loading' })
+const LOADING: FrameState = { status: 'loading' }
+
+/** The image, with its pixel size. */
+function useImage(src: string): FrameState {
+  const [loaded, setLoaded] = useState<{ src: string; state: FrameState } | null>(null)
   useEffect(() => {
-    if (src === null) return
     let live = true
-    setState({ status: 'loading' })
+    const set = (state: FrameState) => live && setLoaded({ src, state })
     const img = new Image()
-    img.onload = () => live && setState({ status: 'done', url: src, width: img.naturalWidth, height: img.naturalHeight })
-    img.onerror = () => live && setState({ status: 'error' })
+    img.onload = () => set({ status: 'done', url: src, width: img.naturalWidth, height: img.naturalHeight })
+    img.onerror = () => set({ status: 'error' })
     img.src = src
     return () => {
       live = false
     }
   }, [src])
-  return state
+  // The last image never gets the boxes of the next one.
+  return loaded?.src === src ? loaded.state : LOADING
 }
 
-/** The frame of the video at frameMs, grabbed into an image. The video is loaded once for all of its frames. Null: there is none to load. */
-function useVideoFrame(src: string | null, frameMs: number): FrameState {
-  const [video, setVideo] = useState<HTMLVideoElement | null>(null)
-  const [state, setState] = useState<FrameState>({ status: 'loading' })
-
-  useEffect(() => {
-    if (src === null) return
-    setState({ status: 'loading' })
-    const loading = document.createElement('video')
-    loading.muted = true
-    loading.preload = 'auto'
-    loading.onloadedmetadata = () => setVideo(loading)
-    loading.onerror = () => {
-      setVideo(null)
-      setState({ status: 'error' })
-    }
-    loading.src = src
-    return () => {
-      loading.onloadedmetadata = loading.onerror = null
-      loading.removeAttribute('src')
-      setVideo(null)
-    }
-  }, [src])
-
-  useEffect(() => {
-    if (!video) return
-    let live = true
-    let objectUrl: string | null = null
-    setState({ status: 'loading' })
-    video.onseeked = () => {
-      const canvas = document.createElement('canvas')
-      canvas.width = video.videoWidth
-      canvas.height = video.videoHeight
-      canvas.getContext('2d')?.drawImage(video, 0, 0)
-      canvas.toBlob((blob) => {
-        if (!blob || !live) return
-        objectUrl = URL.createObjectURL(blob)
-        setState({ status: 'done', url: objectUrl, width: canvas.width, height: canvas.height })
-      })
-    }
-    // frameMs is rounded: the frame may start up to half a millisecond later.
-    video.currentTime = (frameMs + 1) / 1000
-    return () => {
-      live = false
-      video.onseeked = null
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [video, frameMs])
-
-  return state
+/**
+ * Where to load the picture of an upload from, with what to say when that
+ * fails, or why there is none. Whether a recording has pictures doesn't
+ * depend on its file.
+ */
+function pictureOf(api: Api, upload: Observation, frameMs: number | null): { src: string; unavailable: string } | { missing: string } {
+  if (upload.kind === 'image') {
+    if (!upload.media_url) return { missing: 'The file is no longer available.' }
+    return { src: api.mediaUrl(upload.media_url), unavailable: 'The file is not available.' }
+  }
+  if (isPending(upload)) return { missing: 'The pictures will be here once the recording was read.' }
+  if (frameMs === null) return { missing: 'There are no pictures of this recording.' }
+  return { src: api.frameUrl(upload.id, frameMs), unavailable: 'The picture is not available.' }
 }
 
 interface Marks {
@@ -190,22 +158,27 @@ function FullSize({ frame, onClose, ...marks }: { frame: Frame; onClose: () => v
   )
 }
 
-/** A screenshot, or one frame of a recording, with the readings taken from it. It opens at full size. */
-export function MediaFrame({
-  src,
-  kind,
-  frameMs,
-  ...marks
-}: {
-  src: string
-  kind: 'image' | 'video'
+interface MediaFrameProps extends Marks {
+  upload: Observation
+  /** The frame of a recording that is shown. Null for a screenshot, and when no reading has a frame. */
   frameMs: number | null
-} & Marks) {
-  const image = useImage(kind === 'image' ? src : null)
-  const videoFrame = useVideoFrame(kind === 'video' ? src : null, frameMs ?? 0)
-  const frame = kind === 'video' ? videoFrame : image
+}
+
+/**
+ * A screenshot, or the picture of one frame of a recording, with the readings
+ * taken from it. It opens at full size. Without one, it says why.
+ */
+export function MediaFrame({ upload, frameMs, ...marks }: MediaFrameProps) {
+  const picture = pictureOf(useApi(), upload, frameMs)
+  if ('missing' in picture) return <p className={styles.missing}>{picture.missing}</p>
+  return <Picture {...picture} {...marks} />
+}
+
+/** The picture with its boxes, or `unavailable` when it can't be loaded. */
+function Picture({ src, unavailable, ...marks }: { src: string; unavailable: string } & Marks) {
+  const frame = useImage(src)
   const [fullSize, setFullSize] = useState(false)
-  // Keeps the size while the next frame is looked for, so that nothing below it jumps.
+  // Keeps the size while the next frame is loaded, so that nothing below it jumps.
   const aspect = useRef(0.6)
   if (frame.status === 'done') aspect.current = frame.width / frame.height
   const style = { '--aspect': aspect.current } as CSSProperties
@@ -215,10 +188,10 @@ export function MediaFrame({
         <div className={styles.placeholder}>
           {frame.status === 'loading' ? (
             <>
-              <Icon name="spinner" className={styles.spin} /> {kind === 'video' ? 'Finding the frame…' : 'Loading…'}
+              <Icon name="spinner" className={styles.spin} /> Loading…
             </>
           ) : (
-            'The file is not available.'
+            unavailable
           )}
         </div>
       </div>

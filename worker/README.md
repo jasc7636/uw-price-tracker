@@ -91,9 +91,9 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
-- **Pictures:** the processor also makes a small JPEG of each frame that a reading of the final document has as its location, rejected readings included (`uncharted_waters_ocr/pictures.py`). The web app is going to show them instead of the video.
+- **Pictures:** the processor also makes a small JPEG of each frame that a reading of the final document has as its location, rejected readings included (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
-  - The OCR reads the full-size frames, and the readings' boxes are in their pixels.
+  - The OCR reads the full-size frames. The boxes of the readings are converted to the pixels of the picture, by the same factor as the picture, rounded and kept inside it. They stay as they are for a frame that isn't made smaller, and for screenshots. This also holds when the picture can't be made or saved.
   - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a third time.
 - **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
 

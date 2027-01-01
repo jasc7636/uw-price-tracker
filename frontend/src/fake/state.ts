@@ -36,6 +36,8 @@ export interface StoredObservation {
   file_name: string
   /** The media file served at /observations/{id}/media; null when not available. */
   media: { file: string; contentType: string; /** The content of an uploaded file; a seeded one is loaded. */ bytes?: ArrayBuffer } | null
+  /** The times of a recording's frames that have a picture, in milliseconds: those its readings were read from. */
+  pictureTimes: number[]
   /** SHA-256 of an uploaded file. */
   hash?: string
   /** When the worker starts reading the file. Gone once it was read. */

@@ -1,7 +1,9 @@
-"""Run the real OCR worker over the tracked test media and write the result
-documents the fake backend is seeded from. Run from the repository root:
+"""Run the real OCR worker over the tracked test media and write what the fake
+backend is seeded from: the result documents, and the pictures of the
+recording's frames as ``frames/<frame_ms>ms.jpg``. Run from worker/, where
+the engines find their models:
 
-    .venv/Scripts/python frontend/src/fake/fixtures/generate_fixtures.py
+    ../.venv/Scripts/python ../frontend/src/fake/fixtures/generate_fixtures.py
 """
 
 import json
@@ -35,12 +37,21 @@ def main() -> None:
     )
     processor = ObservationProcessor(pipeline, video_settings_from_environment())
     out = {}
+    pictures = {}
     for name in FILES:
         print("processing", name, file=sys.stderr)
-        out[name] = json.loads(processor.process(IMGS / name).model_dump_json())
+        processed = processor.process(IMGS / name)
+        out[name] = json.loads(processed.document.model_dump_json())
+        pictures |= processed.pictures
     target = Path(__file__).with_name("result-documents.json")
     target.write_text(json.dumps(out, indent=1), encoding="utf-8")
-    print("wrote", target, file=sys.stderr)
+    frames = target.with_name("frames")
+    frames.mkdir(exist_ok=True)
+    for old in frames.glob("*ms.jpg"):
+        old.unlink()
+    for frame_ms, picture in pictures.items():
+        (frames / f"{frame_ms}ms.jpg").write_bytes(picture)
+    print("wrote", target, "and", len(pictures), "pictures", file=sys.stderr)
 
 
 if __name__ == "__main__":

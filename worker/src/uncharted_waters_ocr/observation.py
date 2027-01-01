@@ -16,7 +16,7 @@ from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.merging import Frame, at, merge
 from uncharted_waters_ocr.models import ImageResult
 from uncharted_waters_ocr.ocr import Image
-from uncharted_waters_ocr.pictures import PictureError, make_picture
+from uncharted_waters_ocr.pictures import PictureError, box_in_picture, make_picture
 from uncharted_waters_ocr.result_document import ResultDocument, result_document
 from uncharted_waters_ocr.rules import Rules
 from uncharted_waters_ocr.video import VideoError, VideoSettings, is_video, read_frames, select_frames
@@ -78,7 +78,7 @@ class ObservationProcessor:
 
     def _read_video(self, path: Path) -> tuple[list[Frame], dict[int, bytes], list[str]]:
         """The document of every chosen frame of the video at ``path``, the pictures of those with
-        readings by their time, and the video's warnings.
+        readings by their time, and the video's warnings. The boxes are in the pixels of the pictures.
 
         Only merging decides which pictures are needed. Making them all here saves decoding the
         video a third time.
@@ -108,6 +108,8 @@ class ObservationProcessor:
                     continue
                 frame = Frame(chosen.ms, result_document(image, 0, self._pipeline.rules, chosen.ms))
                 frames.append(frame)
+                for found in frame.document.readings:
+                    found.location.bbox = box_in_picture(found.location.bbox, decoded)
                 if frame.document.readings:
                     try:
                         pictures[chosen.ms] = make_picture(decoded)

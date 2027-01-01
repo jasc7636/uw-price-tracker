@@ -13,6 +13,13 @@
   width: min(100%, calc(var(--media-max-height, #{$media-max-height}) * var(--aspect)));
 }
 
+.missing {
+  @include surface(sunken);
+  @include text-body($font-size-sm);
+  color: $color-text-muted;
+  padding: $space-4;
+}
+
 // Covers the frame, under the boxes.
 .zoom {
   @include button-reset;

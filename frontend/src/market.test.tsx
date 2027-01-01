@@ -9,6 +9,7 @@ import { recordDownloads } from './test/downloads'
 import { loadImages } from './test/images'
 import { openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
+import { requestedFiles } from './test/requestedFiles'
 import { server } from './test/server'
 import { broadcast, setVisible } from './test/tabs'
 import { passSeconds, startAt } from './test/time'
@@ -344,6 +345,31 @@ test('a reading added by hand has no frame, but its values and its upload', asyn
   expect(await source.findByText('This reading was added by hand, so there is no picture of it.')).toBeInTheDocument()
   expect(source.getByRole('row', { name: /^Price 1,222/ })).toBeInTheDocument()
   expect(source.getByRole('link', { name: 'Open upload' })).toHaveAttribute('href', `/uploads/${FIRST.id}?reading=r_01`)
+})
+
+test('a price from a recording shows the picture of its frame, without loading the recording', async () => {
+  loadImages()
+  const { user, requests } = openAsMember('/prices?city=Basrah')
+  await user.click(within(await screen.findByRole('row', { name: /^Diamonds Basrah/ })).getByRole('button', { name: /reading/ }))
+
+  const source = within(await screen.findByRole('dialog', { name: 'Diamonds in Basrah' }))
+  const picture = await source.findByRole('img', { name: 'Source with the reading marked' })
+  expect(requestedFiles(requests)).toEqual(['frames/11500'])
+  const address = new URL(picture.querySelector('image')!.getAttribute('href')!)
+  expect(address.pathname).toBe(`/api/v1/observations/${SEED_MEDIA[5].id}/frames/11500`)
+  expect(address.searchParams.get('token')).toBe(SEED.memberToken)
+})
+
+test('a price from a recording whose picture is missing says so, and keeps its values', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  backend.state.observations[5]!.pictureTimes = []
+  const { user } = openAsMember('/prices?city=Basrah', { backend })
+  await user.click(within(await screen.findByRole('row', { name: /^Diamonds Basrah/ })).getByRole('button', { name: /reading/ }))
+
+  const source = within(await screen.findByRole('dialog', { name: 'Diamonds in Basrah' }))
+  expect(await source.findByText('The picture is not available.')).toBeInTheDocument()
+  expect(source.getByRole('row', { name: /^Price / })).toBeInTheDocument()
 })
 
 test('a disputed price shows all of its readings, loading an upload only when it is expanded', async () => {

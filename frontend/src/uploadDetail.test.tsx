@@ -4,12 +4,13 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createFakeBackend } from './fake/backend'
 import { SEED_MEDIA } from './fake/seed'
+import type { StoredObservation } from './fake/state'
 import { loadImages } from './test/images'
 import { openAsMember } from './test/member'
+import { requestedFiles } from './test/requestedFiles'
 import { recordScrolling } from './test/scrolling'
 import { storeUploads } from './test/storedUploads'
 import { passSeconds, startAt } from './test/time'
-import { loadVideos } from './test/videos'
 
 /** Boston's Purchase tab, twice. The second one misreads Pearls and has cards that are cut off. */
 const [BOSTON, BOSTON_LATER] = SEED_MEDIA
@@ -225,44 +226,47 @@ test('a reading added by hand is marked as added, and has no box', async () => {
 
 // ---- Recordings ----
 
-/** The frame the media shows; undefined while it is looked for. */
-const shownFrame = async () => (await media()).queryByRole('img')?.querySelector('image')?.getAttribute('href')
+/** The time of the frame whose picture the media shows; undefined while there is none. */
+async function shownFrame() {
+  const href = (await media()).queryByRole('img')?.querySelector('image')?.getAttribute('href')
+  return href?.match(new RegExp(`/api/v1/observations/${RECORDING.id}/frames/(\\d+)\\?token=`))?.[1]
+}
 const frames = async () => within((await media()).getByRole('group', { name: 'Frames' }))
 const currentFrame = async () => (await frames()).getByRole('button', { current: true }).textContent
 
 test('a recording shows its first frame with readings, and follows the selected reading to its frame', async () => {
-  const loads = loadVideos()
-  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
-  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-2733'))
+  loadImages()
+  const { user, requests } = openAsMember(`/uploads/${RECORDING.id}`)
+  await waitFor(async () => expect(await shownFrame()).toBe('2733'))
   expect(await currentFrame()).toBe('0:02.7 2 readings')
   expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(2)
   expect(selected()).toEqual(['0:02.7 2 readings'])
 
   await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
 
-  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-11500'))
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
   expect(await marked()).toBeInTheDocument()
   expect(await currentFrame()).toBe('0:11.5 2 readings')
   expect((await media()).getAllByRole('button', { name: /^Select / }).map((b) => b.getAttribute('aria-label'))).toEqual([
     'Select Diamonds in Basrah',
     'Select Fish in Basrah',
   ])
-  // Long recordings are large: the one loaded is asked for another frame.
-  expect(loads.count).toBe(1)
+  // Neither the pictures of the other frames nor the recording itself, which may be large.
+  expect(requestedFiles(requests)).toEqual(['frames/2733', 'frames/11500'])
 })
 
 test('?reading= opens a recording at the frame of the reading', async () => {
-  loadVideos()
-  openAsMember(`/uploads/${RECORDING.id}?reading=r_006`)
+  loadImages()
+  const { requests } = openAsMember(`/uploads/${RECORDING.id}?reading=r_006`)
 
-  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-42000'))
+  await waitFor(async () => expect(await shownFrame()).toBe('42000'))
+  expect(requestedFiles(requests)).toEqual(['frames/42000'])
   expect(await marked()).toBeInTheDocument()
   expect(await currentFrame()).toBe('0:42.0 1 reading')
   expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Firearms in Basrah' })])
 })
 
 test('the readings of a recording are grouped by frame, in the order of the recording', async () => {
-  loadVideos()
   openAsMember(`/uploads/${RECORDING.id}`)
   await card('Diamonds in Basrah')
 
@@ -275,13 +279,13 @@ test('the readings of a recording are grouped by frame, in the order of the reco
 })
 
 test('choosing a frame selects its first reading', async () => {
-  loadVideos()
+  loadImages()
   const { user } = openAsMember(`/uploads/${RECORDING.id}`)
   await card('Diamonds in Basrah')
 
   await user.click((await frames()).getByRole('button', { name: '0:11.5 2 readings' }))
 
-  await waitFor(async () => expect(await shownFrame()).toBe('blob:frame-11500'))
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
   expect(location.search).toMatch(/^\?reading=r_\d+$/)
   expect(screen.getByRole('button', { name: 'Diamonds in Basrah' })).toHaveAttribute('aria-current', 'true')
   // To the reading, and back to the media where a phone has it above the list.
@@ -289,7 +293,6 @@ test('choosing a frame selects its first reading', async () => {
 })
 
 test('readings added by hand to a recording have a group of their own, and no frame', async () => {
-  loadVideos()
   const backend = createFakeBackend()
   const reading = backend.state.observations[5]!.readings[0]!
   Object.assign(reading, { location: null, screen: null, edited_by: 'admin' })
@@ -298,6 +301,97 @@ test('readings added by hand to a recording have a group of their own, and no fr
   const added = within(await screen.findByRole('region', { name: 'Added by hand' }))
   expect(added.getAllByRole('listitem', { name: 'Carpets in Basrah' })).toHaveLength(1)
   expect((await frames()).getByRole('button', { name: '0:02.7 1 reading' })).toBeInTheDocument()
+})
+
+test("tapping a box on a frame's picture selects its reading", async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}?reading=r_013`)
+
+  await user.click(await box('Fish in Basrah'))
+
+  expect(selected()).toEqual(['Select Fish in Basrah', '0:11.5 2 readings', 'Fish in Basrah'])
+  expect(await shownFrame()).toBe('11500')
+})
+
+test('the picture of a frame opens at full size', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`)
+
+  await user.click(await (await media()).findByRole('button', { name: 'Open at full size' }))
+
+  const fullSize = within(await screen.findByRole('dialog', { name: 'Source at full size' }))
+  expect(fullSize.getAllByRole('button', { name: /^Select / })).toHaveLength(2)
+})
+
+/** A backend whose recording has changed in this way. */
+function backendWithRecording(change: Partial<StoredObservation>) {
+  const backend = createFakeBackend()
+  Object.assign(backend.state.observations[5]!, change)
+  return backend
+}
+const UNREAD: Partial<StoredObservation> = { readings: [], pictureTimes: [], cities: [], screens: [], processing_ms: null }
+const LATER = 'The pictures will be here once the recording was read.'
+const NONE = 'There are no pictures of this recording.'
+
+test.each([
+  ['is waiting', { ...UNREAD, status: 'queued' }, LATER],
+  ['is being read', { ...UNREAD, status: 'processing' }, LATER],
+  ['has no readings', { ...UNREAD, status: 'done' }, NONE],
+  ['could not be read', { ...UNREAD, status: 'failed', error: 'Cut off.' }, NONE],
+] as const)('a recording that %s says why there is no picture', async (_, change, message) => {
+  loadImages()
+  const { requests } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithRecording(change) })
+
+  expect(await (await media()).findByText(message)).toBeInTheDocument()
+  expect((await media()).queryByRole('img')).not.toBeInTheDocument()
+  expect(requestedFiles(requests)).toEqual([])
+})
+
+test('a recording with only readings added by hand says that there are no pictures, and keeps them', async () => {
+  const [reading] = createFakeBackend().state.observations[5]!.readings
+  const added = { ...reading!, location: null, screen: null, edited_by: 'admin' as const }
+  storeUploads({ token: 'uwe_x', ids: [RECORDING.id] })
+  const backend = backendWithRecording({ ...UNREAD, readings: [added] })
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend })
+
+  expect(await (await media()).findByText(NONE)).toBeInTheDocument()
+  await user.click((await card('Carpets in Basrah')).getByRole('button', { name: /^Edit/ }))
+  expect((await card('Carpets in Basrah')).getByRole('textbox', { name: 'Price' })).toBeInTheDocument()
+})
+
+test('a picture that can not be loaded says so, and the readings can still be corrected', async () => {
+  loadImages()
+  storeUploads({ token: 'uwe_x', ids: [RECORDING.id] })
+  const { user, requests } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithRecording({ pictureTimes: [] }) })
+
+  expect(await (await media()).findByText('The picture is not available.')).toBeInTheDocument()
+  // There is no way back to the recording.
+  expect(requestedFiles(requests)).toEqual(['frames/2733'])
+  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: /^Edit/ }))
+  expect((await card('Diamonds in Basrah')).getByRole('textbox', { name: 'Price' })).toBeInTheDocument()
+})
+
+test('a recording whose original is gone still shows its pictures', async () => {
+  loadImages()
+  openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithRecording({ media: null }) })
+
+  await waitFor(async () => expect(await shownFrame()).toBe('2733'))
+})
+
+test("the picture of this device's recording shows by itself once it was read", async () => {
+  startAt('2026-12-01T18:00:00Z')
+  loadImages()
+  const { readings, pictureTimes } = createFakeBackend().state.observations[5]!
+  const backend = backendWithRecording({ ...UNREAD, status: 'processing' })
+  storeUploads({ token: 'uwe_x', ids: [RECORDING.id] })
+  openAsMember(`/uploads/${RECORDING.id}`, { backend })
+  expect(await (await media()).findByText(LATER)).toBeInTheDocument()
+
+  Object.assign(backend.state.observations[5]!, { status: 'done', readings, pictureTimes })
+  await passSeconds(3)
+
+  await waitFor(async () => expect(await shownFrame()).toBe('2733'))
+  expect((await media()).queryByText(LATER)).not.toBeInTheDocument()
 })
 
 // ---- Details ----

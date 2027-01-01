@@ -21,7 +21,7 @@ export const isAddedByHand = (reading: Reading) => !reading.location
 /** When in the recording a reading was taken; null for a screenshot, and for a reading added by hand. */
 export const frameOf = (reading: Reading) => reading.location?.frame_ms ?? null
 
-/** Where a reading is in the image or frame it was taken from. */
+/** Where a reading is, in the pixels of the screenshot, or of the picture of the frame, it was taken from. */
 export interface ReadingBox {
   readingId: string
   title: string

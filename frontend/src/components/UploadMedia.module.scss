@@ -21,10 +21,3 @@
     top: $header-clearance;
   }
 }
-
-.missing {
-  @include surface(sunken);
-  @include text-body($font-size-sm);
-  color: $color-text-muted;
-  padding: $space-4;
-}

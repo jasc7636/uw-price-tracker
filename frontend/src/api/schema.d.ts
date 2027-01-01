@@ -871,7 +871,12 @@ export interface components {
             location?: {
                 /** @description Position in the video. Null for images. */
                 frame_ms?: number | null;
-                /** @description [x, y, width, height] in pixels of the image or frame. */
+                /**
+                 * @description [x, y, width, height]. For a screenshot, in pixels of the image.
+                 *     For a recording, in pixels of the frame's saved picture
+                 *     (`/observations/{oid}/frames/{frame_ms}`), also when that is
+                 *     smaller than the recording.
+                 */
                 bbox?: number[];
             } | null;
             warnings: string[];

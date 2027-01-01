@@ -292,9 +292,9 @@ def test_a_good_seen_in_several_frames_becomes_one_reading_of_its_latest_price(
     frames = [stills["boston_top"], stills["cape_town"], stills["popup"]]
     pauses = write_video(video, frames)
     results = [
-        _market("Boston", _card("Pearls", 818, 109, confidence=0.9, stock=7465, bbox=(1, 2, 3, 4))),
-        _market("Boston", _card("Pearls", 813, 108, confidence=0.5, stock=7400, bbox=(5, 6, 7, 8))),
-        _market("Boston", _card("Pearls", 813, 108, confidence=0.3, bbox=(9, 10, 11, 12))),
+        _market("Boston", _card("Pearls", 818, 109, confidence=0.9, stock=7465, bbox=(3, 6, 9, 12))),
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.5, stock=7400, bbox=(30, 60, 300, 150))),
+        _market("Boston", _card("Pearls", 813, 108, confidence=0.3, bbox=(33, 63, 303, 153))),
     ]
 
     doc = ObservationProcessor(ScriptedPipeline(frames, results)).process(video).document.model_dump(mode="json")
@@ -308,7 +308,7 @@ def test_a_good_seen_in_several_frames_becomes_one_reading_of_its_latest_price(
     assert _value(reading["stock"]) == 7400
     # Where the most confident of those frames shows it.
     assert _pause_of(reading["location"]["frame_ms"], pauses) == 1
-    assert reading["location"]["bbox"] == [5, 6, 7, 8]
+    assert reading["location"]["bbox"] == [20, 40, 200, 100], "in the picture, which is 720 instead of 1080 pixels wide"
     assert not reading["rejected"]
     assert "frames disagree on price and percentage: 818 (109%) in 1 frame, 813 (108%) in 2 frames" in reading["warnings"]
 
@@ -484,6 +484,53 @@ def test_a_picture_is_at_most_720_pixels_on_its_shorter_side(
     assert scripted.sizes == [recorded], "the OCR reads the full-size frame"
 
 
+MAGENTA = (255, 0, 255)
+"""A colour that none of the stills has."""
+
+
+def _magenta_box(picture: Image) -> BBox:
+    """Where the magenta block is in ``picture``."""
+    blue, green, red = (picture[:, :, channel].astype(int) for channel in range(3))
+    rows, columns = np.nonzero((blue > 150) & (red > 150) & (green < 100))
+    x, y = int(columns.min()), int(rows.min())
+    return (x, y, int(columns.max()) + 1 - x, int(rows.max()) + 1 - y)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "card"),
+    [
+        ((1080, 2340), (30, 764, 501, 213)),
+        ((2340, 1080), (1300, 400, 501, 213)),
+        ((888, 1920), (387, 1707, 501, 213)),  # in the corner, and the picture's height is rounded
+        ((486, 1080), (20, 400, 220, 90)),
+    ],
+    ids=["upright", "sideways", "in-the-corner", "not-made-smaller"],
+)
+def test_the_box_of_a_reading_lies_on_its_card_in_the_picture(
+    stills: dict[str, Image], tmp_path: Path, recorded: tuple[int, int], card: BBox
+) -> None:
+    video = tmp_path / "box.mp4"
+    frame = cast(Image, cv2.resize(stills["boston_top"], recorded, interpolation=cv2.INTER_AREA))
+    x, y, w, h = card
+    frame[y : y + h, x : x + w] = MAGENTA
+    write_video(video, [frame])
+    scripted = ScriptedPipeline([frame], [_market("Boston", _card("Pearls", 813, 108, bbox=card))])
+
+    processed = ObservationProcessor(scripted).process(video)
+
+    assert_valid_result_document(processed.document.model_dump(mode="json"))
+    (reading,) = processed.document.readings
+    assert reading.location.frame_ms is not None
+    picture = _decoded(processed.pictures[reading.location.frame_ms])
+    box = reading.location.bbox
+    # The compression blurs the edges a little.
+    assert box == pytest.approx(_magenta_box(picture), abs=2)
+    height, width = picture.shape[:2]
+    assert box[0] + box[2] <= width and box[1] + box[3] <= height
+    if recorded == (width, height):
+        assert box == card
+
+
 def test_a_picture_that_cannot_be_made_costs_no_readings(
     stills: dict[str, Image], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -518,9 +565,12 @@ def test_a_screenshot_has_no_pictures(stills: dict[str, Image]) -> None:
             return super().process(read_image(source), name)
 
     frames = [stills["boston_top"]]
-    processed = ObservationProcessor(Screenshot(frames, [_market("Boston", _card("Pearls", 813, 108))])).process(BOSTON_TOP)
+    card = _card("Pearls", 813, 108, bbox=(30, 764, 501, 213))
+    processed = ObservationProcessor(Screenshot(frames, [_market("Boston", card)])).process(BOSTON_TOP)
 
-    assert processed.document.readings and processed.pictures == {}
+    assert processed.pictures == {}
+    (reading,) = processed.document.readings
+    assert reading.location.bbox == (30, 764, 501, 213), "in the pixels of the screenshot, which is shown itself"
 
 
 @pytest.mark.parametrize("suffix", [".mp4", ".mov", ".MOV"])
