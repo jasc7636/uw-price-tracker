@@ -7,9 +7,9 @@ import { useNow } from './useNow'
 /** Data older than this is reloaded when the user comes back to the tab. */
 const STALE_MS = 60_000
 /** Waited after the reset, so that the server has passed it too when this device's clock is slightly ahead. */
-const RESET_MARGIN_MS = 1_000
+export const RESET_MARGIN_MS = 1_000
 /** Waited before trying again after a failed reload, or when, by this device's clock, the data was out of date as it arrived. */
-const RETRY_MS = 30_000
+export const RETRY_MS = 30_000
 
 /**
  * Loads data of the current price cycle and keeps it fresh: it is loaded again

@@ -19,3 +19,9 @@ export function openAsMember(url: string, options?: Parameters<typeof renderApp>
   storeAlliances(NORTHERN)
   return renderApp(url, options)
 }
+
+/** Opens a page as an admin who has been here before. */
+export function openAsAdmin(url: string, options?: Parameters<typeof renderApp>[1]) {
+  storeAlliances({ ...NORTHERN, role: 'admin', token: SEED.adminToken })
+  return renderApp(url, options)
+}

@@ -10,10 +10,9 @@ import { Panel } from './Panel'
 /** The alliances stored on this device, to switch to or to forget. */
 export function DeviceAlliances() {
   const { alliances, activeId, activate, tokenStore } = useAccess()
-  const editTokens = useSyncExternalStore(tokenStore.subscribe, tokenStore.editTokens)
+  // Renders again when the uploads that can be corrected change.
+  useSyncExternalStore(tokenStore.subscribe, tokenStore.editTokens)
   const [forgetting, setForgetting] = useState<StoredAlliance | null>(null)
-
-  const correctable = (allianceId: string) => tokenStore.myUploads(allianceId).filter((id) => editTokens.has(id)).length
 
   return (
     <Panel title="This device" text="The alliances whose link was opened here. Forget them on a device that isn't yours.">
@@ -28,7 +27,7 @@ export function DeviceAlliances() {
                   {allianceId === activeId && <Badge tone="ok">In use</Badge>}
                 </div>
                 {invalid && <p className={styles.detail}>The link no longer works. Ask your admin for the new one.</p>}
-                <p className={styles.detail}>{correctable(allianceId) || 'None'} of your own uploads can still be corrected from this device.</p>
+                <p className={styles.detail}>{tokenStore.editableUploads(allianceId).length || 'None'} of your own uploads can still be corrected from this device.</p>
               </div>
               <div className={styles.actions}>
                 {allianceId !== activeId && !invalid && (

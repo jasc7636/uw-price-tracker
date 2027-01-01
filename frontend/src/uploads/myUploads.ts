@@ -26,7 +26,7 @@ export interface MyUploads {
 }
 
 /** Newest capture first, as the server lists them. */
-const newestFirst = (a: ObservationSummary, b: ObservationSummary) =>
+export const newestFirst = (a: ObservationSummary, b: ObservationSummary) =>
   Date.parse(b.captured_at) - Date.parse(a.captured_at) || (a.id < b.id ? 1 : -1)
 
 /**

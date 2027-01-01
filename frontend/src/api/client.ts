@@ -42,8 +42,8 @@ export interface Api {
    * it may have, at most MAX_PAGE; the server's default otherwise.
    */
   listAllianceUploads(filter: UploadFilter, page?: { cursor?: string | null; limit?: number }): Promise<ObservationList>
-  /** The uploads with these IDs. Those the alliance doesn't have are left out. */
-  listUploads(ids: string[]): Promise<ObservationSummary[]>
+  /** The uploads with these IDs that pass the filter, in no order. Those the alliance doesn't have are left out. */
+  listUploads(ids: string[], filter?: UploadFilter): Promise<ObservationSummary[]>
   getObservation(id: string): Promise<Observation>
   /** Changes an upload and its readings, all or nothing, and returns it as it is now. The token is chosen as in deleteObservation(). */
   updateObservation(id: string, patch: ObservationPatch, editToken: string | null): Promise<Observation>
@@ -134,6 +134,11 @@ const MAX_IDS = 200
 export const MAX_PAGE = 200
 /** The most routes one request may ask for. */
 export const MAX_ROUTES = 50
+
+/** Adds what is set to the query of a request. */
+function addTo(params: URLSearchParams, query: Record<string, string | number | boolean | null | undefined>) {
+  for (const [name, value] of Object.entries(query)) if (value != null) params.set(name, String(value))
+}
 
 const addressOf = (path: string) => new URL(`${BASE}${path}`, location.origin)
 
@@ -232,14 +237,14 @@ export function createApi(token: string, { onUnauthorized, onMissing }: ApiListe
       get<ObservationList>(`/observations?${new URLSearchParams({ city, item, cycle: 'current', limit: '200' })}`),
     listAllianceUploads: (filter, page) => {
       const params = new URLSearchParams()
-      for (const [name, value] of Object.entries({ ...filter, ...page })) if (value != null) params.set(name, String(value))
+      addTo(params, { ...filter, ...page })
       return get<ObservationList>(`/observations?${params}`)
     },
-    listUploads: async (ids) => {
+    listUploads: async (ids, filter) => {
       const found: ObservationSummary[] = []
       for (let i = 0; i < ids.length; i += MAX_IDS) {
         const params = new URLSearchParams(ids.slice(i, i + MAX_IDS).map((id) => ['id', id]))
-        params.set('limit', String(MAX_IDS))
+        addTo(params, { ...filter, limit: MAX_IDS })
         found.push(...(await get<ObservationList>(`/observations?${params}`)).observations)
       }
       return found

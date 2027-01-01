@@ -50,6 +50,8 @@ export interface TokenStore {
   recordUpload(allianceId: string, result: UploadResult): void
   /** The IDs of the alliance's uploads made from this device. */
   myUploads(allianceId: string): string[]
+  /** The IDs of those among them that this device has an edit token for. */
+  editableUploads(allianceId: string): string[]
   /** The edit token of every upload this device has one for, by the upload's ID. The same map until that changes. */
   editTokens(): ReadonlyMap<string, string>
   /** Drops uploads that no longer exist, and the edit tokens that cover no other one. */
@@ -101,6 +103,9 @@ export function createTokenStore(): TokenStore {
   }
   const writeEditTokens = (entries: EditTokenEntry[]) => localStorage.setItem(EDIT_TOKENS_KEY, JSON.stringify(entries))
 
+  const myUploads = (allianceId: string) =>
+    readEditTokens().flatMap((e) => (e.allianceId === allianceId ? e.observations.map((o) => o.id) : []))
+
   return {
     read,
     merge(opened, { downgrade = false, activate = true } = {}) {
@@ -148,7 +153,11 @@ export function createTokenStore(): TokenStore {
       writeEditTokens([...entries, { allianceId, token: edit_token ?? null, observations: added }])
       notify()
     },
-    myUploads: (allianceId) => readEditTokens().flatMap((e) => (e.allianceId === allianceId ? e.observations.map((o) => o.id) : [])),
+    myUploads,
+    editableUploads(allianceId) {
+      const tokens = editTokens()
+      return myUploads(allianceId).filter((id) => tokens.has(id))
+    },
     editTokens,
     removeUploads(uploadIds) {
       const entries = readEditTokens()

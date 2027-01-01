@@ -152,7 +152,7 @@ the user navigates. Pages use it through `useUploads()`.
 - **The order** is the server's for every list: newest capture first, so a
   corrected capture time moves an upload. "My uploads" sorts the same way. In a
   row, the disputed readings and "from an earlier cycle" are bold.
-- **The lists** are tabs: `?tab=all` and, for admins, `?tab=review`; without
+- **The lists** are tabs: `?tab=all` and `?tab=review`; without
   `tab` it is "My uploads". `src/lib/uploadsView.ts` reads and writes the query
   string, with the filters of "All uploads" (`city`, `status`,
   `cycle=current`). Changing the tab adds a history entry, changing a filter
@@ -164,12 +164,26 @@ the user navigates. Pages use it through `useUploads()`.
 - **"Needs review"** has the uploads of the current price cycle with at least one
   reading that disagrees with the price or was rejected, and that nobody has edited.
   Warnings don't matter, and at a reset the list is empty. The server decides it
-  (`needs_review=true`).
-- **"All uploads" and "Needs review"** (`AllianceUploads`) load a page of 50 at
-  a time. Only this device's uploads are followed in them. They are loaded again,
-  with as many rows as before (at most 200), when files were uploaded here or an
-  upload of this device finished. What other members do shows when a list is
-  opened again.
+  (`needs_review=true`). Admins get those of the whole alliance, and members those
+  that this device has an edit token for, in the open alliance.
+- **The tab "Needs review"** is the last one, and only there when an upload needs a
+  review, with their number in a red circle ("99+" above 99). A screen reader gets
+  it in words, such as "3 uploads need review". A link to the tab opens it also
+  with nothing to review. When the last upload is settled while it is open, it stays
+  until another tab is opened.
+- **The number and the list** of "Needs review" are the same data
+  (`useUploadsToReview()`), so they always match. It is loaded when the page or the
+  tab is opened, when an upload of this device finished, when one was corrected or
+  deleted on this device (`upload-changed` on the `uw.uploads` channel, also from
+  another browser tab), and when the price cycle ends, by `src/lib/cycles.ts`. Then it
+  is loaded twice, because this device's clock may be ahead of the server's. If loading
+  fails, what was there stays, and only the open list says so when it has never
+  been loaded. For admins a page has 100 uploads, one more than the number shows.
+  Members get all of theirs at once, asked for with at most 200 IDs per request.
+- **"All uploads"** (`AllianceUploads`) loads a page of 50 at a time. It is loaded
+  again, with as many rows as before (at most 200), when files were uploaded here or
+  an upload of this device finished. Only this device's uploads are followed in it.
+  What other members do shows when a list is opened again.
 - **Cancel** asks for the upload's status first: a list may be out of date, and
   deleting a finished upload would delete its readings.
 - **`mayEditAs(id)`** tells whether this device may change an upload: as its
@@ -257,7 +271,8 @@ reading's card, where they stay in view while the list scrolls.
 - **A `409`** drops the draft, because the readings will be other ones.
 - **The warning about another price cycle** needs the reset times, which the API
   doesn't have. `src/lib/cycles.ts` repeats the server's default of
-  `PRICE_RESET_TIMES_UTC`, so change both.
+  `PRICE_RESET_TIMES_UTC`, so change both. "Needs review" uses them too, to load
+  its list again when the cycle ends.
 - **Leaving with unsaved changes** asks first. A page says that it has some with
   `useUnsavedChanges()`. `LeaveGuard` then holds back links, `navigate()`, Back
   and Forward, and closing the tab. What leaves a page in another way, such as
@@ -418,8 +433,8 @@ git config core.hooksPath .githooks
 - `src/lib/`: formatting, sorting, game-rule, price-cycle and reading helpers, the
   draft of an upload's changes, the URL state of the market, uploads, routes and map pages,
   the map's cities and viewport, a route's cargo, arcs and view on it, and hooks for loading data.
-- `src/uploads/`: sending files, following this device's uploads, loading one and
-  editing it, what the tabs tell each other about them, and how each status is shown.
+- `src/uploads/`: sending files, following this device's uploads, loading lists and
+  those that need a review, loading one and editing it, what the tabs tell each other about them, and how each status is shown.
 - `src/access/`: alliance links and their rotation, the token store, and `useAccess()`.
 - `src/api/`: the API client and the types generated from the contract.
 - `src/fake/`: the fake backend (see below).

@@ -4,6 +4,7 @@ import { ApiError } from '../api/client'
 import { ApiContext } from '../api/context'
 import type { Editor, Observation, ObservationPatch, ObservationSummary } from '../api/types'
 import { createMyUploads, isPending, type MyUploads } from './myUploads'
+import { tellUploadChanged } from './uploadEvents'
 import { createUploadQueue, type UploadQueue } from './uploadQueue'
 
 interface Uploads {
@@ -75,11 +76,16 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
         return changed
       } finally {
         reloadIfMine(id)
+        tellUploadChanged(allianceId)
       }
     }
     const deleteUpload = async (id: string) => {
-      await change(id, (editToken) => api.deleteObservation(id, editToken))
-      tokenStore.removeUploads([id])
+      try {
+        await change(id, (editToken) => api.deleteObservation(id, editToken))
+        tokenStore.removeUploads([id])
+      } finally {
+        tellUploadChanged(allianceId)
+      }
     }
     const cancelUpload = async (id: string) => {
       try {

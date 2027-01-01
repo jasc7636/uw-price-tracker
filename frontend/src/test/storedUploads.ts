@@ -13,5 +13,11 @@ export const storeUploads = (...entries: { token: string | null; ids: string[]; 
     ),
   )
 
-/** The requests for a list of uploads. */
-export const listRequests = (requests: Request[]) => requests.filter((r) => new URL(r.url).pathname === '/api/v1/observations')
+const allListRequests = (requests: Request[]) => requests.filter((r) => new URL(r.url).pathname === '/api/v1/observations')
+/** Whether a request is for the uploads that need a review. The uploads page sends one by itself, for the number on their tab. */
+export const isForReview = (request: Request) => new URL(request.url).searchParams.has('needs_review')
+
+/** The requests for a list of uploads, without those for the ones that need a review. */
+export const listRequests = (requests: Request[]) => allListRequests(requests).filter((r) => !isForReview(r))
+/** The requests for the uploads that need a review. */
+export const reviewRequests = (requests: Request[]) => allListRequests(requests).filter(isForReview)

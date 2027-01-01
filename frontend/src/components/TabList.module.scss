@@ -25,3 +25,52 @@
     color: $color-accent-text;
   }
 }
+
+.narrow {
+  gap: $space-0;
+  justify-content: space-between;
+
+  .tab {
+    @include text-body($font-size-sm);
+    font-weight: $weight-bold;
+    letter-spacing: normal;
+    padding-inline: $space-1;
+    text-transform: none;
+  }
+
+  .number {
+    margin-left: $space-1;
+  }
+
+  @include bp-up('sm') {
+    gap: $space-1;
+    justify-content: start;
+
+    .tab {
+      @include text-label;
+      padding-inline: $space-3;
+    }
+
+    .number {
+      margin-left: $space-2;
+    }
+  }
+}
+
+.number {
+  @include text-data($font-size-xs, $weight-bold);
+  background: $color-conflict;
+  border-radius: $radius-pill;
+  color: $color-on-accent;
+  display: inline-block;
+  letter-spacing: normal;
+  line-height: $space-5;
+  margin-left: $space-2;
+  min-width: $space-5;
+  padding: 0 $space-1;
+  text-align: center;
+}
+
+.spoken {
+  @include visually-hidden;
+}

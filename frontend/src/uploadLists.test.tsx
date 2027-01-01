@@ -1,4 +1,4 @@
-// Browsing the alliance's uploads: all of them with their filters, and those that need a review.
+// Browsing the alliance's uploads: all of them with their filters, and what each row shows.
 import { act, screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -6,8 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { createFakeBackend } from './fake/backend'
 import { SEED, SEED_EARLIER, SEED_MEDIA } from './fake/seed'
 import { mp4File, pngFile } from './test/files'
-import { NORTHERN, openAsMember } from './test/member'
-import { renderApp } from './test/renderApp'
+import { NORTHERN, openAsAdmin, openAsMember } from './test/member'
 import { server } from './test/server'
 import { storeAlliances } from './test/storedAlliances'
 import { listRequests, storeUploads } from './test/storedUploads'
@@ -197,60 +196,9 @@ test('Back from another tab brings the filters back', async () => {
   expect(screen.getByRole('combobox', { name: 'City' })).toHaveTextContent('Boston')
 })
 
-// ---- Needs review ----
-
-/** Opens a page as an admin who has been here before. */
-function openAsAdmin(url: string, options?: Parameters<typeof renderApp>[1]) {
-  storeAlliances({ ...NORTHERN, role: 'admin', token: SEED.adminToken })
-  return renderApp(url, options)
-}
-
-test('only uploads of this cycle with open disagreements or rejected readings need a review', async () => {
-  openAsAdmin('/uploads?tab=review')
-
-  // Not the first screenshot, which only has warnings, nor the one from before the reset with rejected readings.
-  expect(await rows('Needs review')).toEqual([RECORDING.file, BOSTON_MISREAD.file])
-})
-
-test('an admin has a list of the uploads that need a review, paged like the others', async () => {
-  // Long enough after a price reset that the added uploads are from this cycle.
-  startAt('2026-12-01T12:30:00Z')
-  const backend = backendWithUploads(60)
-  const [first] = backend.state.observations
-  const rejected = first!.readings.slice(0, 1).map((r) => ({ ...r, rejected: true }))
-  for (const o of backend.state.observations.slice(SEED_MEDIA.length, 58)) o.readings = rejected
-  const { user, requests } = openAsAdmin('/uploads', { backend })
-
-  await user.click(screen.getByRole('tab', { name: 'Needs review' }))
-
-  expect(await rows('Needs review')).toHaveLength(50)
-  expect(query()).toEqual({ tab: 'review' })
-  await user.click(await loadMore())
-  // Nothing was read in old-50.png.
-  await waitFor(async () => expect((await rows('Needs review')).at(-1)).toBe('old-49.png'))
-  expect(sentQueries(requests)).toEqual([{ needs_review: 'true' }, { needs_review: 'true', cursor: expect.any(String) }])
-})
-
-test('when nothing needs a review, the list says so', async () => {
-  const backend = createFakeBackend()
-  backend.state.observations = []
-  openAsAdmin('/uploads?tab=review', { backend })
-
-  expect(await screen.findByText('Nothing needs a review.')).toBeInTheDocument()
-})
-
-test("a member doesn't have the list of uploads that need a review, also not with a link to it", async () => {
-  const { requests } = openAsMember('/uploads?tab=review')
-
-  expect(await list('My uploads')).toBeInTheDocument()
-  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['My uploads', 'All uploads'])
-  expect(listRequests(requests)).toEqual([])
-})
-
 // ---- Rows ----
 
 const [BOSTON, BOSTON_MISREAD, CAPE_TOWN] = SEED_MEDIA
-const RECORDING = SEED_MEDIA[5]
 const WITHOUT_KNOWN_SCREEN = SEED_MEDIA[6]
 const GERMAN = SEED_MEDIA[7]
 const SPANISH = SEED_MEDIA[8]
@@ -383,19 +331,6 @@ test('files uploaded while the list of all uploads is open appear in it, and the
   await waitFor(async () => expect(await rows('All uploads')).toHaveLength(121))
 })
 
-test('an upload that is finished moves between the open lists: it may need a review now', async () => {
-  startAt('2026-12-01T12:30:00Z')
-  const { user } = openAsAdmin('/uploads?tab=review')
-  await rows('Needs review')
-  // The second seeded screenshot has rejected readings.
-  await user.upload(screen.getByLabelText('Screenshots and recordings to upload'), pngFile(BOSTON_MISREAD.file, 'taken again'))
-  const before = await rows('Needs review')
-
-  await passSeconds(10)
-
-  await waitFor(async () => expect(await rows('Needs review')).toHaveLength(before.length + 1))
-})
-
 test('the mark follows the role when the admin link is opened in another tab', async () => {
   openAsMember('/uploads?tab=all')
   expect(await row(BOSTON.file)).not.toHaveTextContent('Editable')
@@ -406,5 +341,5 @@ test('the mark follows the role when the admin link is opened in another tab', a
   })
 
   await waitFor(async () => expect(await row(BOSTON.file)).toHaveTextContent('Editable'))
-  expect(screen.getByRole('tab', { name: 'Needs review' })).toBeInTheDocument()
+  expect(await screen.findByRole('tab', { name: /^Needs review/ })).toBeInTheDocument()
 })

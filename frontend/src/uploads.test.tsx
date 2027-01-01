@@ -11,7 +11,7 @@ import { NORTHERN, openAsMember } from './test/member'
 import { renderApp } from './test/renderApp'
 import { server } from './test/server'
 import { storeAlliances } from './test/storedAlliances'
-import { listRequests, storeUploads } from './test/storedUploads'
+import { isForReview, listRequests, storeUploads } from './test/storedUploads'
 import { asksBeforeClosing, broadcast, setVisible } from './test/tabs'
 import { passSeconds, startAt } from './test/time'
 import { holdAnswer, myUploads, notUploaded, picker, recordUploads, row } from './test/uploading'
@@ -530,10 +530,12 @@ test('more than 200 uploads are asked for in chunks, and those the server no lon
 test('a list that could not be loaded can be tried again', async () => {
   storeUploads({ token: 'uwe_a', ids: [BOSTON.id] })
   const backend = createFakeBackend()
-  backend.handlers.unshift(http.get('/api/v1/observations', () => HttpResponse.error(), { once: true }))
+  let broken = true
+  backend.handlers.unshift(http.get('/api/v1/observations', ({ request }) => (broken && !isForReview(request) ? HttpResponse.error() : undefined)))
   const { user } = openAsMember('/uploads', { backend })
 
   expect(await screen.findByText('Your uploads could not be loaded.')).toBeInTheDocument()
+  broken = false
   await user.click(screen.getByRole('button', { name: 'Try again' }))
 
   expect(await row(BOSTON.file)).toBeInTheDocument()
