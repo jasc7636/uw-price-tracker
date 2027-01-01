@@ -4,6 +4,7 @@ Every function takes the ``Rules`` to check against, by default ``default_rules(
 ``RULES_FILE`` or the bundled copy).
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -19,9 +20,10 @@ class NameMatch:
     """The best known name for an OCR read, and how well it matched."""
 
     matched: str | None
-    """The canonical name, or None when no name reaches the rules' match threshold."""
+    """The canonical name, or None when no name reaches the rules' match threshold, or a
+    cut-off one fits several."""
     score: float | None
-    """The best score (0-100) even when below the threshold; None when there was nothing to match."""
+    """The best score (0-100) even when nothing is matched; None when there was nothing to match."""
 
 
 def normalise(text: str) -> str:
@@ -48,10 +50,48 @@ def match_city(raw: str | None, rules: Rules | None = None) -> NameMatch:
     return match_name(raw, rules.cities, rules.name_match_threshold)
 
 
+CUT_OFF_ENDING = r"[.…]+"
+"""Regular expression for what follows the visible part of a good's name that the game cuts
+off. OCR reads the "…" as one to three full stops."""
+_CUT_OFF = re.compile(rf"(\s*)({CUT_OFF_ENDING})\s*$")
+_MIN_VISIBLE_LETTERS = 3
+"""A cut-off name showing fewer letters isn't matched."""
+
+
 def match_item(raw: str | None, rules: Rules | None = None) -> NameMatch:
-    """Match an OCR read of a good's name against the rules' goods."""
+    """Match an OCR read of a good's name against the rules' goods.
+
+    A name that ends in "…" or in full stops is cut off: its visible part has to fit the
+    beginning of exactly one good. Each name is compared up to the length of that part; a
+    shorter name can't be the one that was cut off there.
+
+    A single full stop can also be a speck after a full name. So the text is then compared
+    with the full names too, and the better match counts. On a tie of two goods, a space
+    before the full stop tells that it is a speck, as in "Fish ."; without one, none is matched.
+    """
     rules = default_rules() if rules is None else rules
-    return match_name(raw, tuple(rules.items), rules.name_match_threshold)
+    names, threshold = tuple(rules.items), rules.name_match_threshold
+    ending = _CUT_OFF.search(raw) if raw is not None else None
+    if raw is None or ending is None:
+        return match_name(raw, names, threshold)
+    visible = normalise(raw[: ending.start()])
+    full = match_name(visible, names, threshold)
+    may_be_full = ending[2] == "."
+    if sum(ch.isalpha() for ch in visible) < _MIN_VISIBLE_LETTERS:
+        # One or two letters are only enough for a good whose full name they are.
+        return full if may_be_full and full.score == 100 else NameMatch(None, full.score)
+
+    known = {name: normalise(name) for name in names}
+    scores = {name: fuzz.ratio(visible, n[: len(visible)]) for name, n in known.items() if len(n) >= len(visible)}
+    if may_be_full and full.matched is not None:
+        exact = fuzz.ratio(visible, known[full.matched])
+        others = max((score for name, score in scores.items() if name != full.matched), default=0.0)
+        if exact > others or (exact == others and ending[1]):
+            return NameMatch(full.matched, round(max(exact, scores.get(full.matched, 0.0)), 1))
+        if exact == others:
+            return NameMatch(None, full.score)
+    fitting = [name for name, score in scores.items() if score >= threshold]
+    return NameMatch(fitting[0] if len(fitting) == 1 else None, round(max(scores.values(), default=0.0), 1))
 
 
 Check = Literal["price", "price_pct", "weight", "stock"]

@@ -12,7 +12,8 @@ header or footer show only some of these lines.
   fixed, but only inside numeric tokens (ones holding a digit and not part of a
   word), so names are never touched. Percentages may lack their parentheses or have
   a space before "%".
-- The name is the text row above the field rows that best matches a known item.
+- The name is the text row above the field rows that best matches a known item. One that the
+  game cuts off ("Firear…") keeps its ending, by which ``match_item`` recognises it.
 - Rows whose label is unreadable are assigned by line order: of the numeric rows
   below the name, the first is the price and the next one the weight; a "+n%" row
   is a profit.
@@ -38,7 +39,7 @@ from rapidfuzz import fuzz
 from uncharted_waters_ocr.models import MarketCard, PricedGood
 from uncharted_waters_ocr.ocr import TextLine
 from uncharted_waters_ocr.rules import Rules, default_rules
-from uncharted_waters_ocr.validation import match_item, normalise
+from uncharted_waters_ocr.validation import CUT_OFF_ENDING, match_item, normalise
 
 Label = Literal["price", "profit", "weight"]
 
@@ -347,8 +348,10 @@ def _split_label(text: str, rules: Rules) -> tuple[Label | None, str]:
     if label is None or score < _LABEL_MIN_SCORE:
         return None, text
     # "Porce(lain)" scores as high against "price" as a misread "Prlce": a row that
-    # reads at least as well as a known item is that item's name.
-    if _item_score(stripped, rules) >= score:
+    # reads better as a known item is that item's name. On a tie ("Prlce." is as close to the
+    # beginning of Porcelain), it is the label if it has a number, as every labelled row does.
+    item_score = _item_score(stripped, rules)
+    if item_score > score or (item_score == score and not _numbers(stripped)):
         return None, text
     return label, stripped[length:]
 
@@ -425,9 +428,17 @@ def _item_score(text: str, rules: Rules) -> float:
     return match_item(_letter_words(text), rules).score or 0.0
 
 
+_NAME_ENDING = re.compile(rf"(?<=[^\W\d_])(\s*{CUT_OFF_ENDING})[\W_]*$")
+"""The "…" or full stops after a row's last letter, with nothing but specks behind them. A row
+that ends in a number ("Price. 1222") has none."""
+
+
 def _letter_words(text: str) -> str:
     """``text`` without the words that hold no letter: specks of the card frame or the badge.
 
-    A short name loses most of its score to a speck ("Dye |" scores 75 against "Dye").
+    A short name loses most of its score to a speck ("Dye |" scores 75 against "Dye"). Only
+    the "…" or full stops that may show that the name is cut off are kept, with the space before them.
     """
-    return " ".join(word for word in text.split() if any(ch.isalpha() for ch in word))
+    words = " ".join(word for word in text.split() if any(ch.isalpha() for ch in word)).rstrip(" .…")
+    ending = _NAME_ENDING.search(text)
+    return words if ending is None else words + ending[1]

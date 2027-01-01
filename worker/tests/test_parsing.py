@@ -251,6 +251,62 @@ def test_specks_around_a_short_name_do_not_spoil_the_match(raw: str) -> None:
     assert card.item_score == 100
 
 
+@pytest.mark.parametrize("raw", ["Firear…", "Firear...", "Fir ..", "Fir.", "Fire .", "Fire... |", "| Firoar…"])
+def test_cut_off_item_name_is_matched_and_kept_as_read(raw: str) -> None:
+    card = market_card_from_lines(rows(raw, "Price 1122 (102%)", "Weight 100"))
+
+    assert card is not None
+    assert (card.item_raw, card.item_matched) == (raw, "Firearms")
+    assert (card.price, card.price_pct, card.weight) == (1122, 102, 100)
+
+
+def test_cut_off_item_name_that_fits_several_goods_is_not_inferred_from_price_and_weight() -> None:
+    # Price, percentage and weight are those of Pearls, not of Peanuts.
+    card = market_card_from_lines(rows("Pea…", "Price 813 (108%)", "Weight 68"))
+
+    assert card is not None
+    assert (card.item_raw, card.item_matched) == ("Pea…", None)
+    assert (card.price, card.price_pct, card.weight) == (813, 108, 68)
+
+
+@pytest.mark.parametrize("raw", ["Porce…", "Porce..."])
+def test_cut_off_item_name_that_looks_like_a_label_is_a_name(raw: str) -> None:
+    card = market_card_from_lines(rows(raw, "Price 864 (108%)", "Weight 57"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.weight) == ("Porcelain", 864, 57)
+
+
+@pytest.mark.parametrize("price", ["Prlce. 1222 (102%)", "Prlce 1222 (102%).", "Prlce 1222 (102%) ."])
+def test_full_stop_on_a_labelled_line_does_not_make_it_a_cut_off_name(price: str) -> None:
+    # "prlce" scores 80 against "price" and against "porce", the beginning of Porcelain.
+    # Not in the game's order, so that only the label tells that this is the price.
+    card = market_card_from_lines(rows("Diamonds", "Weight 80", price))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Diamonds", 1222, 102, 80)
+
+
+@pytest.mark.parametrize("raw", ["Poice…", "Parce..."])
+def test_misread_cut_off_name_as_close_to_a_label_is_a_name(raw: str) -> None:
+    # "poice" scores 80 against "porce" and against "price", but has no number.
+    card = market_card_from_lines(rows(raw, "Price 864 (108%)", "Weight 57"))
+
+    assert card is not None
+    assert (card.item_raw, card.item_matched) == (raw, "Porcelain")
+    assert (card.price, card.price_pct, card.weight) == (864, 108, 57)
+
+
+@pytest.mark.parametrize("raw", ["Fish .", "Clath .", "Tin . |"])
+def test_speck_read_as_a_full_stop_after_a_full_name_does_not_spoil_the_match(raw: str) -> None:
+    # "clath" scores 80 against Cloth, and as much against "leath", the beginning of Leather.
+    card = market_card_from_lines(rows(raw, "Price 51 (102%)", "Weight 4"))
+
+    assert card is not None
+    assert card.item_raw == raw
+    assert card.item_matched == {"Fish .": "Fish", "Clath .": "Cloth", "Tin . |": "Tin"}[raw]
+
+
 def test_item_name_that_looks_like_a_label_is_a_name() -> None:
     # "Porce" scores 80 against "price", as high as a misread "Prlce".
     card = market_card_from_lines(rows("Porcelain", "Price 300 (100%)", "Weight 30"))

@@ -84,6 +84,108 @@ def test_names_come_from_the_rules(tmp_path: Path) -> None:
     assert match_item("Rum", rules).matched == "Rum"
 
 
+# Good names that the game cuts off.
+
+
+@pytest.mark.parametrize("ending", ["…", ".", "..", "...", " …", " ..."])
+@pytest.mark.parametrize(
+    ("visible", "item"),
+    [
+        ("Fir", "Firearms"),
+        ("Firear", "Firearms"),
+        ("Firearm", "Firearms"),
+        ("Pean", "Peanuts"),
+        ("Pear", "Pearls"),
+        ("Tea", "Tea Leaves"),
+        ("Tea L", "Tea Leaves"),
+        ("PORCE", "Porcelain"),
+    ],
+)
+def test_cut_off_good_name_matches_by_its_beginning(visible: str, ending: str, item: str) -> None:
+    assert match_item(visible + ending) == NameMatch(item, 100)
+
+
+@pytest.mark.parametrize(
+    ("raw", "item"), [("Firoar…", "Firearms"), ("Fiream...", "Firearms"), ("Tobbc…", "Tobacco"), ("Porcl.", "Porcelain")]
+)
+def test_wrong_letter_in_a_cut_off_name_is_forgiven(raw: str, item: str) -> None:
+    match = match_item(raw)
+
+    assert match.matched == item
+    assert match.score is not None and 80 <= match.score < 100
+
+
+@pytest.mark.parametrize("raw", ["Pea…", "Pea.", "Pea...", "Peanl…"])
+def test_cut_off_name_that_fits_several_goods_is_not_matched(raw: str) -> None:
+    assert match_item(raw).matched is None
+
+
+@pytest.mark.parametrize("raw", ["Fi…", "Dy.", "Go...", "F…", "…", "..."])
+def test_cut_off_name_with_fewer_than_three_letters_is_not_matched(raw: str) -> None:
+    assert match_item(raw).matched is None
+
+
+@pytest.mark.parametrize("raw", ["Xqzvwk…", "Firxxx..."])
+def test_cut_off_name_that_fits_no_good_is_not_matched(raw: str) -> None:
+    match = match_item(raw)
+
+    assert match.matched is None
+    assert match.score is not None and match.score < 80
+
+
+def test_beginning_without_an_ending_that_shows_the_cut_is_not_matched() -> None:
+    assert match_item("Fire").matched is None
+
+
+def items_rules(tmp_path: Path, *names: str) -> Rules:
+    return load_rules(write_rules(tmp_path, items=[{"name": n, "weight": None, "base_price": None} for n in names]))
+
+
+def test_good_whose_name_is_shorter_than_the_visible_part_does_not_fit(tmp_path: Path) -> None:
+    # "por" vs "or" scores 80, but "Or" can't be what was cut off after "Por".
+    assert match_item("Por…", items_rules(tmp_path, "Or", "Porcelaine")) == NameMatch("Porcelaine", 100)
+
+
+def test_full_name_followed_by_a_stray_full_stop_still_matches(tmp_path: Path) -> None:
+    # "pelle" and "perle" score 80 against each other, so as a beginning it would fit both.
+    rules = items_rules(tmp_path, "Pelle", "Perle", "Or")
+
+    assert match_item("Pelle.", rules) == NameMatch("Pelle", 100)
+    assert match_item("Or.", rules) == NameMatch("Or", 100)
+    assert match_item("Pelle…", rules).matched is None
+    assert match_item("Pper.").matched == "Paper"
+
+
+def test_before_a_single_full_stop_the_better_of_full_name_and_beginning_counts(tmp_path: Path) -> None:
+    rules = items_rules(tmp_path, "Leer", "Vlees", "Obat", "Batu Akik")
+
+    assert match_item("Vleer.", rules).matched == "Leer"  # 89 in full, 80 as the beginning of Vlees
+    assert match_item("Bat.", rules).matched == "Batu Akik"  # 100 as its beginning, 86 as Obat in full
+    assert match_item("Vleer…", rules).matched == "Vlees"
+
+
+@pytest.mark.parametrize("raw", ["Loath.", "Leoth."])
+def test_single_full_stop_does_not_decide_between_goods_that_fit_equally_well(raw: str) -> None:
+    # 80 as Cloth in full, and 80 as the beginning of Leather.
+    assert match_item(raw).matched is None
+
+
+def test_full_name_that_another_name_begins_with_is_not_guessed(tmp_path: Path) -> None:
+    assert match_item("Tin.", items_rules(tmp_path, "Tin", "Tin Ore")).matched is None
+
+
+def test_threshold_of_a_cut_off_name_comes_from_the_rules(tmp_path: Path) -> None:
+    strict = load_rules(write_rules(tmp_path, name_match_threshold=90))
+
+    assert match_item("Firoar…", strict).matched is None
+    assert match_item("Firear…", strict).matched == "Firearms"
+
+
+def test_cut_off_city_name_is_matched_as_a_full_one() -> None:
+    assert match_city("Alexan…").matched is None
+    assert match_city("Panama...").matched is None
+
+
 # Validation of what was read: warnings only, values untouched.
 
 

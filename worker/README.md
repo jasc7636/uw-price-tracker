@@ -60,6 +60,17 @@ The worker turns one uploaded file into one result document, the JSON it will ha
   | Percentage outside the plausible range, price inconsistent with base price and percentage, weight not the good's weight, or a price or weight that isn't positive | rejected, `implausible` |
   | Stock implausible | stock `value` set to null (its raw text stays), warning; the reading is kept |
 
+## Names that are cut off
+
+Where a good's name is too long for its place, the game shows only the beginning, such as `Firear…`. OCR reads the `…` as one to three full stops. `match_item` in `validation.py` matches such a name, on the market screen and in Products Info:
+
+- **The rule:** a good name that ends in `…`, or in one, two or three full stops, is compared with the beginnings of the good names, each up to the length of the visible part. The threshold is the rules file's, so a wrong letter is forgiven as in a full name. At least three letters must be visible, and exactly one good must fit. Where the name is cut doesn't matter. A good whose name is shorter than the visible part doesn't fit, since it can't be the one that was cut off.
+- **Otherwise it isn't matched:** `Pea…` can be Peanuts or Pearls. The reading is rejected as `item_unmatched` and keeps its raw text. The good is never inferred from the price or the weight.
+- **A single full stop can also be a speck after a full name.** `tessdata_fast` often reads one (`Fish .`). So the text is then compared with the full names as well, and the better match counts. If two goods fit equally well, a space before the full stop decides: the specks had one in all examples, the cut-off names never did. With it, the full name is matched, and without it, none is. With one or two letters, it has to be exactly a good's full name.
+- A full stop on a line that ends in a number (`Prlce. 1222`) doesn't make it a cut-off name.
+- A cut-off name that is matched isn't read again by the fallback engine, as long as the rest of its card or cell can be trusted.
+- City names aren't treated this way: none was cut off in the recordings.
+
 ## Sold out
 
 Whether a good on the Purchase tab is sold out is decided by the red of the label, not by its text, so it works in every language of the game. Parts of some pictures are red too (meat, medicine, peanuts) and reach into the strip with the label or the stock.

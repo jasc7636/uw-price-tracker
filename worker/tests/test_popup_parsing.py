@@ -115,6 +115,28 @@ def test_misread_item_name_still_matches() -> None:
     assert good.item_score is not None and good.item_score >= 80
 
 
+@pytest.mark.parametrize("raw", ["Firear…", "Firear...", "Fire..", "Fir.", "Fire ... |", "Firoar…"])
+def test_cut_off_item_name_is_matched_and_kept_as_read(raw: str) -> None:
+    good = priced_good_from_lines(rows(raw, "1187(108%)"))
+
+    assert good is not None
+    assert (good.item_raw, good.item_matched) == (raw, "Firearms")
+    assert (good.price, good.price_pct) == (1187, 108)
+
+
+@pytest.mark.parametrize("raw", ["Pea…", "Pea...", "Fi…"])
+def test_ambiguous_or_too_short_item_name_keeps_only_its_raw_text(raw: str) -> None:
+    good = priced_good_from_lines(rows(raw, "1187(108%)"))
+
+    assert good is not None
+    assert (good.item_raw, good.item_matched) == (raw, None)
+    assert (good.price, good.price_pct) == (1187, 108)
+
+
+def test_cut_off_name_over_specialties_is_skipped() -> None:
+    assert priced_good_from_lines(rows("Firear…", "Specialties")) is None
+
+
 def test_item_names_are_matched_against_the_given_rules(tmp_path: Path) -> None:
     rules = load_rules(write_rules(tmp_path, items=[{"name": "Silk", "weight": None, "base_price": 600}]))
 

@@ -359,3 +359,46 @@ def test_card_confidence_is_the_price_lines_or_the_better_of_name_and_weight(
 
     assert len(first.images("text")) == 12
     assert len(fallback.images("text")) == (12 if read_again else 0)
+
+
+def cut_names(visible: int) -> BlockChange:
+    """Reads only the first ``visible`` letters of the name, as where the game cuts it off."""
+    return lambda lines: [
+        TextLine(f"{line.text[:visible]}…", line.box, 0.99) if i == 0 else line for i, line in enumerate(lines)
+    ]
+
+
+@pytest.mark.parametrize("image", [SELL, POPUP], ids=["market", "products info"])
+def test_cut_off_names_that_are_matched_are_not_read_again(tessdata_fast: OcrEngine, image: Path) -> None:
+    def goods(doc: dict[str, Any]) -> list[tuple[str, int, int]]:
+        return [(r["item"]["value"], r["price"]["value"], r["price_pct"]["value"]) for r in doc["readings"]]
+
+    full = process(Tampered(tessdata_fast, FIRST), Tampered(tessdata_fast, FALLBACK), image)
+    first = Tampered(tessdata_fast, FIRST, "text", block=cut_names(4))
+    fallback = Tampered(tessdata_fast, FALLBACK)
+
+    doc = process(first, fallback, image)
+
+    assert fallback.images("text") == []
+    assert goods(doc) == goods(full) != []
+    for reading in doc["readings"]:
+        assert not reading["rejected"], reading
+        assert reading["item"]["raw"].endswith("…")
+
+
+@pytest.mark.parametrize("image", [SELL, POPUP], ids=["market", "products info"])
+def test_cut_off_name_that_fits_several_goods_is_rejected_with_its_raw_text(
+    tessdata_fast: OcrEngine, image: Path
+) -> None:
+    def ambiguous(lines: list[TextLine]) -> list[TextLine]:
+        return [TextLine("Pea…", line.box, 0.99) if i == 0 else line for i, line in enumerate(lines)]
+
+    first = Tampered(tessdata_fast, FIRST, "text", block=ambiguous)
+
+    doc = process(first, Tampered(tessdata_fast, FALLBACK, "text", block=ambiguous), image)
+
+    assert doc["readings"]
+    for reading in doc["readings"]:
+        assert (reading["rejected"], reading["reason"]) == (True, "item_unmatched")
+        assert (reading["item"]["value"], reading["item"]["raw"]) == (None, "Pea…")
+        assert reading["price"]["value"] is not None
