@@ -76,7 +76,7 @@ def test_result_document_matches_ground_truth(documents: dict[Path, dict[str, An
     for (_, good, partial), (_, expected_good, _) in zip(seen, expected, strict=True):
         # A cut-off name may be unreadable (the scoring script measures how often), never wrong.
         assert good == expected_good or (partial and good is None), (seen, expected)
-    assert all(r["screen"] == truth["screen"] and r["location"]["frame_ms"] is None for r in doc["readings"])
+    assert all(r["screen"] == truth["screen"] and [p["frame_ms"] for p in r["locations"]] == [None] for r in doc["readings"])
 
 
 @pytest.mark.parametrize("image", TEST_IMAGES, ids=lambda p: p.name)

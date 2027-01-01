@@ -23,6 +23,7 @@ from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
 from uncharted_waters_ocr.ocr import Image
 from uncharted_waters_ocr.pipeline import Pipeline
+from uncharted_waters_ocr.result_document import Location, Reading
 from uncharted_waters_ocr.rules import Rules, default_rules
 from uncharted_waters_ocr.video import VideoSettings
 
@@ -129,6 +130,20 @@ def _value(field: dict[str, Any] | None) -> Any:
     return None if field is None else field["value"]
 
 
+def _place(reading: dict[str, Any]) -> dict[str, Any]:
+    """The only place of a reading, which matches."""
+    (place,) = reading["locations"]
+    assert place["matches"] is True
+    return cast(dict[str, Any], place)
+
+
+def _only_place(reading: Reading) -> Location:
+    """As ``_place``, for a reading that isn't dumped."""
+    (place,) = reading.locations
+    assert place.matches
+    return place
+
+
 def _pause_of(ms: int, pauses: list[Pause]) -> int:
     hits = [i for i, pause in enumerate(pauses) if ms in pause]
     assert len(hits) == 1, f"{ms} ms lies in no pause {pauses}"
@@ -177,13 +192,13 @@ def test_a_scrolled_list_is_read_once_per_good(stills: dict[str, Image], pipelin
     for good, price in [("Pearls", 813), ("Fish", 76), ("Alcohol", 927), ("Tobacco", 546), ("Dye", 293)]:
         (reading,) = [r for r in accepted if _value(r["item"]) == good]
         assert _value(reading["price"]) == price
-        assert reading["location"]["frame_ms"] is not None
-        _pause_of(reading["location"]["frame_ms"], pauses)
+        assert _place(reading)["frame_ms"] is not None
+        _pause_of(_place(reading)["frame_ms"], pauses)
     # Only on the first still, or only on the second.
     assert {"Diamonds", "Agate"} <= set(goods) and {"Firearms", "Cloth"} <= set(goods)
     for good, pause in [("Agate", 0), ("Firearms", 1)]:
         (reading,) = [r for r in accepted if _value(r["item"]) == good]
-        assert _pause_of(reading["location"]["frame_ms"], pauses) == pause
+        assert _pause_of(_place(reading)["frame_ms"], pauses) == pause
 
 
 @requires_engine("tessdata_fast")
@@ -200,12 +215,12 @@ def test_a_card_takes_its_city_only_from_its_own_frame(
 
     assert_valid_result_document(doc)
     assert doc["cities"] == ["Cape Town"]
-    second = [r for r in doc["readings"] if _pause_of(r["location"]["frame_ms"], pauses) == 1]
+    second = [r for r in doc["readings"] if _pause_of(_place(r)["frame_ms"], pauses) == 1]
     assert second, "the second still's cards are read"
     for reading in second:
         assert _value(reading["city"]) is None, reading
         assert reading["rejected"] and reading["reason"] == "city_unmatched", reading
-    first = [r for r in doc["readings"] if _pause_of(r["location"]["frame_ms"], pauses) == 0]
+    first = [r for r in doc["readings"] if _pause_of(_place(r)["frame_ms"], pauses) == 0]
     assert any(not r["rejected"] and _value(r["city"]) == "Cape Town" for r in first)
 
 
@@ -307,8 +322,8 @@ def test_a_good_seen_in_several_frames_becomes_one_reading_of_its_latest_price(
     # The stock of the latest frame that has one; the third frame's stock wasn't read.
     assert _value(reading["stock"]) == 7400
     # Where the most confident of those frames shows it.
-    assert _pause_of(reading["location"]["frame_ms"], pauses) == 1
-    assert reading["location"]["bbox"] == [20, 40, 200, 100], "in the picture, which is 720 instead of 1080 pixels wide"
+    assert _pause_of(_place(reading)["frame_ms"], pauses) == 1
+    assert _place(reading)["bbox"] == [20, 40, 200, 100], "in the picture, which is 720 instead of 1080 pixels wide"
     assert not reading["rejected"]
     assert "frames disagree on price and percentage: 818 (109%) in 1 frame, 813 (108%) in 2 frames" in reading["warnings"]
 
@@ -345,7 +360,8 @@ def test_cut_off_cards_count_only_without_a_full_view(stills: dict[str, Image], 
     assert pearls.price and pearls.price.value == 813 and not pearls.partial
     assert pearls.warnings == [], "the cut-off view doesn't vote, so nothing disagrees"
     assert fish.item and fish.item.value == "Fish" and fish.partial
-    assert fish.location.frame_ms is not None and _pause_of(fish.location.frame_ms, pauses) == 0
+    frame_ms = _only_place(fish).frame_ms
+    assert frame_ms is not None and _pause_of(frame_ms, pauses) == 0
 
 
 def test_rejected_readings_are_kept_but_exact_repeats_are_dropped(stills: dict[str, Image], tmp_path: Path) -> None:
@@ -450,7 +466,7 @@ def test_only_the_frames_that_readings_point_to_have_a_picture(stills: dict[str,
 
     pearls, rejected = processed.document.readings
     assert rejected.rejected and not pearls.rejected
-    assert list(processed.pictures) == [pearls.location.frame_ms, rejected.location.frame_ms]
+    assert list(processed.pictures) == [_only_place(pearls).frame_ms, _only_place(rejected).frame_ms]
     for ms, picture in processed.pictures.items():
         still, distance = nearest_still(_decoded(picture), frames)
         assert still == _pause_of(ms, pauses) and distance < 5
@@ -520,9 +536,10 @@ def test_the_box_of_a_reading_lies_on_its_card_in_the_picture(
 
     assert_valid_result_document(processed.document.model_dump(mode="json"))
     (reading,) = processed.document.readings
-    assert reading.location.frame_ms is not None
-    picture = _decoded(processed.pictures[reading.location.frame_ms])
-    box = reading.location.bbox
+    place = _only_place(reading)
+    assert place.frame_ms is not None
+    picture = _decoded(processed.pictures[place.frame_ms])
+    box = place.bbox
     # The compression blurs the edges a little.
     assert box == pytest.approx(_magenta_box(picture), abs=2)
     height, width = picture.shape[:2]
@@ -552,9 +569,9 @@ def test_a_picture_that_cannot_be_made_costs_no_readings(
     processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
 
     pearls, fish = processed.document.readings
-    assert list(processed.pictures) == [fish.location.frame_ms]
+    assert list(processed.pictures) == [_only_place(fish).frame_ms]
     (warning,) = [record for record in caplog.records if record.levelname == "WARNING"]
-    assert vars(warning)["frame_ms"] == pearls.location.frame_ms
+    assert vars(warning)["frame_ms"] == _only_place(pearls).frame_ms
     assert processed.document.warnings == []
 
 
@@ -570,7 +587,7 @@ def test_a_screenshot_has_no_pictures(stills: dict[str, Image]) -> None:
 
     assert processed.pictures == {}
     (reading,) = processed.document.readings
-    assert reading.location.bbox == (30, 764, 501, 213), "in the pixels of the screenshot, which is shown itself"
+    assert _only_place(reading).bbox == (30, 764, 501, 213), "in the pixels of the screenshot, which is shown itself"
 
 
 @pytest.mark.parametrize("suffix", [".mp4", ".mov", ".MOV"])

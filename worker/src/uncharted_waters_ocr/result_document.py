@@ -74,13 +74,15 @@ class ExtractedStock(BaseModel):
 
 
 class Location(BaseModel):
-    """Where a reading was found in the media."""
+    """A place of a reading: a frame of the video (or the image) and a box in it, where its good can be seen."""
 
     frame_ms: int | None = None
     """Position in the video; None for images."""
     bbox: BBox
     """The card, or the popup's goods cell. ``ObservationProcessor`` gives those of a video in the
     pixels of the frame's saved picture."""
+    matches: bool
+    """The reading's price, percentage and stock were read here."""
 
 
 class Reading(BaseModel):
@@ -94,7 +96,8 @@ class Reading(BaseModel):
     screen: Screen
     partial: bool
     """The card, or the popup row holding the good, is cut off."""
-    location: Location
+    locations: list[Location]
+    """In video order. At least one matches."""
     warnings: list[str]
     rejected: bool
     reason: RejectReason | None
@@ -182,7 +185,7 @@ def _reading(target: MarketCard | PricedGood, context: _Context, rules: Rules) -
         stock=stock,
         screen=context.screen,
         partial=context.partial,
-        location=Location(frame_ms=context.frame_ms, bbox=target.bbox),
+        locations=[Location(frame_ms=context.frame_ms, bbox=target.bbox, matches=True)],
         warnings=warnings,
         rejected=False,
         reason=None,

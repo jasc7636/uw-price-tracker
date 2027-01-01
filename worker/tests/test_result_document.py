@@ -83,7 +83,7 @@ def test_plausible_market_card_becomes_a_reading_of_extracted_values() -> None:
             "stock": {"value": 6532, "raw": "6.532K", "confidence": 0.88, "engine": ENGINE},
             "screen": "purchase",
             "partial": False,
-            "location": {"frame_ms": None, "bbox": [10, 200, 500, 300]},
+            "locations": [{"frame_ms": None, "bbox": [10, 200, 500, 300], "matches": True}],
             "warnings": [],
             "rejected": False,
             "reason": None,
@@ -278,7 +278,7 @@ def test_products_info_goods_become_readings_of_their_row_city() -> None:
     assert leather["city"] == meat["city"] == {"value": "Manila", "raw": "Manila", "confidence": 0.93, "engine": ENGINE}
     assert leather["item"]["value"] == "Leather" and leather["price"]["value"] == 196 and leather["price_pct"]["value"] == 98
     assert leather["stock"] is None and leather["screen"] == "products_info"
-    assert leather["location"] == {"frame_ms": None, "bbox": [10, 300, 80, 60]}
+    assert leather["locations"] == [{"frame_ms": None, "bbox": [10, 300, 80, 60], "matches": True}]
     assert (leather["rejected"], meat["rejected"]) == (False, False)
     assert tin["city"] is None and tin["partial"] is True
     assert (tin["rejected"], tin["reason"]) == (True, "city_unmatched")
@@ -332,7 +332,10 @@ def test_bundled_schema_equals_the_shared_one() -> None:
         lambda d: d["readings"][0].update(reason="city_unmatched"),  # a reason but not rejected
         lambda d: d["readings"][0]["price"].update(confidence=1.5),
         lambda d: d["readings"][0].update(price=1030),  # a bare value, not an extracted value
-        lambda d: d["readings"][0]["location"].update(bbox=[1, 2, 3]),
+        lambda d: d["readings"][0]["locations"][0].update(bbox=[1, 2, 3]),
+        lambda d: d["readings"][0].update(locations=[]),
+        lambda d: d["readings"][0]["locations"][0].update(matches=False),
+        lambda d: d["readings"][0].update(location=d["readings"][0].pop("locations")[0]),  # as before there were several
         lambda d: d["readings"][0].update(reason="previous_cycle", rejected=True),
         lambda d: d["readings"][0]["price"].update(raw=None, confidence=None, engine=None),  # only a stock may lack OCR
         lambda d: d["readings"][0]["price_pct"].update(confidence=None),
@@ -341,7 +344,7 @@ def test_bundled_schema_equals_the_shared_one() -> None:
     ],
     ids=[
         "no-processing-ms", "rejected-without-reason", "reason-not-rejected", "confidence-above-1", "bare-value",
-        "short-bbox", "unknown-reason", "price-not-read-by-ocr", "percentage-without-confidence",
+        "short-bbox", "no-place", "no-matching-place", "one-location", "unknown-reason", "price-not-read-by-ocr", "percentage-without-confidence",
         "stock-read-without-confidence", "stock-not-read-with-confidence",
     ],
 )

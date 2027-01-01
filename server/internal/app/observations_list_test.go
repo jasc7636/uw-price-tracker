@@ -113,9 +113,7 @@ func TestObservationsAreListedNewestFirstWithTheirCounts(t *testing.T) {
 // atFrame returns the reading as one of a recording, taken from the frame at
 // frameMs.
 func atFrame(reading map[string]any, frameMs int) map[string]any {
-	r := maps.Clone(reading)
-	r["location"] = map[string]any{"frame_ms": frameMs, "bbox": []any{40, 600, 1000, 210}}
-	return r
+	return withPlaces(reading, place(frameMs, true))
 }
 
 // previewURLs returns the preview_url of every listed observation, and fails
@@ -161,6 +159,21 @@ func TestARecordingHasThePictureOfItsFirstFrameWithAReadingAsPreview(t *testing.
 	url = h.previewURLs(token)[id]
 	if want := "/api/v1/observations/" + id + "/frames/9000"; url == nil || *url != want {
 		t.Errorf("preview_url without the first reading = %v, want %s", url, want)
+	}
+}
+
+func TestThePreviewIsTheEarliestFrameOfAllPlaces(t *testing.T) {
+	h := newHarness(t)
+	token := h.createAlliance("Northern Traders").memberToken()
+	id, _ := h.processFile(token, recordingFile("rec.mp4"), resultDoc(
+		withPlaces(ocrReading("Seville", "Tobacco", 412, 88, 100, 0.95), place(9000, true), place(11800, true)),
+		// Its values were read later than where it is first seen.
+		withPlaces(ocrReading("Seville", "Pearls", 712, 95, 10, 0.9), place(4200, false), place(11800, true)),
+	))
+
+	url := h.previewURLs(token)[id]
+	if want := "/api/v1/observations/" + id + "/frames/4200"; url == nil || *url != want {
+		t.Errorf("preview_url = %v, want %s", url, want)
 	}
 }
 

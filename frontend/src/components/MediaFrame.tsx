@@ -165,8 +165,8 @@ interface MediaFrameProps extends Marks {
 }
 
 /**
- * A screenshot, or the picture of one frame of a recording, with the readings
- * taken from it. It opens at full size. Without one, it says why.
+ * A screenshot, or the picture of one frame of a recording, with the boxes of
+ * the readings on it. It opens at full size. Without one, it says why.
  */
 export function MediaFrame({ upload, frameMs, ...marks }: MediaFrameProps) {
   const picture = pictureOf(useApi(), upload, frameMs)

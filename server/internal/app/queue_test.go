@@ -45,7 +45,8 @@ func TestACompletedJobMakesTheObservationDoneWithItsReadings(t *testing.T) {
 		good.City.Value != "Seville" || *good.City.Raw != "SEVILLE" || *good.City.Engine != "tessdata_fast" ||
 		good.Item.Value != "Tobacco" || good.Price.Value != 412.0 || *good.Price.Raw != "412 88%" ||
 		good.PricePct.Value != 88.0 || good.Stock.Value != 45812.0 || *good.Screen != "purchase" ||
-		good.Location == nil || len(good.Location.Bbox) != 4 || good.Location.FrameMs != nil {
+		len(good.Locations) != 1 || len(good.Locations[0].Bbox) != 4 || good.Locations[0].FrameMs != nil ||
+		!good.Locations[0].Matches {
 		t.Errorf("first reading = %+v, want the current Seville Tobacco reading as completed", good)
 	}
 	if bad.Status != "rejected" || bad.Reason == nil || *bad.Reason != "city_unmatched" ||
@@ -90,10 +91,21 @@ func TestCompleteJobRejectsADocumentThatDoesNotMatchTheSchema(t *testing.T) {
 		"empty engine":       func(d map[string]any) { firstReading(d)["item"].(map[string]any)["engine"] = "" },
 		"empty city name":    func(d map[string]any) { firstReading(d)["city"].(map[string]any)["value"] = "" },
 		"bbox with 3 numbers": func(d map[string]any) {
-			firstReading(d)["location"] = map[string]any{"frame_ms": nil, "bbox": []any{1, 2, 3}}
+			firstReading(d)["locations"] = []any{map[string]any{"frame_ms": nil, "bbox": []any{1, 2, 3}, "matches": true}}
 		},
 		"bbox negative": func(d map[string]any) {
-			firstReading(d)["location"] = map[string]any{"frame_ms": nil, "bbox": []any{-1, 2, 3, 4}}
+			firstReading(d)["locations"] = []any{map[string]any{"frame_ms": nil, "bbox": []any{-1, 2, 3, 4}, "matches": true}}
+		},
+		"reading without places": func(d map[string]any) { firstReading(d)["locations"] = []any{} },
+		"reading without a matching place": func(d map[string]any) {
+			firstReading(d)["locations"] = []any{place(0, false), place(4200, false)}
+		},
+		"place that doesn't say whether it matches": func(d map[string]any) {
+			firstReading(d)["locations"] = []any{place(0, true), map[string]any{"frame_ms": 4200, "bbox": []any{1, 2, 3, 4}}}
+		},
+		"reading in the form of an earlier worker": func(d map[string]any) {
+			delete(firstReading(d), "locations")
+			firstReading(d)["location"] = map[string]any{"frame_ms": nil, "bbox": []any{1, 2, 3, 4}}
 		},
 		"unread sold-out stock with a confidence": func(d map[string]any) {
 			firstReading(d)["stock"] = map[string]any{"value": 0, "raw": nil, "confidence": 0.5, "engine": nil}

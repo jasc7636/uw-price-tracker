@@ -1,5 +1,5 @@
 """The observation processor: one media file (an image or a video) in, one result document out.
-For a video, there are also pictures of the frames its readings were taken from.
+For a video, there are also pictures of the frames its readings have a place in.
 
 Images go straight through the Pipeline. Videos (``.mp4``, ``.mov``; the server names
 media files by their detected type) go through frame selection (``video``), then the
@@ -34,7 +34,7 @@ class Processed:
 
     document: ResultDocument
     pictures: dict[int, bytes] = field(default_factory=dict)
-    """A JPEG of each frame that a reading points to, by the frame's time (``frame_ms``), in video
+    """A JPEG of each frame that a reading has a place in, by the frame's time (``frame_ms``), in video
     order. Empty for an image, and without a frame whose picture couldn't be made."""
 
 
@@ -66,7 +66,7 @@ class ObservationProcessor:
         if is_video(path):
             frames, pictures, warnings = self._read_video(path)
             document = merge(frames, _ms_since(start), warnings)
-            shown = {reading.location.frame_ms for reading in document.readings}
+            shown = {place.frame_ms for reading in document.readings for place in reading.locations}
             return Processed(document, {ms: picture for ms, picture in pictures.items() if ms in shown})
         with tracing.image_span("read image"):
             image = self._pipeline.process(path)
@@ -109,7 +109,8 @@ class ObservationProcessor:
                 frame = Frame(chosen.ms, result_document(image, 0, self._pipeline.rules, chosen.ms))
                 frames.append(frame)
                 for found in frame.document.readings:
-                    found.location.bbox = box_in_picture(found.location.bbox, decoded)
+                    for place in found.locations:
+                        place.bbox = box_in_picture(place.bbox, decoded)
                 if frame.document.readings:
                     try:
                         pictures[chosen.ms] = make_picture(decoded)

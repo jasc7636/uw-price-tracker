@@ -357,7 +357,7 @@ export interface paths {
             path: {
                 oid: components["parameters"]["ObservationId"];
                 /**
-                 * @description Position in the video, as in the `location` of a reading.
+                 * @description Position in the video, as in the `locations` of a reading.
                  * @example 4200
                  */
                 frame_ms: number;
@@ -366,10 +366,10 @@ export interface paths {
         };
         /**
          * Picture of a recording's frame
-         * @description A small JPEG of the frame that a reading was taken from, whose shorter
-         *     side is at most 720 pixels. Once a recording is `done`, there is one
-         *     for every frame that a reading had as its `location`, rejected
-         *     readings included. In rare cases one is missing, because it couldn't
+         * @description A small JPEG of a frame that shows the good of a reading, whose
+         *     shorter side is at most 720 pixels. Once a recording is `done`, there
+         *     is one for every frame in the `locations` that its readings had,
+         *     rejected readings included. In rare cases one is missing, because it couldn't
          *     be saved.
          *
          *     Works with `?token=` in `<img>` tags. Browsers may keep a copy but
@@ -699,7 +699,7 @@ export interface components {
             media_url: string | null;
             /**
              * @description For a recording, the address of the picture of the earliest frame
-             *     that a reading has as its `location`, rejected readings included.
+             *     in the `locations` of its readings, rejected readings included.
              *     In rare cases that picture is missing. Null for screenshots, for
              *     recordings that aren't `done`, and when no reading has a frame.
              * @example /api/v1/observations/01JE5Q8M3XK2T4V7W9Y0Z1A2B3/frames/4200
@@ -797,6 +797,28 @@ export interface components {
             engine: components["schemas"]["OcrEngine"];
         };
         /**
+         * @description A place of a reading: a frame of the recording (or the screenshot) and
+         *     a box in it, where the reading's good can be seen.
+         */
+        Location: {
+            /** @description Position in the video. Null for images. */
+            frame_ms: number | null;
+            /**
+             * @description [x, y, width, height]. For a screenshot, in pixels of the image.
+             *     For a recording, in pixels of the frame's saved picture
+             *     (`/observations/{oid}/frames/{frame_ms}`), also when that is
+             *     smaller than the recording.
+             */
+            bbox: number[];
+            /**
+             * @description Whether the reading's values were read here: the price, the
+             *     percentage and the stock that the OCR read at this place are those
+             *     it gave the reading. Otherwise the good is visible here, but its
+             *     values come from another frame. An edit doesn't change it.
+             */
+            matches: boolean;
+        };
+        /**
          * @description `city`, `item`, `price`, `price_pct` and `stock` are extracted
          *     values: the current `value` plus the OCR's `raw` text, `confidence`
          *     and `engine`.
@@ -840,15 +862,18 @@ export interface components {
          *       "reason": null,
          *       "screen": "purchase",
          *       "partial": false,
-         *       "location": {
-         *         "frame_ms": 4200,
-         *         "bbox": [
-         *           312,
-         *           540,
-         *           420,
-         *           180
-         *         ]
-         *       },
+         *       "locations": [
+         *         {
+         *           "frame_ms": 4200,
+         *           "bbox": [
+         *             312,
+         *             540,
+         *             420,
+         *             180
+         *           ],
+         *           "matches": true
+         *         }
+         *       ],
          *       "warnings": [],
          *       "edited_by": null,
          *       "edited_at": null
@@ -875,18 +900,12 @@ export interface components {
             screen?: components["schemas"]["Screen"] | null;
             /** @description The card or row was cut off at the edge of the scroll area. */
             partial?: boolean;
-            /** @description Where the reading was found in the media. Null for added readings. */
-            location?: {
-                /** @description Position in the video. Null for images. */
-                frame_ms?: number | null;
-                /**
-                 * @description [x, y, width, height]. For a screenshot, in pixels of the image.
-                 *     For a recording, in pixels of the frame's saved picture
-                 *     (`/observations/{oid}/frames/{frame_ms}`), also when that is
-                 *     smaller than the recording.
-                 */
-                bbox?: number[];
-            } | null;
+            /**
+             * @description The reading's places in the media, in the order of the recording.
+             *     At least one of them matches. A screenshot's reading has exactly
+             *     one. Empty for added readings.
+             */
+            locations: components["schemas"]["Location"][];
             warnings: string[];
             /** @description Who last changed or added this reading; null if unedited. */
             edited_by?: components["schemas"]["Editor"] | null;
@@ -1708,7 +1727,7 @@ export interface operations {
             path: {
                 oid: components["parameters"]["ObservationId"];
                 /**
-                 * @description Position in the video, as in the `location` of a reading.
+                 * @description Position in the video, as in the `locations` of a reading.
                  * @example 4200
                  */
                 frame_ms: number;

@@ -133,11 +133,12 @@ func frameURL(observationID string, frameMs int) string {
 
 func apiReading(r observations.Reading) api.Reading {
 	out := api.Reading{
-		Id:       r.ID,
-		Status:   api.ReadingStatus(r.Status),
-		Partial:  &r.Partial,
-		Warnings: r.Warnings,
-		EditedAt: r.EditedAt,
+		Id:        r.ID,
+		Status:    api.ReadingStatus(r.Status),
+		Partial:   &r.Partial,
+		Locations: make([]api.Location, 0, len(r.Locations)),
+		Warnings:  r.Warnings,
+		EditedAt:  r.EditedAt,
 	}
 	if out.Warnings == nil {
 		out.Warnings = []string{}
@@ -154,12 +155,8 @@ func apiReading(r observations.Reading) api.Reading {
 		editor := api.Editor(*r.EditedBy)
 		out.EditedBy = &editor
 	}
-	if r.Bbox != nil {
-		bbox := r.Bbox
-		out.Location = &struct {
-			Bbox    *[]int `json:"bbox,omitempty"`
-			FrameMs *int   `json:"frame_ms"`
-		}{Bbox: &bbox, FrameMs: r.FrameMs}
+	for _, l := range r.Locations {
+		out.Locations = append(out.Locations, api.Location{FrameMs: l.FrameMs, Bbox: l.Bbox, Matches: l.Matches})
 	}
 	if f := r.City; f != nil {
 		out.City = &api.ExtractedCity{Value: (*api.City)(f.Value), Raw: f.Raw, Confidence: f.Confidence, Engine: f.Engine}

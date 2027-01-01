@@ -158,7 +158,7 @@ function edit(reading: StoredReading, values: Values, editor: Editor, now: Date)
 }
 
 function newReading(id: string): StoredReading {
-  return { id, city: null, item: null, price: null, price_pct: null, stock: null, screen: null, partial: false, location: null, warnings: [], rejected: false }
+  return { id, city: null, item: null, price: null, price_pct: null, stock: null, screen: null, partial: false, locations: [], warnings: [], rejected: false }
 }
 
 /** Corrects, deletes and adds readings of an observation and changes its capture time. */

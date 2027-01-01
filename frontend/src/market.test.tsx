@@ -337,7 +337,7 @@ test('"Open upload" leads to the upload, with the reading selected', async () =>
 test('a reading added by hand has no frame, but its values and its upload', async () => {
   const backend = createFakeBackend()
   const reading = backend.state.observations[0]!.readings[0]!
-  Object.assign(reading, { location: null, screen: null, edited_by: 'uploader', edited_at: new Date().toISOString() })
+  Object.assign(reading, { locations: [], screen: null, edited_by: 'uploader', edited_at: new Date().toISOString() })
   const { user } = openAsMember('/prices', { backend })
 
   const source = await openSource(user, 'Diamonds')

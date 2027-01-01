@@ -8,10 +8,12 @@ market's title plate, or the popup row's city name), never a neighbouring frame'
   accepted. The pair's confidences are the highest among the frames that agree with it.
 - The stock comes from the latest frame with a readable stock (sold out counts).
 - Frames where the card is cut off count only when no full view of the card exists.
-- The location (frame time and box), the city, the good and the warnings come from the
+- The place (frame time and box), the city, the good and the warnings come from the
   winning frame: the agreeing frame with the highest confidence (the lower of its price
   and percentage confidences), the first on a tie. When
   the stock comes from another frame, that frame's warnings are added.
+- That one place always counts as matching, so far also when the stock comes from another
+  frame.
 - If the frames disagree on price or percentage, the reading gets a warning.
 - Rejected readings aren't merged, but exact repeats (the same raw texts and reason) are
   dropped.

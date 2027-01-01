@@ -217,13 +217,13 @@ def test_one_iteration_completes_a_queued_video(
             "SELECT status, error, cities FROM observations WHERE id = %s", (observation_id,)
         ).fetchone() or (None, None, None)
         rows = conn.execute(
-            "SELECT item, frame_ms FROM readings WHERE observation_id = %s AND NOT rejected", (observation_id,)
+            "SELECT item, locations FROM readings WHERE observation_id = %s AND NOT rejected", (observation_id,)
         ).fetchall()
     assert (status, error) == ("done", None)
     assert cities == ["Boston"]
     goods = [item for item, _ in rows]
     assert "Pearls" in goods and len(goods) == len(set(goods)), goods
-    assert all(frame_ms is not None for _, frame_ms in rows)
+    assert all(place["frame_ms"] is not None and place["matches"] for _, (place,) in rows)
 
 
 BOSTON = [IMGS / "Screenshot_20250403-212831.png", IMGS / "Screenshot_20250403-212847.png"]
@@ -244,9 +244,12 @@ def _files(media_dir: Path) -> set[str]:
 
 
 def _expected_pictures(admin_url: str, observation_id: str) -> set[str]:
-    """The names of the pictures of the frames that the stored readings point to."""
+    """The names of the pictures of the frames that the stored readings have places in."""
     with psycopg.connect(admin_url) as conn:
-        rows = conn.execute("SELECT DISTINCT frame_ms FROM readings WHERE observation_id = %s", (observation_id,)).fetchall()
+        rows = conn.execute(
+            "SELECT DISTINCT place ->> 'frame_ms' FROM readings, jsonb_array_elements(locations) place WHERE observation_id = %s",
+            (observation_id,),
+        ).fetchall()
     return {f"{observation_id}_{frame_ms}ms.jpg" for (frame_ms,) in rows}
 
 
@@ -477,7 +480,7 @@ class _OversizedPrice:
             "stock": None,
             "screen": "sell",
             "partial": False,
-            "location": {"frame_ms": None, "bbox": [0, 0, 10, 10]},
+            "locations": [{"frame_ms": None, "bbox": [0, 0, 10, 10], "matches": True}],
             "warnings": [],
             "rejected": False,
             "reason": None,

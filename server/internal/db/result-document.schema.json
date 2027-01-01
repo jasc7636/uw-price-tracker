@@ -109,12 +109,36 @@
         "properties": { "confidence": { "type": "number" }, "engine": { "type": "string" } }
       }
     },
+    "location": {
+      "description": "A place of a reading: a frame of the video (or the image) and a box in it, where the reading's good can be seen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame_ms", "bbox", "matches"],
+      "properties": {
+        "frame_ms": {
+          "description": "Position in the video; null for images.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "bbox": {
+          "description": "[x, y, width, height] of the card, or of the popup's goods cell. For an image, in its pixels. For a video, in the pixels of the frame's saved picture, also when that is smaller than the video.",
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "matches": {
+          "description": "Whether the reading's values were read here: the price, the percentage and the stock read at this place are those of the reading. Otherwise the good is visible here, but its values come from another frame.",
+          "type": "boolean"
+        }
+      }
+    },
     "reading": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "city", "item", "price", "price_pct", "stock",
-        "screen", "partial", "location", "warnings", "rejected", "reason"
+        "screen", "partial", "locations", "warnings", "rejected", "reason"
       ],
       "properties": {
         "city": { "$ref": "#/$defs/extracted_name" },
@@ -127,24 +151,11 @@
           "description": "The card or popup row was cut off at the edge of the scroll area.",
           "type": "boolean"
         },
-        "location": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["frame_ms", "bbox"],
-          "properties": {
-            "frame_ms": {
-              "description": "Position in the video; null for images.",
-              "type": ["integer", "null"],
-              "minimum": 0
-            },
-            "bbox": {
-              "description": "[x, y, width, height] of the card, or of the popup's goods cell. For an image, in its pixels. For a video, in the pixels of the frame's saved picture, also when that is smaller than the video.",
-              "type": "array",
-              "minItems": 4,
-              "maxItems": 4,
-              "items": { "type": "integer", "minimum": 0 }
-            }
-          }
+        "locations": {
+          "description": "The reading's places, in the order of the video. At least one of them matches. An image's reading has exactly one.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/location" },
+          "contains": { "properties": { "matches": { "const": true } } }
         },
         "warnings": {
           "type": "array",

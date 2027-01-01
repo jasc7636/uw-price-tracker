@@ -100,7 +100,7 @@ test('a value that was not read by the OCR says where it is from', async () => {
   const backend = createFakeBackend()
   const [diamonds, bananas] = backend.state.observations[0]!.readings
   const soldOut = { value: 0, raw: null, confidence: null, engine: null }
-  Object.assign(diamonds!, { location: null, screen: null, edited_by: 'uploader', stock: soldOut })
+  Object.assign(diamonds!, { locations: [], screen: null, edited_by: 'uploader', stock: soldOut })
   Object.assign(bananas!, { edited_by: 'admin', stock: soldOut })
   openAsMember(`/uploads/${BOSTON.id}`, { backend })
 
@@ -211,7 +211,7 @@ test('a ?reading= the upload does not have is ignored', async () => {
 test('a reading added by hand is marked as added, and has no box', async () => {
   loadImages()
   const backend = createFakeBackend()
-  Object.assign(backend.state.observations[0]!.readings[0]!, { location: null, screen: null, edited_by: 'uploader' })
+  Object.assign(backend.state.observations[0]!.readings[0]!, { locations: [], screen: null, edited_by: 'uploader' })
   const { user } = openAsMember(`/uploads/${BOSTON.id}`, { backend })
 
   const added = await card('Diamonds in Boston')
@@ -278,6 +278,16 @@ test('the readings of a recording are grouped by frame, in the order of the reco
   expect(group.getByRole('listitem', { name: 'Fish in Basrah' })).toBeInTheDocument()
 })
 
+test('a reading is shown where its values were read, and not where its good is only visible', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  const fish = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
+  fish.locations.unshift({ ...fish.locations[0]!, frame_ms: 2733, matches: false })
+  openAsMember(`/uploads/${RECORDING.id}?reading=r_013`, { backend })
+
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+})
+
 test('choosing a frame selects its first reading', async () => {
   loadImages()
   const { user } = openAsMember(`/uploads/${RECORDING.id}`)
@@ -295,7 +305,7 @@ test('choosing a frame selects its first reading', async () => {
 test('readings added by hand to a recording have a group of their own, and no frame', async () => {
   const backend = createFakeBackend()
   const reading = backend.state.observations[5]!.readings[0]!
-  Object.assign(reading, { location: null, screen: null, edited_by: 'admin' })
+  Object.assign(reading, { locations: [], screen: null, edited_by: 'admin' })
   openAsMember(`/uploads/${RECORDING.id}`, { backend })
 
   const added = within(await screen.findByRole('region', { name: 'Added by hand' }))
@@ -349,7 +359,7 @@ test.each([
 
 test('a recording with only readings added by hand says that there are no pictures, and keeps them', async () => {
   const [reading] = createFakeBackend().state.observations[5]!.readings
-  const added = { ...reading!, location: null, screen: null, edited_by: 'admin' as const }
+  const added = { ...reading!, locations: [], screen: null, edited_by: 'admin' as const }
   storeUploads({ token: 'uwe_x', ids: [RECORDING.id] })
   const backend = backendWithRecording({ ...UNREAD, readings: [added] })
   const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend })

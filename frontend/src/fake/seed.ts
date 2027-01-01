@@ -2,7 +2,7 @@
 // results for the tracked test media (fixtures/result-documents.json, written
 // by fixtures/generate_fixtures.py), captured during the current cycle, and a
 // second alliance without uploads.
-import type { BBox, City, Reading, Screen } from '../api/types'
+import type { City, Reading, Screen } from '../api/types'
 import { cycleAt } from './clock'
 import documents from './fixtures/result-documents.json'
 import type { State, StoredObservation, StoredReading } from './state'
@@ -17,7 +17,7 @@ interface DocReading {
   stock: Extracted<number>
   screen: string
   partial: boolean
-  location: { frame_ms: number | null; bbox: number[] }
+  locations: Reading['locations']
   warnings: string[]
   rejected: boolean
   reason: string | null
@@ -66,7 +66,7 @@ export function ocrResult(file: string, kind: StoredObservation['kind']) {
     screens: doc.screens as Screen[],
     cities: doc.cities as City[],
     processing_ms: doc.processing_ms,
-    pictureTimes: [...new Set(doc.readings.flatMap((r) => r.location.frame_ms ?? []))],
+    pictureTimes: [...new Set(doc.readings.flatMap((r) => r.locations.flatMap((place) => place.frame_ms ?? [])))],
     readings: doc.readings.map(
       (r, i): StoredReading => ({
         id: `r_${String(i + 1).padStart(width, '0')}`,
@@ -79,7 +79,7 @@ export function ocrResult(file: string, kind: StoredObservation['kind']) {
         reason: r.reason as Reading['reason'],
         screen: r.screen as Screen,
         partial: r.partial,
-        location: { frame_ms: r.location.frame_ms, bbox: r.location.bbox as BBox },
+        locations: r.locations,
         warnings: r.warnings,
         edited_by: null,
         edited_at: null,

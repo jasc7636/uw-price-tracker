@@ -722,7 +722,7 @@ paths:
       - name: frame_ms
         in: path
         required: true
-        description: Position in the video, as in the `location` of a reading.
+        description: Position in the video, as in the `locations` of a reading.
         schema:
           type: integer
         example: 4200
@@ -731,10 +731,10 @@ paths:
       tags: [observations]
       summary: Picture of a recording's frame
       description: |
-        A small JPEG of the frame that a reading was taken from, whose shorter
-        side is at most 720 pixels. Once a recording is `done`, there is one
-        for every frame that a reading had as its `location`, rejected
-        readings included. In rare cases one is missing, because it couldn't
+        A small JPEG of a frame that shows the good of a reading, whose
+        shorter side is at most 720 pixels. Once a recording is `done`, there
+        is one for every frame in the `locations` that its readings had,
+        rejected readings included. In rare cases one is missing, because it couldn't
         be saved.
 
         Works with `?token=` in `<img>` tags. Browsers may keep a copy but
@@ -1468,7 +1468,7 @@ components:
           nullable: true
           description: |
             For a recording, the address of the picture of the earliest frame
-            that a reading has as its `location`, rejected readings included.
+            in the `locations` of its readings, rejected readings included.
             In rare cases that picture is missing. Null for screenshots, for
             recordings that aren't `done`, and when no reading has a frame.
           example: /api/v1/observations/01JE5Q8M3XK2T4V7W9Y0Z1A2B3/frames/4200
@@ -1640,6 +1640,36 @@ components:
         engine:
           $ref: '#/components/schemas/OcrEngine'
 
+    Location:
+      type: object
+      description: |
+        A place of a reading: a frame of the recording (or the screenshot) and
+        a box in it, where the reading's good can be seen.
+      required: [frame_ms, bbox, matches]
+      properties:
+        frame_ms:
+          type: integer
+          nullable: true
+          description: Position in the video. Null for images.
+        bbox:
+          type: array
+          description: |
+            [x, y, width, height]. For a screenshot, in pixels of the image.
+            For a recording, in pixels of the frame's saved picture
+            (`/observations/{oid}/frames/{frame_ms}`), also when that is
+            smaller than the recording.
+          minItems: 4
+          maxItems: 4
+          items:
+            type: integer
+        matches:
+          type: boolean
+          description: |
+            Whether the reading's values were read here: the price, the
+            percentage and the stock that the OCR read at this place are those
+            it gave the reading. Otherwise the good is visible here, but its
+            values come from another frame. An edit doesn't change it.
+
     Reading:
       type: object
       description: |
@@ -1650,7 +1680,7 @@ components:
           it isn't on the screen, is cut off, or isn't readable.
         - An edit changes only `value`; what the OCR read stays.
         - Added readings have `raw`, `confidence` and `engine` null.
-      required: [id, city, item, price, price_pct, stock, status, warnings]
+      required: [id, city, item, price, price_pct, stock, status, locations, warnings]
       properties:
         id:
           type: string
@@ -1691,26 +1721,14 @@ components:
         partial:
           type: boolean
           description: The card or row was cut off at the edge of the scroll area.
-        location:
-          type: object
-          nullable: true
-          description: Where the reading was found in the media. Null for added readings.
-          properties:
-            frame_ms:
-              type: integer
-              nullable: true
-              description: Position in the video. Null for images.
-            bbox:
-              type: array
-              description: |
-                [x, y, width, height]. For a screenshot, in pixels of the image.
-                For a recording, in pixels of the frame's saved picture
-                (`/observations/{oid}/frames/{frame_ms}`), also when that is
-                smaller than the recording.
-              minItems: 4
-              maxItems: 4
-              items:
-                type: integer
+        locations:
+          type: array
+          description: |
+            The reading's places in the media, in the order of the recording.
+            At least one of them matches. A screenshot's reading has exactly
+            one. Empty for added readings.
+          items:
+            $ref: '#/components/schemas/Location'
         warnings:
           type: array
           items:
@@ -1735,7 +1753,8 @@ components:
         reason: null
         screen: purchase
         partial: false
-        location: {frame_ms: 4200, bbox: [312, 540, 420, 180]}
+        locations:
+          - {frame_ms: 4200, bbox: [312, 540, 420, 180], matches: true}
         warnings: []
         edited_by: null
         edited_at: null

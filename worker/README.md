@@ -47,7 +47,7 @@ The worker turns one uploaded file into one result document, the JSON it will ha
   - one button label in its place (Purchase left, Sell right) is enough when the other reads as no label at all, and RapidOCR reads the labels again when `tessdata_fast` can't;
   - prices and stocks from 1000 on may be shown in thousands (`1.084K`, `7.115K`; older versions showed stock under 10K as is), and a `%` read as `96` (`(9496)`) is a percentage;
   - a purchase notice (`Agate+3500`, white on a dark band, floating over the cards for a moment) makes the stock strips under it cut off: their stock is unknown, and a video takes it from a frame where it's whole.
-- Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its `location` (`bbox` of the card or goods cell; `frame_ms`, the frame's time in a video, null for images), its `warnings`, and `rejected` with a `reason`.
+- Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its places in `locations` (`bbox` of the card or goods cell; `frame_ms`, the frame's time in a video, null for images; `matches`, whether the reading's values were read there), its `warnings`, and `rejected` with a `reason`.
 - Reject or warn, the first failed check in this order deciding the reason:
 
   | Failed check | Result |
@@ -86,12 +86,12 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - price and percentage from the latest frame, since a recording can span a price reset and then only the new prices count (a misread in the latest frame wins too; that's accepted); their confidences are the highest among the frames that agree with it;
   - the stock from the latest frame with a readable stock (sold out counts);
   - frames where the card or popup row is cut off count only when there is no full view;
-  - the location (`frame_ms` and box), city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too;
+  - its one place (`frame_ms` and box, with `matches` true), city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too, and so far the place still counts as matching;
   - frames that disagree on price or percentage add the warning `frames disagree on price and percentage: …`;
   - rejected readings aren't merged, but exact repeats (same raw texts and reason) are dropped.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
-- **Pictures:** the processor also makes a small JPEG of each frame that a reading of the final document has as its location, rejected readings included (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
+- **Pictures:** the processor also makes a small JPEG of each frame that a reading of the final document has a place in, rejected readings included (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
   - The OCR reads the full-size frames. The boxes of the readings are converted to the pixels of the picture, by the same factor as the picture, rounded and kept inside it. They stay as they are for a frame that isn't made smaller, and for screenshots. This also holds when the picture can't be made or saved.
   - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a third time.

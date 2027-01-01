@@ -177,15 +177,18 @@ loads it.
 - **Selecting** a reading in the list boxes it on the media, and tapping a box
   selects its reading and scrolls to it. On a phone the media is above the list,
   so selecting in the list scrolls back up to it. From `lg` it stays in view.
-- **A recording** shows the frame the selected reading was taken from
-  (`frame_ms`), or else the first one with readings. It is a small JPEG that the
+- **A reading's places** (`locations`) are the frames and the boxes in them where
+  its good can be seen. The reading belongs to the frame of its first place with
+  `matches`, where its values were read. So far, each reading has one place.
+- **A recording** shows the frame of the selected reading, or else the first one
+  with readings. It is a small JPEG that the
   worker saved (`GET /observations/{oid}/frames/{frame_ms}`), and the boxes are
   in its pixels. Only the picture of the frame shown is loaded, and never the
   recording itself, so it doesn't matter whether the browser could play it, or
   whether there is a `media_url`.
 - **Without a picture** the page says why: the recording wasn't read yet, no
   reading has a frame, or the picture can't be loaded. The readings stay.
-- **A reading without a location** was added by hand. It has no box.
+- **A reading without places** was added by hand. It has no box.
 - **An upload that isn't finished** is loaded again when this device's uploads
   tell that its status changed. Others have "Check again".
 - `MediaFrame` draws the picture with its boxes, here and in the source sheet.

@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"maps"
 	"mime/multipart"
 	"net/url"
 	"os"
@@ -174,23 +175,26 @@ type observation struct {
 }
 
 type reading struct {
-	ID       string          `json:"id"`
-	City     *extractedValue `json:"city"`
-	Item     *extractedValue `json:"item"`
-	Price    *extractedValue `json:"price"`
-	PricePct *extractedValue `json:"price_pct"`
-	Stock    *extractedValue `json:"stock"`
-	Status   string          `json:"status"`
-	Reason   *string         `json:"reason"`
-	Screen   *string         `json:"screen"`
-	Partial  *bool           `json:"partial"`
-	Location *struct {
-		FrameMs *int  `json:"frame_ms"`
-		Bbox    []int `json:"bbox"`
-	} `json:"location"`
-	Warnings []string `json:"warnings"`
-	EditedBy *string  `json:"edited_by"`
-	EditedAt *string  `json:"edited_at"`
+	ID        string          `json:"id"`
+	City      *extractedValue `json:"city"`
+	Item      *extractedValue `json:"item"`
+	Price     *extractedValue `json:"price"`
+	PricePct  *extractedValue `json:"price_pct"`
+	Stock     *extractedValue `json:"stock"`
+	Status    string          `json:"status"`
+	Reason    *string         `json:"reason"`
+	Screen    *string         `json:"screen"`
+	Partial   *bool           `json:"partial"`
+	Locations []location      `json:"locations"`
+	Warnings  []string        `json:"warnings"`
+	EditedBy  *string         `json:"edited_by"`
+	EditedAt  *string         `json:"edited_at"`
+}
+
+type location struct {
+	FrameMs *int  `json:"frame_ms"`
+	Bbox    []int `json:"bbox"`
+	Matches bool  `json:"matches"`
 }
 
 type extractedValue struct {
@@ -395,11 +399,24 @@ func ocrReading(city, item string, price, pct, stock int, conf float64) map[stri
 		"stock":     extracted(stock, fmt.Sprint(stock), 0.9),
 		"screen":    "purchase",
 		"partial":   false,
-		"location":  map[string]any{"frame_ms": nil, "bbox": []any{40, 600, 1000, 210}},
+		"locations": []any{place(nil, true)},
 		"warnings":  []any{},
 		"rejected":  false,
 		"reason":    nil,
 	}
+}
+
+// place is a place of a reading in the result document: in the frame at
+// frameMs, or in a screenshot (nil).
+func place(frameMs any, matches bool) map[string]any {
+	return map[string]any{"frame_ms": frameMs, "bbox": []any{40, 600, 1000, 210}, "matches": matches}
+}
+
+// withPlaces returns the reading with these places instead of its own.
+func withPlaces(reading map[string]any, places ...any) map[string]any {
+	r := maps.Clone(reading)
+	r["locations"] = places
+	return r
 }
 
 // rejectedReading is a reading rejected for reason, e.g. a card whose city

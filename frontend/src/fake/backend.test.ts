@@ -371,12 +371,12 @@ describe('observations', () => {
     server.use(...createFakeBackend({ loadFrame }).handlers)
     const { readings } = (await (await get(`/observations/${seededId(5)}`)).json()) as Observation
 
-    for (const ms of new Set(readings.map((r) => r.location!.frame_ms!))) {
+    for (const ms of new Set(readings.flatMap((r) => r.locations.map((place) => place.frame_ms!)))) {
       const response = await fetch(appUrl(`/api/v1/observations/${seededId(5)}/frames/${ms}?token=${SEED.memberToken}`))
       expect(response.headers.get('Content-Type')).toBe('image/jpeg')
       const { width, height } = jpegSize(new Uint8Array(await response.arrayBuffer()))
-      for (const { location } of readings.filter((r) => r.location!.frame_ms === ms)) {
-        const [x, y, w, h] = location!.bbox!
+      for (const { bbox } of readings.flatMap((r) => r.locations).filter((place) => place.frame_ms === ms)) {
+        const [x, y, w, h] = bbox
         expect(x! + w!).toBeLessThanOrEqual(width)
         expect(y! + h!).toBeLessThanOrEqual(height)
       }
@@ -394,13 +394,14 @@ describe('observations', () => {
     expect((await fetch(appUrl(`${await preview()}?token=${SEED.memberToken}`))).headers.get('Content-Type')).toBe('image/jpeg')
 
     const inOrder = [...recording.readings].reverse()
-    inOrder[0]!.location!.frame_ms = 1500
+    // Its values were read later than where it is first seen.
+    inOrder[0]!.locations.unshift({ ...inOrder[0]!.locations[0]!, frame_ms: 1500, matches: false })
     inOrder[0]!.rejected = true
     recording.readings = inOrder
     expect(await preview()).toBe(`/api/v1/observations/${seededId(5)}/frames/1500`)
 
     // Added by hand.
-    recording.readings = [{ ...inOrder[0]!, location: null }]
+    recording.readings = [{ ...inOrder[0]!, locations: [] }]
     expect(await preview()).toBeNull()
     recording.readings = []
     expect(await preview()).toBeNull()
@@ -411,7 +412,7 @@ describe('observations', () => {
     expect(screenshots.map((o) => o.preview_url)).toEqual([null, null, null, null, null])
   })
 
-  test('there are only pictures of the frames that readings were taken from, for the alliance', async () => {
+  test('there are only pictures of the frames that readings have a place in, for the alliance', async () => {
     const path = (index: number, ms: string) => `/observations/${seededId(index)}/frames/${ms}`
     expect((await get(path(5, '2733'))).status).toBe(200)
     expect((await get(path(5, '2734'))).status).toBe(404)
@@ -821,7 +822,7 @@ describe('editing an observation', () => {
       city: { value: 'Boston', raw: null },
       price: { value: 350, raw: null, confidence: null, engine: null },
       stock: null,
-      location: null,
+      locations: [],
       screen: null,
       status: 'current',
       edited_by: 'uploader',

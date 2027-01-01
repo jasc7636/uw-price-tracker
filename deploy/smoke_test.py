@@ -331,9 +331,9 @@ def send_in_chunks(client: Client, name: str, data: bytes) -> Any:
 
 
 def check_pictures(client: Client, observation: str) -> bool:
-    """The picture of a reading's frame loads, and the recording's ``preview_url``."""
+    """The picture of a frame that shows a reading loads, and the recording's ``preview_url``."""
     recording = client.call("GET", f"/observations/{observation}")
-    frames = [r["location"]["frame_ms"] for r in recording["readings"] if r["location"]]
+    frames = [place["frame_ms"] for r in recording["readings"] for place in r["locations"]]
     if not frames or None in frames:
         print(f"FAIL the recording's readings are from the frames {frames}")
         return False

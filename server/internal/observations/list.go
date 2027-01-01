@@ -37,7 +37,7 @@ type Summary struct {
 	// MediaAvailable is set while the observation has its media file.
 	MediaAvailable bool
 	// FirstFrameMs is the time of the earliest frame of a recording that a
-	// reading was taken from, rejected ones included. It is nil without one.
+	// reading has a place in, rejected ones included. It is nil without one.
 	FirstFrameMs *int
 	Counts       Counts
 	// EditedBy is admin if an admin edited any reading, else uploader if
@@ -60,22 +60,31 @@ type Observation struct {
 // Reading is a stored reading. Each extracted field is nil when nothing was
 // read for it.
 type Reading struct {
-	ID       string
-	Status   string // calculated when read, see readingStatus
-	City     *Extracted[string]
-	Item     *Extracted[string]
-	Price    *Extracted[int]
-	PricePct *Extracted[int]
-	Stock    *Extracted[int]
-	Screen   *string
-	Partial  bool
-	FrameMs  *int
-	Bbox     []int // nil: no location
-	Warnings []string
-	Rejected bool
-	Reason   *string
-	EditedBy *string
-	EditedAt *time.Time
+	ID        string
+	Status    string // calculated when read, see readingStatus
+	City      *Extracted[string]
+	Item      *Extracted[string]
+	Price     *Extracted[int]
+	PricePct  *Extracted[int]
+	Stock     *Extracted[int]
+	Screen    *string
+	Partial   bool
+	Locations []Location // empty for an added reading
+	Warnings  []string
+	Rejected  bool
+	Reason    *string
+	EditedBy  *string
+	EditedAt  *time.Time
+}
+
+// Location is a place of a reading: a frame of the recording, or the
+// screenshot, and a box in it, where the reading's good can be seen. Its JSON
+// is how the database stores it.
+type Location struct {
+	FrameMs *int  `json:"frame_ms"` // nil for a screenshot
+	Bbox    []int `json:"bbox"`
+	// Matches is set when the reading's values were read here.
+	Matches bool `json:"matches"`
 }
 
 // Extracted is a field's current value with what the OCR read.
@@ -232,9 +241,10 @@ func (s *Store) List(ctx context.Context, allianceID string, cycle Cycle, filter
 			       CASE WHEN bool_or(edited_by = 'admin') THEN 'admin'
 			            WHEN bool_or(edited_by = 'uploader') THEN 'uploader'
 			       END AS edited_by,
-			       min(frame_ms) AS first_frame_ms
+			       min(first_frame_ms) AS first_frame_ms
 			FROM (SELECT ` + readingStatus + ` AS status,
-			             cardinality(r.warnings) > 0 AS warned, r.edited_by, r.frame_ms
+			             cardinality(r.warnings) > 0 AS warned, r.edited_by,
+			             (SELECT min((l ->> 'frame_ms')::integer) FROM jsonb_array_elements(r.locations) l) AS first_frame_ms
 			      FROM readings r WHERE r.observation_id = o.id) statuses
 		) s
 		WHERE ` + strings.Join(where, " AND ") + `
@@ -282,7 +292,7 @@ func (s *Store) Get(ctx context.Context, allianceID, id string, cycle Cycle) (Ob
 	sql, args := cycleQuery(allianceID, cycle)
 	sql += `
 		SELECT ` + readingStatus + `,
-		       r.id, r.screen, r.partial, r.frame_ms, r.bbox, r.warnings, r.rejected, r.reason, r.edited_by, r.edited_at,
+		       r.id, r.screen, r.partial, r.locations, r.warnings, r.rejected, r.reason, r.edited_by, r.edited_at,
 		       r.city, r.city_raw, r.city_confidence, r.city_engine,
 		       r.item, r.item_raw, r.item_confidence, r.item_engine,
 		       r.price, r.price_raw, r.price_confidence, r.price_engine,
@@ -300,7 +310,7 @@ func (s *Store) Get(ctx context.Context, allianceID, id string, cycle Cycle) (Ob
 		var city, item, price, pct, stock rawFields
 		var cityValue, itemValue *string
 		var priceValue, pctValue, stockValue *int
-		err := row.Scan(&r.Status, &r.ID, &r.Screen, &r.Partial, &r.FrameMs, &r.Bbox, &r.Warnings, &r.Rejected, &r.Reason,
+		err := row.Scan(&r.Status, &r.ID, &r.Screen, &r.Partial, &r.Locations, &r.Warnings, &r.Rejected, &r.Reason,
 			&r.EditedBy, &r.EditedAt,
 			&cityValue, &city.raw, &city.confidence, &city.engine,
 			&itemValue, &item.raw, &item.confidence, &item.engine,
