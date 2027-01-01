@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -39,8 +40,8 @@ func sharedRules(t *testing.T, changes map[string]any) string {
 	return string(out)
 }
 
-// sharedLanguages returns the languages of the shared rules file: English, then German.
-func sharedLanguages(t *testing.T) []map[string]any {
+// englishAndGerman returns these two languages of the shared rules file, in this order.
+func englishAndGerman(t *testing.T) []map[string]any {
 	t.Helper()
 	var doc struct {
 		Languages []map[string]any `json:"languages"`
@@ -48,7 +49,15 @@ func sharedLanguages(t *testing.T) []map[string]any {
 	if err := json.Unmarshal([]byte(sharedRules(t, nil)), &doc); err != nil {
 		t.Fatal(err)
 	}
-	return doc.Languages
+	var languages []map[string]any
+	for _, code := range []string{"en", "de"} {
+		i := slices.IndexFunc(doc.Languages, func(language map[string]any) bool { return language["code"] == code })
+		if i < 0 {
+			t.Fatalf("no language %q in the shared rules file", code)
+		}
+		languages = append(languages, doc.Languages[i])
+	}
+	return languages
 }
 
 // unknownPorcelainRules writes the shared rules file with Porcelain's weight
@@ -83,7 +92,7 @@ func TestTheServerRefusesARulesFileThatViolatesItsSchema(t *testing.T) {
 		"not JSON":            "{",
 		"misspelt key":        sharedRules(t, map[string]any{"price_pct": map[string]any{"min": 85, "maks": 110}}),
 		"unknown price check": sharedRules(t, map[string]any{"price_check": "tolerance"}),
-		"good listed twice":   sharedRules(t, map[string]any{"items": []any{dye, dye}, "languages": sharedLanguages(t)[:1]}),
+		"good listed twice":   sharedRules(t, map[string]any{"items": []any{dye, dye}, "languages": englishAndGerman(t)[:1]}),
 		"no languages":        sharedRules(t, map[string]any{"languages": []any{}}),
 		"range the wrong way": sharedRules(t, map[string]any{"stock": map[string]any{"min": 10, "max": 1}}),
 	} {
@@ -101,18 +110,18 @@ func TestTheServerRefusesARulesFileThatViolatesItsSchema(t *testing.T) {
 func TestTheServerRefusesARulesFileWithWrongNamesInALanguage(t *testing.T) {
 	// german returns the languages with a name in German changed, or removed if shown is nil.
 	german := func(kind, name string, shown any) []map[string]any {
-		languages := sharedLanguages(t)[:2]
+		languages := englishAndGerman(t)
 		names := languages[1][kind].(map[string]any)
 		if names[name] = shown; shown == nil {
 			delete(names, name)
 		}
 		return languages
 	}
-	withoutItems := sharedLanguages(t)[:2]
+	withoutItems := englishAndGerman(t)
 	delete(withoutItems[1], "items")
-	named := sharedLanguages(t)[:2]
+	named := englishAndGerman(t)
 	named[0]["cities"] = named[1]["cities"]
-	twice := append(sharedLanguages(t)[:2], sharedLanguages(t)[1])
+	twice := append(englishAndGerman(t), englishAndGerman(t)[1])
 
 	for name, tc := range map[string]struct {
 		languages []map[string]any

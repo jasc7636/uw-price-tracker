@@ -30,7 +30,7 @@ The cities, the goods with their weights and base prices, the plausible percenta
 - `RULES_FILE=/path/to/rules.json` makes the CLI use another rules file. The schema always comes from the package.
 - A rules file that doesn't match the schema (or lists a good twice, has a range whose min is above its max, or has a language with incomplete or unclear names, see "Languages") stops the CLI at startup with exit code 2 and every problem found.
 - A `null` weight or base price skips the check that needs it. Every good is known at the moment; Porcelain (weight 57, base price 800) was read off the screenshots later than the others.
-- `languages` has the languages of the game that the worker reads, at the moment English and German; see "Languages".
+- `languages` has the languages of the game that the worker reads, at the moment English, Spanish, German, French, Portuguese, Italian and Romanian; see "Languages".
 - Stock: the game shows 1 to 99999 as a number and "Sold out" for 0, so a stock outside 1-99999 gets a warning, except 0 on a sold-out card.
 - Price check `rounded_pct`: a price is consistent when `price × 100 ÷ base price` is at most 0.51 away from the percentage read. The game shows the percentage rounded, and every labelled example reading passes. An exact half fits both percentages beside it: most are shown rounded up (`876` of 800 as 110%), but `812` of 800 as 101%, probably because the game calculates with floating-point numbers. With the current base prices, no price other than the exact halves fits two percentages. The server checks the same.
 - `python scripts/check_rules_contract.py` checks that the `City`, `Item` and `Language` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities, goods and language codes (and their order). CI runs it.
@@ -87,8 +87,8 @@ This is in `uncharted_waters_ocr/language.py`, for every upload in the same way:
 
 - **The score** of a language is the sum of how well its labels, cities and goods fit the text, each at most 1. Each counts once, with its best fit, however many frames show it. Only images with a known screen count.
 - **A language is clear** as soon as it leads the second-best one by 3. Later frames don't change it.
-- **If none gets that far,** the best score of the whole upload decides. A tie goes to English, or else to the language that comes first in the rules file.
-- **A word can be a good in one language and none in another:** `Achat` is Agate in German, but no good in English. So a name is only compared with those of the upload's language.
+- **If none gets that far,** the best score of the whole upload decides. A tie goes to English, or else to the language that comes first in the rules file. Spanish and Portuguese tie most easily, because many of their names are the same.
+- **A word can be a good in one language and none in another:** `Achat` is Agate in German, but no good in English. In French, it is the purchase button. So a name is only compared with those of the upload's language.
 
 **Measured** with all eleven planned languages in the rules file, on thirteen recordings (ten languages, and three in English). Started at each of their 245 frames with a known screen, none got a wrong language. It was clear after at most 6 frames. With a lead of 0.5, two starts would have given a wrong one, with 1 none. With 4, two starts near the end of a recording would never have got a clear one.
 

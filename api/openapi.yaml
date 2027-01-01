@@ -1116,7 +1116,12 @@ components:
         with the languages' English names, is in the shared rules file.
       enum:
         - en
+        - es
         - de
+        - fr
+        - pt
+        - it
+        - ro
 
     Editor:
       type: string

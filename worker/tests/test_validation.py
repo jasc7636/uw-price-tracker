@@ -94,12 +94,42 @@ def test_names_are_matched_only_in_the_language_of_the_rules() -> None:
     assert match_city("Athen", german).matched == "Athens"
 
 
+def test_a_good_of_one_language_is_none_in_another_that_has_the_word_as_a_label() -> None:
+    # "Achat" is Agate in German, and the button "Purchase" in French.
+    french = default_rules().in_language("fr")
+
+    assert match_item("Achat", french).matched is None
+    assert match_item("Agate", french).matched == "Agate"
+
+
 @pytest.mark.parametrize("ending", ["…", "...", "..", "."])
 @pytest.mark.parametrize(
-    ("visible", "item"), [("Schusswa", "Firearms"), ("Schu", "Firearms"), ("Schuswa", "Firearms"), ("Erdnu", "Peanuts")]
+    ("language", "visible", "item"),
+    [
+        ("es", "Armas de", "Firearms"),
+        ("de", "Schusswa", "Firearms"),
+        ("de", "Schu", "Firearms"),
+        ("de", "Schuswa", "Firearms"),  # with a misread letter
+        ("de", "Erdnu", "Peanuts"),
+        ("fr", "Feuilles d", "Tea Leaves"),
+        ("pt", "Armas de", "Firearms"),
+        ("pt", "Folhas de", "Tea Leaves"),
+        ("it", "Armi da", "Firearms"),
+        ("ro", "Arme de", "Firearms"),
+        ("ro", "Frunze de", "Tea Leaves"),
+    ],
 )
-def test_cut_off_good_names_are_matched_in_german(visible: str, ending: str, item: str) -> None:
-    assert match_item(visible + ending, default_rules().in_language("de")).matched == item
+def test_cut_off_good_names_are_matched_in_other_languages(language: str, visible: str, ending: str, item: str) -> None:
+    assert match_item(visible + ending, default_rules().in_language(language)).matched == item
+
+
+@pytest.mark.parametrize("ending", ["…", "...", "..", "."])
+def test_cut_off_name_that_two_italian_goods_begin_with_is_not_matched(ending: str) -> None:
+    italian = default_rules().in_language("it")
+
+    assert match_item("Car" + ending, italian).matched is None
+    assert match_item("Carn" + ending, italian).matched == "Meat"
+    assert match_item("Cart" + ending, italian).matched == "Paper"
 
 
 def test_threshold_comes_from_the_rules(tmp_path: Path) -> None:

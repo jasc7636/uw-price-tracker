@@ -179,6 +179,12 @@ def test_cells_without_a_price_are_skipped_however_their_label_is_broken(languag
             assert priced_good_from_lines(rows(*above, *texts), rules=rules) is None, texts
 
 
+def test_spanish_specialties_that_the_game_breaks_within_the_word_are_skipped() -> None:
+    spanish = default_rules().in_language("es")
+
+    assert priced_good_from_lines(rows("Porcelana", "Especialidad", "es"), rules=spanish) is None
+
+
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_no_good_is_taken_for_a_cell_without_a_price(language: dict[str, Any]) -> None:
     rules = default_rules().in_language(language["code"])

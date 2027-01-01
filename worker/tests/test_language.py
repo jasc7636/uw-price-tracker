@@ -38,17 +38,24 @@ SIZE = (1080, 2340)
 """The width and height of the videos."""
 
 
-def _german() -> dict[str, str]:
-    """Every text of the English game that the worker looks for, with the German one."""
-    english, german = (
-        next(entry for entry in bundled_rules_data()["languages"] if entry["code"] == code) for code in ("en", "de")
+def _translation(code: str) -> dict[str, str]:
+    """Every text of the English game that the worker looks for, with the one of another language."""
+    english, other = (
+        next(entry for entry in bundled_rules_data()["languages"] if entry["code"] == wanted) for wanted in ("en", code)
     )
-    texts = {text: german["labels"][label] for label, text in english["labels"].items() if label in german["labels"]}
-    texts |= german["cities"] | german["items"]
+    texts = {text: other["labels"][label] for label, text in english["labels"].items() if label in other["labels"]}
+    texts |= other["cities"] | other["items"]
     return {str(text): str(translated) for text, translated in texts.items()}
 
 
-GERMAN = _german()
+GERMAN = _translation("de")
+SPANISH = _translation("es")
+PORTUGUESE = _translation("pt")
+
+SPANISH_AND_PORTUGUESE = {
+    text: translated if PORTUGUESE[text] == translated else "~" for text, translated in SPANISH.items()
+}
+"""Turns what an English image says into the texts that are the same in Spanish and Portuguese, and leaves out the others."""
 
 BOTH = {
     "Products Info": "Produktinfo",  # close enough to the English title
@@ -56,7 +63,7 @@ BOTH = {
     **dict.fromkeys(["Meat", "Tin", "Peanuts", "Tobacco", "Medicine", "Firearms", "Porcelain"], "Gold"),
     "Specialties": "~",
 }
-"""Turns what the Products Info images of Manila and Lisbon say into texts that fit both languages, apart from Manila's Leather."""
+"""Turns what the Products Info images of Manila and Lisbon say into texts that fit both English and German, apart from Manila's Leather."""
 
 
 class Translated:
@@ -224,6 +231,22 @@ def test_of_languages_that_fit_equally_well_english_counts_or_else_the_first(
     assert Pipeline(Translated(engine, texts), rules=rules).process(BOSTON).language == language
 
 
+@pytest.mark.parametrize(("first", "second"), [("es", "pt"), ("pt", "es")])
+def test_an_image_that_fits_spanish_and_portuguese_equally_well_gets_the_first_one(
+    engine: OcrEngine, tmp_path: Path, first: str, second: str
+) -> None:
+    known = {entry["code"]: entry for entry in bundled_rules_data()["languages"]}
+    rules = load_rules(write_rules(tmp_path, languages=[known["en"], known[first], known[second]]))
+
+    result = Pipeline(Translated(engine, SPANISH_AND_PORTUGUESE), rules=rules).process(BOSTON)
+
+    assert (result.screen, result.language) == ("purchase", first)
+
+
+def test_spanish_comes_before_portuguese(engine: OcrEngine) -> None:
+    assert Pipeline(Translated(engine, SPANISH_AND_PORTUGUESE)).process(BOSTON).language == "es"
+
+
 # --- a recording ----------------------------------------------------------------------
 
 
@@ -251,6 +274,19 @@ def test_a_frame_that_fits_two_languages_is_read_in_that_of_the_others(
     assert doc["language"] == language
     manila = [r for r in doc["readings"] if r["city"] and r["city"]["value"] == "Manila"]
     assert {r["item"]["raw"]: r["item"]["value"] for r in manila} == {"Achat": good, "Gold": "Gold"}
+
+
+@pytest.mark.parametrize(("texts", "language"), [(SPANISH, "es"), (PORTUGUESE, "pt")], ids=["es", "pt"])
+@pytest.mark.parametrize("after", [False, True], ids=["before-the-other", "after-the-other"])
+def test_another_frame_decides_between_spanish_and_portuguese(
+    record: Callable[..., dict[str, Any]], texts: Mapping[str, str], language: str, after: bool
+) -> None:
+    frames = [(BOSTON, SPANISH_AND_PORTUGUESE), (CAPE_TOWN, texts)]
+
+    doc = record(*(frames[::-1] if after else frames))
+
+    assert doc["language"] == language
+    assert set(doc["cities"]) == {"Boston", "Cape Town"}
 
 
 def test_a_recording_that_only_fits_two_languages_is_read_in_the_better_one(

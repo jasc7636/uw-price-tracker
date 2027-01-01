@@ -480,7 +480,7 @@ export interface components {
          *     with the languages' English names, is in the shared rules file.
          * @enum {string}
          */
-        Language: "en" | "de";
+        Language: "en" | "es" | "de" | "fr" | "pt" | "it" | "ro";
         /** @enum {string} */
         Editor: "uploader" | "admin";
         /**
