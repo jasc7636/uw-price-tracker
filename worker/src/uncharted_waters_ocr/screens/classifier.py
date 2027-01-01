@@ -44,6 +44,9 @@ _BOTTOM_BAND = 2 / 3
 _LABEL_MIN_SCORE = 75.0
 """Minimum fuzzy-match score (0-100) for OCR text to confirm a label."""
 
+_MIN_LABEL_LETTERS = 3
+"""Fewer letters than these are no label. Two stray ones would fit the Turkish "Sat" well enough."""
+
 _MIN_VIVIDNESS_GAP = 20.0
 """Below this difference in S + V between the buttons, the active tab is flagged as
 uncertain. On the test images the gap is about 70."""
@@ -300,12 +303,15 @@ def _score(text: str, expected: str) -> float:
     The label is compared with every run of as many whole words in the read, so
     that marks OCR picked up around it (ornaments, the popup's close button) don't
     hide it. Whole words only: part of a label isn't the label, and a longer word
-    that contains it ("Sellers") isn't either.
+    that contains it ("Sellers") isn't either. Runs with too few letters score 0.
     """
     words, label = normalise(text).split(), normalise(expected)
     size = len(label.split())
     runs = [" ".join(words[i : i + size]) for i in range(max(len(words) - size + 1, 1))]
-    return max(float(fuzz.ratio(run, label)) for run in runs)
+    return max(
+        (float(fuzz.ratio(run, label)) for run in runs if sum(ch.isalpha() for ch in run) >= _MIN_LABEL_LETTERS),
+        default=0.0,
+    )
 
 
 def _quote_reads(texts: Iterable[str | None]) -> str:

@@ -323,6 +323,22 @@ def test_digit_misread_inside_a_name_keeps_it_a_name() -> None:
     assert (card.item_raw, card.item_matched) == ("Diam0nds", "Diamonds")
 
 
+def test_last_letter_of_a_name_misread_as_a_digit_keeps_it_a_name() -> None:
+    # RapidOCR reads the Turkish "Akik Taşı" as "Akik Ta1".
+    card = market_card_from_lines(rows("Akik Ta1", "Fiyat 910 (91%)", "Ağırlık 100"), rules=default_rules().in_language("tr"))
+
+    assert card is not None
+    assert (card.item_raw, card.item_matched, card.price, card.price_pct, card.weight) == ("Akik Ta1", "Agate", 910, 91, 100)
+
+
+def test_number_beside_a_word_that_looks_like_a_good_is_still_a_number() -> None:
+    # "Pesc", a misread "Peso" (weight), is closer to "Pesce" (Fish).
+    card = market_card_from_lines(rows("Tintura", "Prezzo 319 (106%)", "Pesc 20"), rules=default_rules().in_language("it"))
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.weight) == ("Dye", 319, 20)
+
+
 def test_digit_misread_inside_a_name_invents_no_numbers_without_labels() -> None:
     card = market_card_from_lines(rows("Diam0nds", "1222 (102%)", "80"))
 
@@ -436,6 +452,16 @@ def test_a_card_is_read_in_every_language(language: dict[str, Any]) -> None:
 
         assert card is not None
         assert (card.item_raw, card.item_matched, card.price, card.price_pct, card.weight) == (texts[0], "Dye", 319, 106, 20)
+
+
+def test_the_indonesian_weight_is_recognised_with_its_colon() -> None:
+    indonesian = default_rules().in_language("id")
+
+    # Not in the game's order, so that only the label tells that this is the weight.
+    card = market_card_from_lines(rows("Pewarna", "Berat: 20", "Harga 318 (106%)"), rules=indonesian)
+
+    assert card is not None
+    assert (card.item_matched, card.price, card.price_pct, card.weight) == ("Dye", 318, 106, 20)
 
 
 def test_a_profit_without_a_known_label_is_recognised_by_its_form(tmp_path: Path) -> None:

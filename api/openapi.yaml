@@ -1119,9 +1119,13 @@ components:
         - es
         - de
         - fr
+        - pl
         - pt
         - it
+        - tr
         - ro
+        - nl
+        - id
 
     Editor:
       type: string

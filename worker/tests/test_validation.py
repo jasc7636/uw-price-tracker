@@ -85,6 +85,12 @@ def test_accents_that_ocr_adds_do_not_matter() -> None:
     assert match_city("Nässaú") == NameMatch("Nassau", 100)
 
 
+@pytest.mark.parametrize(("language", "raw", "item"), [("pl", "Zloto", "Gold"), ("tr", "Altin", "Gold")])
+def test_letters_that_are_no_accented_forms_count_as_their_plain_ones(language: str, raw: str, item: str) -> None:
+    # The game shows "Złoto" and "Altın".
+    assert match_item(raw, default_rules().in_language(language)) == NameMatch(item, 100)
+
+
 def test_names_are_matched_only_in_the_language_of_the_rules() -> None:
     german = default_rules().in_language("de")
 
@@ -112,11 +118,16 @@ def test_a_good_of_one_language_is_none_in_another_that_has_the_word_as_a_label(
         ("de", "Schuswa", "Firearms"),  # with a misread letter
         ("de", "Erdnu", "Peanuts"),
         ("fr", "Feuilles d", "Tea Leaves"),
+        ("pl", "Liście", "Tea Leaves"),
+        ("pl", "Broń p", "Firearms"),
         ("pt", "Armas de", "Firearms"),
         ("pt", "Folhas de", "Tea Leaves"),
         ("it", "Armi da", "Firearms"),
+        ("tr", "Ateşli", "Firearms"),
+        ("tr", "Atesii", "Firearms"),  # as it was read in a recording
         ("ro", "Arme de", "Firearms"),
         ("ro", "Frunze de", "Tea Leaves"),
+        ("nl", "Vuurwap", "Firearms"),
     ],
 )
 def test_cut_off_good_names_are_matched_in_other_languages(language: str, visible: str, ending: str, item: str) -> None:

@@ -30,7 +30,7 @@ The cities, the goods with their weights and base prices, the plausible percenta
 - `RULES_FILE=/path/to/rules.json` makes the CLI use another rules file. The schema always comes from the package.
 - A rules file that doesn't match the schema (or lists a good twice, has a range whose min is above its max, or has a language with incomplete or unclear names, see "Languages") stops the CLI at startup with exit code 2 and every problem found.
 - A `null` weight or base price skips the check that needs it. Every good is known at the moment; Porcelain (weight 57, base price 800) was read off the screenshots later than the others.
-- `languages` has the languages of the game that the worker reads, at the moment English, Spanish, German, French, Portuguese, Italian and Romanian; see "Languages".
+- `languages` has the languages of the game that the worker reads, at the moment English, Spanish, German, French, Polish, Portuguese, Italian, Turkish, Romanian, Dutch and Indonesian; see "Languages".
 - Stock: the game shows 1 to 99999 as a number and "Sold out" for 0, so a stock outside 1-99999 gets a warning, except 0 on a sold-out card.
 - Price check `rounded_pct`: a price is consistent when `price × 100 ÷ base price` is at most 0.51 away from the percentage read. The game shows the percentage rounded, and every labelled example reading passes. An exact half fits both percentages beside it: most are shown rounded up (`876` of 800 as 110%), but `812` of 800 as 101%, probably because the game calculates with floating-point numbers. With the current base prices, no price other than the exact halves fits two percentages. The server checks the same.
 - `python scripts/check_rules_contract.py` checks that the `City`, `Item` and `Language` enums in [`../api/openapi.yaml`](../api/openapi.yaml) equal the rules file's cities, goods and language codes (and their order). CI runs it.
@@ -78,7 +78,7 @@ The worker reads the game in the languages of the rules file. An upload has one 
 - **In the rules file,** each entry of `languages` has a code, an English name, and the labels the worker looks for: the popup's title, the market's two buttons, the words in front of price, profit and weight, and the popup's "Specialties" and "Shareable goods". None of them are in the code. `profit` may be left out: the profit line is then recognised by its form. `cities` and `items` say what the language calls each city and good. English doesn't have them, since the rules file's own names are the English ones.
 - **Checks at startup:** a language must have a name for every city and good, and none for others. No two cities and no two goods of a language may have the same name, and no code may be listed twice. The server checks the same.
 - **Accents and case are ignored** when names and labels are compared, on both sides (`uncharted_waters_ocr/text.py`). The engines often miss accents. This includes letters such as `ł` and `ı`, which Unicode doesn't treat as accented.
-- **Screens** are recognised by the labels of all languages. Both market buttons must fit the same language. One is enough when the other reads as no label at all.
+- **Screens** are recognised by the labels of all languages. Both market buttons must fit the same language. One is enough when the other reads as no label at all. Fewer than three letters are never taken for a label, because two stray ones would already fit a short one, such as the Turkish `Sat`.
 - **"Specialties" and "Shareable goods"** cells give no reading in any language, also when the label is broken into several lines or within a word.
 
 ### How the language is decided
@@ -90,7 +90,7 @@ This is in `uncharted_waters_ocr/language.py`, for every upload in the same way:
 - **If none gets that far,** the best score of the whole upload decides. A tie goes to English, or else to the language that comes first in the rules file. Spanish and Portuguese tie most easily, because many of their names are the same.
 - **A word can be a good in one language and none in another:** `Achat` is Agate in German, but no good in English. In French, it is the purchase button. So a name is only compared with those of the upload's language.
 
-**Measured** with all eleven planned languages in the rules file, on thirteen recordings (ten languages, and three in English). Started at each of their 245 frames with a known screen, none got a wrong language. It was clear after at most 6 frames. With a lead of 0.5, two starts would have given a wrong one, with 1 none. With 4, two starts near the end of a recording would never have got a clear one.
+**Measured** with all eleven languages in the rules file, on thirteen recordings (ten languages, and three in English). Started at each of their 243 frames with a known screen, none got a wrong language. It was clear after at most 6 frames. With a lead of 0.5, two starts would have given a wrong one, with 1 none. With 4, two starts near the end of a recording would never have got a clear one.
 
 ### Frames that are kept until then
 

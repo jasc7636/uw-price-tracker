@@ -10,8 +10,9 @@ header or footer show only some of these lines.
   still count. Profit rows are discarded.
 - Numbers are read with a tolerant pattern: digit lookalikes (O → 0, l/I/| → 1) are
   fixed, but only inside numeric tokens (ones holding a digit and not part of a
-  word), so names are never touched. Percentages may lack their parentheses or have
-  a space before "%".
+  word), so names are never touched. The last letter of a good's name may be read as a
+  digit ("Akik Ta1" for "Akik Taşı"), which isn't a number either. Percentages may lack their
+  parentheses or have a space before "%".
 - The name is the text row above the field rows that best matches a known item. One that the
   game cuts off ("Firear…") keeps its ending, by which ``match_item`` recognises it.
 - Rows whose label is unreadable are assigned by line order: of the numeric rows
@@ -111,7 +112,7 @@ class _Layout:
                 labelled.setdefault(label.name, _Field(index, rest))
                 continue
             numbers = _numbers(row.text)
-            if not numbers:
+            if not numbers or _ends_in_misread_letter(row.text, numbers, rules):
                 text_rows.append(index)
             elif not _is_profit(row.text, numbers):
                 numeric_rows.append(index)
@@ -237,7 +238,14 @@ def priced_good_from_lines(
     if shows_placeholder(lines, rules):
         return None
     rows = _group_rows(lines)
-    price_index = next((i for i, row in enumerate(rows) if _numbers(row.text)), None)
+    price_index = next(
+        (
+            i
+            for i, row in enumerate(rows)
+            if (numbers := _numbers(row.text)) and not _ends_in_misread_letter(row.text, numbers, rules)
+        ),
+        None,
+    )
     above_price = rows if price_index is None else rows[:price_index]
     names = [row for row in above_price if sum(ch.isalpha() for ch in row.text) >= _MIN_NAME_LETTERS]
     name = max(names, key=lambda row: (_item_score(row.text, rules), len(row.text)), default=None)
@@ -479,6 +487,14 @@ def _price_and_pct(text: str) -> tuple[int | None, int | None]:
 def _item_score(text: str, rules: Rules) -> float:
     """How well the row's words read as one of the rules' items (0-100)."""
     return match_item(_letter_words(text), rules).score or 0.0
+
+
+def _ends_in_misread_letter(text: str, numbers: list[_Number], rules: Rules) -> bool:
+    """The row is a good's name, and its numbers are last letters of words, read as digits
+    ("Akik Ta1" for "Akik Taşı"). A digit that stands alone ("Cloth 3") is none of these, and a
+    row with a percentage is never a name."""
+    glued = all(number.start > 0 and text[number.start - 1].isalpha() for number in numbers)
+    return glued and not _has_percentage_mark(text) and match_item(_letter_words(text), rules).matched is not None
 
 
 _NAME_ENDING = re.compile(rf"(?<=[^\W\d_])(\s*{CUT_OFF_ENDING})[\W_]*$")

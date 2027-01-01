@@ -194,6 +194,8 @@ def test_a_german_image_gives_the_same_values_as_the_english_one(engine: OcrEngi
         ("Verkaufen", "Kaufen", "unknown"),
         ("~", "Kaufen", "unknown"),
         ("~", "~", "unknown"),
+        ("~", "Sat", "purchase"),  # Turkish
+        ("~", "St", "unknown"),  # two letters are too few for it, however well they fit
     ],
 )
 def test_both_buttons_of_a_market_have_to_fit_the_same_language(

@@ -185,6 +185,18 @@ def test_spanish_specialties_that_the_game_breaks_within_the_word_are_skipped() 
     assert priced_good_from_lines(rows("Porcelana", "Especialidad", "es"), rules=spanish) is None
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("Towary, które", "można", "udostępnić"),
+        ("Towary,", "które można", "udostępnić"),
+        ("Towary, ktore", "mozna", "udostepnic"),
+    ],
+)
+def test_the_long_polish_label_of_shareable_goods_is_skipped_on_several_lines(lines: tuple[str, ...]) -> None:
+    assert priced_good_from_lines(rows(*lines), rules=default_rules().in_language("pl")) is None
+
+
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_no_good_is_taken_for_a_cell_without_a_price(language: dict[str, Any]) -> None:
     rules = default_rules().in_language(language["code"])
@@ -194,6 +206,20 @@ def test_no_good_is_taken_for_a_cell_without_a_price(language: dict[str, Any]) -
         assert good is not None and good.item_matched == name
         for visible in range(3, len(shown)):
             assert priced_good_from_lines(rows(f"{shown[:visible]}…", "190(95%)"), rules=rules) is not None, shown
+
+
+def test_last_letter_of_a_name_misread_as_a_digit_is_not_the_price() -> None:
+    good = priced_good_from_lines(rows("Akik Ta1", "1038(104%)"), rules=default_rules().in_language("tr"))
+
+    assert good is not None
+    assert (good.item_raw, good.item_matched, good.price, good.price_pct) == ("Akik Ta1", "Agate", 1038, 104)
+
+
+def test_price_read_on_the_line_of_the_name_is_kept() -> None:
+    good = priced_good_from_lines(rows("Firearms 1187"))
+
+    assert good is not None
+    assert good.price == 1187
 
 
 def test_goods_price_in_thousands() -> None:
