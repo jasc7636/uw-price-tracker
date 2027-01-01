@@ -5,8 +5,12 @@ A trace of an upload goes on in the worker like this::
     wait in queue        on the first attempt only
     job attempt          one per attempt
       choose frames      videos only
-      read image         or one ``read frame`` per frame of a video that is read
+      read image         images only
         load, classify, segment, ocr, fallback
+      read frame         videos only, one per frame that is read
+        classify, segment, ocr, fallback
+      interpret frame    videos only, one per frame, after the last one was read
+        ocr, fallback
       save result
 
 Some stages of an image run many times, such as ``ocr`` once per patch. Each stage is one span
@@ -112,11 +116,14 @@ def span(name: str, **attributes: str | int) -> Iterator[Span]:
 
 
 @contextmanager
-def image_span(name: str, **attributes: str | int) -> Iterator[Span]:
+def image_span(name: str, seconds: dict[str, float] | None = None, **attributes: str | int) -> Iterator[Span]:
     """The span of reading one image, with a span below it for each ``stage`` that ran inside.
 
-    The stages' times also go into the worker's metrics.
+    The stages' times also go into the worker's metrics. An image that is read in several spans
+    would be measured several times there, so give each of them the same ``seconds``: the times
+    are added to it instead, for ``record_stages`` after the last span.
     """
+    total: dict[str, float] = {} if seconds is None else seconds
     stages: dict[str, _StageTime] = {}
     token = _stages.set(stages)
     try:
@@ -130,9 +137,17 @@ def image_span(name: str, **attributes: str | int) -> Iterator[Span]:
                     if spent.failed:
                         mark_failed(below)
                     below.end(spent.started_at + spent.nanoseconds)
-                    metrics.record_stage(stage_name, spent.nanoseconds / 1e9)
+                    total[stage_name] = total.get(stage_name, 0) + spent.nanoseconds / 1e9
+                if seconds is None:
+                    record_stages(total)
     finally:
         _stages.reset(token)
+
+
+def record_stages(seconds: Mapping[str, float]) -> None:
+    """Put the total times of one image's stages into the worker's metrics."""
+    for name, spent in seconds.items():
+        metrics.record_stage(name, spent)
 
 
 @contextmanager

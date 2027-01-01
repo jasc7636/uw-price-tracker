@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from conftest import GROUND_TRUTH, IMGS, assert_valid_result_document, requires_engine
+from videos import read_image, write_video
 
 from uncharted_waters_ocr.observation import ObservationProcessor
 from uncharted_waters_ocr.ocr import Image, OcrEngine, TextLine, build_engine
@@ -231,6 +232,28 @@ def test_patches_of_cut_off_cards_are_never_read_again(tessdata_fast: OcrEngine)
     uncut = [patch for card, cut in zip(cards, partial, strict=True) if not cut for patch in card]
     assert same_images(fallback.images("text"), [image for kind, image in uncut if kind == "text"])
     assert same_images(fallback.images("stock"), [image for kind, image in uncut if kind == "stock"])
+
+
+def test_patches_of_a_recording_are_read_again_in_the_frame_they_are_from(
+    tessdata_fast: OcrEngine, tmp_path: Path
+) -> None:
+    video = tmp_path / "recording.mp4"
+    write_video(video, [read_image(image) for image in (PURCHASE, SELL)])
+    untouched = process(Tampered(tessdata_fast, FIRST), Tampered(tessdata_fast, FALLBACK), video)
+    first = Tampered(tessdata_fast, FIRST, "text", block=lambda _: [])
+    fallback = Tampered(tessdata_fast, FALLBACK)
+
+    doc = process(first, fallback, video)
+
+    assert len(first.images("text")) == 12 + 12
+    assert same_images(fallback.images("text"), first.images("text"))
+    values = [
+        [[r["city"] and r["city"]["value"], r["item"]["value"], r["price"]["value"], r["price_pct"]["value"], r["stock"]]
+         for r in d["readings"] if not r["rejected"]]
+        for d in (doc, untouched)
+    ]  # fmt: skip
+    assert values[0] == values[1] != []
+    assert {r["item"]["engine"] for r in doc["readings"]} == {FALLBACK}
 
 
 def read_stocks(doc: dict[str, Any]) -> list[dict[str, Any]]:

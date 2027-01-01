@@ -2,8 +2,9 @@
 
 A patch is one crop the Pipeline reads: a market screen's city title plate, a card's text
 area, a card's stock strip, a Products Info city name or goods cell. The first engine
-(``tessdata_fast`` in production) reads every patch; the fallback engine (RapidOCR) reads
-it again when the first read
+(``tessdata_fast`` in production) reads every patch, in the Pipeline's first step. What it
+read is interpreted in the second step, and the fallback engine (RapidOCR) reads the patch
+again when the first read
 
 - (a) holds no text,
 - (b) doesn't parse (no known name, no number),
@@ -71,7 +72,7 @@ class Chosen[T]:
 
 
 class FallbackReader:
-    """Reads patches with the first engine and, where it can't be trusted, again with the fallback."""
+    """Interprets what the first engine read and, where it can't be trusted, reads again with the fallback."""
 
     def __init__(
         self, first: OcrEngine, fallback: OcrEngine | None = None, min_confidence: float = DEFAULT_MIN_CONFIDENCE
@@ -80,15 +81,25 @@ class FallbackReader:
         self._fallback = fallback
         self._min_confidence = min_confidence
 
-    def read[T](self, read: Callable[[OcrEngine], Interpreted[T]], partial: bool = False) -> Chosen[T]:
-        """Read one patch: ``read`` reads it with the engine it is given and interprets the text."""
-        first = read(self._first)
+    def choose[R, T](
+        self,
+        text: R,
+        interpret: Callable[[R], Interpreted[T]],
+        read_again: Callable[[OcrEngine], R],
+        partial: bool = False,
+    ) -> Chosen[T]:
+        """Interpret ``text``, which the first engine read in one patch, and choose between it and the fallback's read.
+
+        ``read_again`` reads the same patch with the engine it is given. It is only called if the
+        first read can't be trusted.
+        """
+        first = interpret(text)
         metrics.record_read(self._first.name, first.confidence)
         trigger = self._trigger(first)
         if self._fallback is None or partial or trigger is None:
             return Chosen(first.value, self._first.name)
         with tracing.stage("fallback", reads=1):
-            second = read(self._fallback)
+            second = interpret(read_again(self._fallback))
         metrics.record_read(self._fallback.name, second.confidence)
         metrics.record_fallback(trigger)
         log.debug("fallback (%s, confidence %s): %r -> %r", trigger, first.confidence, first.text, second.text)
@@ -100,6 +111,10 @@ class FallbackReader:
         if other.text is not None and other.key != kept.key:
             warnings.append(f"engines disagree: {engines[1]} read {other.text!r}, kept {engines[0]}'s {kept.text!r}")
         return Chosen(kept.value, engines[0], warnings)
+
+    def count_unused(self, line: TextLine | None) -> None:
+        """Count a read by the first engine that nothing is made of: ``line`` is what it found."""
+        metrics.record_read(self._first.name, None if line is None else line.confidence)
 
     def _trigger(self, read: Interpreted[object]) -> Trigger | None:
         """Why ``read`` can't be trusted; None when it can."""

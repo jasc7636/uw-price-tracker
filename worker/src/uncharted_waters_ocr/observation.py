@@ -3,7 +3,9 @@ For a video, there are also pictures of the frames its readings have a place in.
 
 Images go straight through the Pipeline. Videos (``.mp4``, ``.mov``; the server names
 media files by their detected type) go through frame selection (``video``), then the
-Pipeline per chosen frame, then merging (``merging``).
+Pipeline, then merging (``merging``). The Pipeline first reads the text of all chosen
+frames. Only then does it interpret them, one after the other, for which the video is
+decoded once more.
 """
 
 import logging
@@ -13,13 +15,14 @@ from pathlib import Path
 from typing import Protocol
 
 from uncharted_waters_ocr import tracing
+from uncharted_waters_ocr.image_text import ImageText
 from uncharted_waters_ocr.merging import Frame, at, merge
 from uncharted_waters_ocr.models import ImageResult
 from uncharted_waters_ocr.ocr import Image
 from uncharted_waters_ocr.pictures import PictureError, box_in_picture, make_picture
 from uncharted_waters_ocr.result_document import ResultDocument, result_document
 from uncharted_waters_ocr.rules import Rules
-from uncharted_waters_ocr.video import VideoError, VideoSettings, is_video, read_frames, select_frames
+from uncharted_waters_ocr.video import ChosenFrame, VideoError, VideoSettings, is_video, read_frames, select_frames
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +48,10 @@ class ImageReader(Protocol):
     def rules(self) -> Rules: ...
 
     def process(self, source: Path | Image, name: str | None = None) -> ImageResult: ...
+
+    def read(self, image: Image, name: str | None = None) -> ImageText: ...
+
+    def interpret(self, text: ImageText, image: Image) -> ImageResult: ...
 
 
 class ObservationProcessor:
@@ -78,11 +85,7 @@ class ObservationProcessor:
 
     def _read_video(self, path: Path) -> tuple[list[Frame], dict[int, bytes], list[str]]:
         """The document of every chosen frame of the video at ``path``, the pictures of those with
-        readings by their time, and the video's warnings. The boxes are in the pixels of the pictures.
-
-        Only merging decides which pictures are needed. Making them all here saves decoding the
-        video a third time.
-        """
+        readings by their time, and the video's warnings. The boxes are in the pixels of the pictures."""
         try:
             with tracing.span("choose frames") as choice:
                 selection = select_frames(path, self._video)
@@ -94,30 +97,66 @@ class ObservationProcessor:
                 selection.candidates,
                 len(selection.frames),
             )
-            warnings = list(selection.warnings)
-            frames: list[Frame] = []
-            pictures: dict[int, bytes] = {}
-            for chosen, decoded in read_frames(path, selection.frames):
-                with tracing.image_span("read frame", frame_ms=chosen.ms) as reading:
-                    image = self._pipeline.process(decoded, name=f"{path.name}@{chosen.ms}ms")
-                    if image.errors:
-                        tracing.mark_failed(reading)
-                if image.errors:  # one frame failing doesn't lose the others
-                    log.warning("%s at %d ms: %s", path.name, chosen.ms, "; ".join(image.errors))
-                    warnings.append(at(chosen.ms, "the frame couldn't be read"))
-                    continue
-                frame = Frame(chosen.ms, result_document(image, 0, self._pipeline.rules, chosen.ms))
-                frames.append(frame)
-                for found in frame.document.readings:
-                    for place in found.locations:
-                        place.bbox = box_in_picture(place.bbox, decoded)
-                if frame.document.readings:
-                    try:
-                        pictures[chosen.ms] = make_picture(decoded)
-                    except PictureError as exc:  # the readings count, also without it
-                        log.warning("a frame's picture can't be made", extra={"frame_ms": chosen.ms, "error": str(exc)})
+            stages: list[dict[str, float]] = [{} for _ in selection.frames]
+            try:
+                texts = self._read_frames(path, selection.frames, stages)
+                # The text of the whole video is known here, and no name in it has been matched yet.
+                frames, pictures, warnings = self._interpret_frames(path, selection.frames, texts, stages)
+            finally:
+                for seconds in stages:
+                    tracing.record_stages(seconds)
         except VideoError as exc:
             raise ProcessingError(str(exc)) from exc
+        return frames, pictures, selection.warnings + warnings
+
+    def _read_frames(
+        self, path: Path, chosen: list[ChosenFrame], stages: list[dict[str, float]]
+    ) -> list[ImageText]:
+        """The text of each of the ``chosen`` frames of the video at ``path``. Adds the seconds that each
+        took to ``stages``."""
+        texts = []
+        for (shown, decoded), seconds in zip(read_frames(path, chosen), stages, strict=True):
+            with tracing.image_span("read frame", seconds, frame_ms=shown.ms) as reading:
+                text = self._pipeline.read(decoded, name=f"{path.name}@{shown.ms}ms")
+                if text.error is not None:
+                    tracing.mark_failed(reading)
+            texts.append(text)
+        return texts
+
+    def _interpret_frames(
+        self, path: Path, chosen: list[ChosenFrame], texts: list[ImageText], stages: list[dict[str, float]]
+    ) -> tuple[list[Frame], dict[int, bytes], list[str]]:
+        """What ``_read_video`` returns, from the ``texts`` of the ``chosen`` frames. The warnings are those
+        about frames that failed. Adds the seconds that each frame took to ``stages``.
+
+        Only merging decides which pictures are needed. Making them all here saves decoding the
+        video yet another time.
+        """
+        frames: list[Frame] = []
+        pictures: dict[int, bytes] = {}
+        warnings: list[str] = []
+        for (shown, decoded), text, seconds in zip(read_frames(path, chosen), texts, stages, strict=True):
+            errors = [] if text.error is None else [text.error]
+            if not errors:
+                with tracing.image_span("interpret frame", seconds, frame_ms=shown.ms) as interpretation:
+                    image = self._pipeline.interpret(text, decoded)
+                    errors = image.errors
+                    if errors:
+                        tracing.mark_failed(interpretation)
+            if errors:  # one frame failing doesn't lose the others
+                log.warning("%s at %d ms: %s", path.name, shown.ms, "; ".join(errors))
+                warnings.append(at(shown.ms, "the frame couldn't be read"))
+                continue
+            frame = Frame(shown.ms, result_document(image, 0, self._pipeline.rules, shown.ms))
+            frames.append(frame)
+            for found in frame.document.readings:
+                for place in found.locations:
+                    place.bbox = box_in_picture(place.bbox, decoded)
+            if frame.document.readings:
+                try:
+                    pictures[shown.ms] = make_picture(decoded)
+                except PictureError as exc:  # the readings count, also without it
+                    log.warning("a frame's picture can't be made", extra={"frame_ms": shown.ms, "error": str(exc)})
         return frames, pictures, warnings
 
 

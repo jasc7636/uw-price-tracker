@@ -782,7 +782,7 @@ def test_an_images_spans_are_its_stages(
             assert image.start_time <= stage.start_time < stage.end_time <= image.end_time, stage.name
 
 
-def test_a_videos_spans_are_the_choice_of_frames_and_each_frame_read(
+def test_a_videos_spans_are_the_choice_of_frames_and_the_two_steps_of_each_frame(
     database: Database, processor: ObservationProcessor, tmp_path: Path, traces: Traces
 ) -> None:
     video = tmp_path / "recording.mp4"
@@ -793,7 +793,9 @@ def test_a_videos_spans_are_the_choice_of_frames_and_each_frame_read(
 
     (attempt,) = traces.named("job attempt")
     assert _attributes(attempt)["kind"] == "video"
-    assert traces.below(attempt) == ["choose frames", "read frame", "read frame", "save result"]
+    assert traces.below(attempt) == [
+        "choose frames", "interpret frame", "interpret frame", "read frame", "read frame", "save result"
+    ]  # fmt: skip
     (chosen,) = traces.named("choose frames")
     assert _attributes(chosen)["frames"] == 2
     frames = traces.named("read frame")
@@ -801,6 +803,10 @@ def test_a_videos_spans_are_the_choice_of_frames_and_each_frame_read(
     assert 0 <= first < second
     for frame in frames:
         assert traces.below(frame) == ["classify", "ocr", "segment"]
+    interpreted = traces.named("interpret frame")
+    assert [_attributes(frame)["frame_ms"] for frame in interpreted] == [first, second]
+    for frame in interpreted:
+        assert traces.below(frame) == ["ocr"]
 
 
 def test_the_fallbacks_reads_are_one_span(database: Database, tmp_path: Path, traces: Traces) -> None:

@@ -114,5 +114,6 @@ class ImageResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     bug: Exception | None = Field(default=None, exclude=True, repr=False)
-    """The exception behind ``errors``, unless the file is to blame. Not part of the output."""
+    """The exception behind ``errors``, unless the file is to blame. Not part of the output, and
+    only set by ``Pipeline.process``."""
     timings: Timings = Field(default_factory=Timings)

@@ -9,6 +9,7 @@ Every document is checked against the shared result-document schema (Seam 3).
 """
 
 import json
+import weakref
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,9 +20,10 @@ import pytest
 from conftest import GROUND_TRUTH, IMGS, assert_valid_result_document, requires_engine
 from videos import Pause, nearest_still, read_image, write_video
 
+from uncharted_waters_ocr.image_text import ImageText
 from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
 from uncharted_waters_ocr.observation import ObservationProcessor, Processed, ProcessingError
-from uncharted_waters_ocr.ocr import Image
+from uncharted_waters_ocr.ocr import Image, OcrEngine, TextLine
 from uncharted_waters_ocr.pipeline import Pipeline
 from uncharted_waters_ocr.result_document import Location, Reading
 from uncharted_waters_ocr.rules import Rules, default_rules
@@ -41,7 +43,7 @@ TITLE_PLATE = (0, 105, 300, 100)
 
 
 class RecordingPipeline:
-    """Reads frames with ``inner`` and records each frame it was given."""
+    """Reads frames with ``inner`` and records each frame it was given to read."""
 
     def __init__(self, inner: Pipeline) -> None:
         self._inner = inner
@@ -52,9 +54,14 @@ class RecordingPipeline:
         return self._inner.rules
 
     def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
-        assert not isinstance(source, Path), "frames are passed decoded"
-        self.frames.append(source)
-        return self._inner.process(source, name)
+        raise AssertionError("the frames of a video are read and interpreted in two steps")
+
+    def read(self, image: Image, name: str | None = None) -> ImageText:
+        self.frames.append(image)
+        return self._inner.read(image, name)
+
+    def interpret(self, text: ImageText, image: Image) -> ImageResult:
+        return self._inner.interpret(text, image)
 
 
 class ScriptedPipeline:
@@ -63,8 +70,12 @@ class ScriptedPipeline:
     def __init__(self, stills: list[Image], results: list[ImageResult]) -> None:
         self._stills = stills
         self._results = results
+        self._read: dict[str, int] = {}
+        """The still that each frame read showed, by the frame's name."""
         self.shown: list[int] = []
-        """The still each frame given showed, in order."""
+        """The still each frame given to read showed, in order."""
+        self.read_before: list[int] = []
+        """For each frame that was interpreted, how many had been read by then."""
         self.sizes: list[tuple[int, int]] = []
         """The width and height of each frame given."""
 
@@ -73,12 +84,23 @@ class ScriptedPipeline:
         return default_rules()
 
     def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
-        assert not isinstance(source, Path), "frames are passed decoded"
-        index, distance = nearest_still(source, self._stills)
+        assert not isinstance(source, Path), "only a screenshot is passed as a file"
+        return self.interpret(self.read(source, name), source)
+
+    def read(self, image: Image, name: str | None = None) -> ImageText:
+        index, distance = nearest_still(image, self._stills)
         assert distance < 5, f"frame {name} shows none of the stills (it's {distance:.1f} from the nearest)"
         self.shown.append(index)
-        self.sizes.append((source.shape[1], source.shape[0]))
-        return self._results[index].model_copy(deep=True, update={"file": name or "frame"})
+        self.sizes.append((image.shape[1], image.shape[0]))
+        text = ImageText(name or "frame")
+        self._read[text.file] = index
+        return text
+
+    def interpret(self, text: ImageText, image: Image) -> ImageResult:
+        self.read_before.append(len(self.shown))
+        index = self._read[text.file]
+        assert nearest_still(image, self._stills)[0] == index, f"{text.file} comes with the image of another frame"
+        return self._results[index].model_copy(deep=True, update={"file": text.file})
 
 
 def _card(
@@ -246,6 +268,102 @@ def test_a_card_takes_its_city_only_from_its_own_frame(
     assert any(not r["rejected"] and _value(r["city"]) == "Cape Town" for r in first)
 
 
+class FailingEngine:
+    """``tessdata_fast``, except that its first ``failures`` reads fail: it has a bug."""
+
+    name = "failing"
+
+    def __init__(self, engine: OcrEngine, failures: int) -> None:
+        self._engine, self._failures = engine, failures
+
+    def read_block(self, image: Image) -> list[TextLine]:
+        self._fail()
+        return self._engine.read_block(image)
+
+    def read_line(self, image: Image, allowlist: str | None = None, white_text: bool = False) -> TextLine | None:
+        self._fail()
+        return self._engine.read_line(image, allowlist, white_text)
+
+    def _fail(self) -> None:
+        if self._failures > 0:
+            self._failures -= 1
+            raise TypeError("a bug in the engine")
+
+
+@requires_engine("tessdata_fast")
+def test_a_frame_that_cannot_be_read_costs_only_its_own_readings(stills: dict[str, Image], tmp_path: Path) -> None:
+    from uncharted_waters_ocr.ocr import build_engine
+
+    video = tmp_path / "failing.mp4"
+    pauses = write_video(video, [stills["cape_town"], stills["boston_down"]])
+    # The first thing read in a frame tells its screen, so the first frame fails with it.
+    pipeline = Pipeline(FailingEngine(build_engine("tessdata_fast"), failures=1))
+
+    doc = ObservationProcessor(pipeline).process(video).document.model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    (warning,) = doc["warnings"]
+    assert "couldn't be read" in warning and "bug" not in warning
+    assert doc["cities"] == ["Boston"] and doc["readings"]
+    assert {_pause_of(_place(r)["frame_ms"], pauses) for r in doc["readings"]} == {1}
+
+
+class FrameWatch:
+    """Reads frames with ``inner`` and counts, each time it is given one, how many are still in memory."""
+
+    def __init__(self, inner: Pipeline) -> None:
+        self._inner = inner
+        self._given: list[weakref.ref[Image]] = []
+        self.held: list[int] = []
+
+    @property
+    def rules(self) -> Rules:
+        return self._inner.rules
+
+    def _watch(self, image: Image) -> None:
+        self._given.append(weakref.ref(image))
+        # A crop keeps its whole frame in memory, so this also finds those that were kept.
+        self.held.append(len({id(frame) for given in self._given if (frame := given()) is not None}))
+
+    def process(self, source: Path | Image, name: str | None = None) -> ImageResult:
+        raise AssertionError("the frames of a video are read and interpreted in two steps")
+
+    def read(self, image: Image, name: str | None = None) -> ImageText:
+        self._watch(image)
+        return self._inner.read(image, name)
+
+    def interpret(self, text: ImageText, image: Image) -> ImageResult:
+        self._watch(image)
+        return self._inner.interpret(text, image)
+
+
+@requires_engine("tessdata_fast")
+@pytest.mark.parametrize(
+    ("failures", "fallback_failures", "given"),
+    [
+        pytest.param(0, 0, 6, id="nothing fails"),
+        pytest.param(3, 0, 3, id="reading fails"),  # so nothing is interpreted
+        pytest.param(0, 3, 6, id="interpreting fails"),
+    ],
+)
+def test_only_one_full_size_frame_is_in_memory_at_a_time(
+    stills: dict[str, Image], tmp_path: Path, failures: int, fallback_failures: int, given: int
+) -> None:
+    from uncharted_waters_ocr.ocr import build_engine
+
+    video = tmp_path / "memory.mp4"
+    write_video(video, [stills["boston_top"], stills["cape_town"], stills["boston_down"]])
+    engine = build_engine("tessdata_fast")
+    fallback = FailingEngine(engine, fallback_failures)
+    # Nothing is that certain, so the fallback is needed in every frame.
+    watch = FrameWatch(Pipeline(FailingEngine(engine, failures), fallback=fallback, min_confidence=1.0))
+
+    document = ObservationProcessor(watch).process(video).document
+
+    assert len(document.warnings) >= failures + fallback_failures
+    assert watch.held == [1] * given
+
+
 RECORDING = IMGS / "screencapture_after_reset.mp4"
 """A real 6-minute screen recording (486 x 1080, 28 MB) of six cities' markets."""
 
@@ -300,6 +418,19 @@ def test_two_pauses_get_exactly_two_ocr_frames(stills: dict[str, Image], tmp_pat
     assert scripted.shown == [0, 1]
     assert_valid_result_document(doc)
     assert doc["screens"] == ["purchase"] and doc["cities"] == ["Boston", "Cape Town"]
+
+
+def test_all_frames_are_read_before_the_first_is_interpreted(stills: dict[str, Image], tmp_path: Path) -> None:
+    # So that what the whole recording says can decide how each of its frames is interpreted.
+    video = tmp_path / "steps.mp4"
+    frames = [stills["boston_top"], stills["cape_town"], stills["popup"]]
+    write_video(video, frames)
+    scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town"), _market("Boston")])
+
+    ObservationProcessor(scripted).process(video)
+
+    assert scripted.shown == [0, 1, 2]
+    assert scripted.read_before == [3, 3, 3]
 
 
 def test_a_view_that_barely_changed_is_not_read_again(stills: dict[str, Image], tmp_path: Path) -> None:

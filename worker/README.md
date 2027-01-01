@@ -60,6 +60,17 @@ The worker turns one uploaded file into one result document, the JSON it will ha
   | Percentage outside the plausible range, price inconsistent with base price and percentage, weight not the good's weight, or a price or weight that isn't positive | rejected, `implausible` |
   | Stock implausible | stock `value` set to null (its raw text stays), warning; the reading is kept |
 
+## Two steps: reading, then interpreting
+
+The worker first reads the text of a whole upload, and only then makes values of it (`uncharted_waters_ocr/pipeline.py`). So what all frames of a recording say can be known before the first name is matched. This is a preparation for other languages: the language is to be decided there, once per upload.
+
+1. **Reading,** `Pipeline.read(image)`: finds out which screen the image shows, finds its parts, and reads each part with the first engine. The result is an `ImageText` (`uncharted_waters_ocr/image_text.py`). It has only boxes and lines of text, and nothing of the image, so those of all frames fit in memory. What is decided by colour is decided here too, such as whether a good is sold out.
+2. **Interpreting,** `Pipeline.interpret(text, image)`: matches the names, takes the numbers from the text and checks them. Where the text makes no sense, the fallback engine reads that part of the image again (see "Engine fallback"). That is why this step needs the image once more.
+
+- **For a recording,** `ObservationProcessor` reads all chosen frames first and then interprets one after the other. In between, in `_read_video`, the text of all frames is known. The video is decoded once more for the second step, so that no more than one full-size frame is in memory at a time.
+- **For a single image,** `Pipeline.process` does both steps, for uploads and for the command-line tool.
+- **The screen's own labels** are the exception: the popup's title and the market's two buttons are matched in the first step, because the screen decides what there is to read. The fallback engine may read the two buttons again there.
+
 ## Names that are cut off
 
 Where a good's name is too long for its place, the game shows only the beginning, such as `Firear…`. OCR reads the `…` as one to three full stops. `match_item` in `validation.py` matches such a name, on the market screen and in Products Info:
@@ -83,7 +94,7 @@ Whether a good on the Purchase tab is sold out is decided by the red of the labe
 
 ## Engine fallback
 
-`Pipeline(engine, fallback=other)` reads every patch with `engine` and reads it again with `other` when `engine`'s read can't be trusted. The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
+`Pipeline(engine, fallback=other)` reads every patch with `engine`, and reads it again with `other` when `engine`'s read turns out not to be trusted. Except for the button labels, that is decided in the second step (see "Two steps: reading, then interpreting"). The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
 
 - **Patches:** the market screen's city title plate, each card's text area and stock strip, each Products Info city name and goods cell, and the market's two button labels. The button labels fall back only when the first engine's reads don't name the market's tabs, so screens without a gold button pair (map, chat, Buy Goods and Sell Goods dialogs) are still rejected after two quick reads (about 15 ms). The Products Info title bar has no fallback.
 - **Triggers:** a patch is read again when the first read (a) holds no text, (b) doesn't parse (no known city or good, no price and percentage, no stock), (c) parses but fails validation (the checks of the reject/warn table, among them a weight that isn't the named good's, and a stock outside the rules' range), or (d) has a confidence below `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50; a value outside 0-1 stops the CLI and the worker at start-up with exit code 2). One minimum applies to every patch. A card's confidence is `min(max(name, weight line), price line)`: the weight is checked against the named good's, so the name and the weight vouch for each other and one sure read of them is enough. A goods cell's is the lower of its name and price line. A goods cell that reads "Specialties" or "Shareable goods" is a valid read.
@@ -95,9 +106,9 @@ Measured on the tracked test images, against `tessdata_fast` alone: stock 59/60 
 
 ## Screen recordings
 
-A file ending in `.mp4` or `.mov` (the server names media files by their detected type) is a screen recording. It goes through frame selection, then the Pipeline per chosen frame, then merging (`uncharted_waters_ocr/video.py`, `merging.py`).
+A file ending in `.mp4` or `.mov` (the server names media files by their detected type) is a screen recording. It goes through frame selection, then the Pipeline's two steps for the chosen frames, then merging (`uncharted_waters_ocr/video.py`, `merging.py`).
 
-- **Decoding:** OpenCV's bundled FFmpeg (in `opencv-python-headless`; no system FFmpeg, no PyAV). Checked in the Docker image with OpenCV 5.1: iPhone-style HEVC `.mov` (`hvc1`, 8- and 10-bit) and Android-style H.264 `.mp4` decode, and rotation metadata is applied, with the same pixels as FFmpeg's own decoder (the test files were made with FFmpeg 8.1 in a throwaway container; none is checked in). The video is decoded twice: once to choose frames on small thumbnails, once to hand the chosen frames to the Pipeline, so no more than one full-size frame is held at a time. Decoding is cheap next to OCR: a few milliseconds per 1080×2340 frame, against a few hundred per frame read.
+- **Decoding:** OpenCV's bundled FFmpeg (in `opencv-python-headless`; no system FFmpeg, no PyAV). Checked in the Docker image with OpenCV 5.1: iPhone-style HEVC `.mov` (`hvc1`, 8- and 10-bit) and Android-style H.264 `.mp4` decode, and rotation metadata is applied, with the same pixels as FFmpeg's own decoder (the test files were made with FFmpeg 8.1 in a throwaway container; none is checked in). The video is decoded three times: to choose frames on small thumbnails, to read the chosen frames, and to interpret them. So no more than one full-size frame is held at a time. Decoding is cheap next to OCR: a few milliseconds per 1080×2340 frame, against a few hundred per frame read.
 - **Samples:** `VIDEO_SAMPLE_FPS` (default 4) times per second, the frame shown at that moment. Phones record at a variable frame rate and may hold one frame through a whole still moment, so a sample is the latest frame at or before its time, never the next one.
 - **Frame selection:** frames are compared on 96-pixel-wide grayscale thumbnails, by the share of pixels whose grey level changed by more than 24.
   1. A sample is stable when less than 1 % of its pixels changed since the previous sample.
@@ -124,7 +135,7 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
 - **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
   - The OCR reads the full-size frames. The boxes of the readings are converted to the pixels of the picture, by the same factor as the picture, rounded and kept inside it. They stay as they are for a frame that isn't made smaller, and for screenshots. This also holds when the picture can't be made or saved.
-  - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a third time.
+  - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 20 MB at most, so that the video isn't decoded a fourth time.
 - **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
 
 `tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
@@ -179,14 +190,15 @@ A job continues the trace of the upload request that queued it, so one view show
 | `wait in queue` | from the upload to the first claim. Later attempts don't repeat it |
 | `job attempt` | one attempt at the job, below the upload's request |
 | `choose frames` | videos only: decoding the video and choosing the frames to read, with their number as `frames` |
-| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time and the frames' pictures are made |
-| `load`, `classify`, `segment`, `ocr` | below an image or frame: the stages that the result's `timings` have too. A frame has no `load` |
+| `read image`, `read frame` | one image, or one frame of a video with its time as `frame_ms`. In the gaps between frames, the video is decoded a second time |
+| `interpret frame` | videos only, after all frames were read: one frame, with its time as `frame_ms`. In the gaps, the video is decoded a third time and the frames' pictures are made. A frame that couldn't be read has none |
+| `load`, `classify`, `segment`, `ocr` | below an image or frame: the stages that the result's `timings` have too. A frame has no `load`, and `interpret frame` has only `ocr`: matching the names and the reads by the second engine |
 | `fallback` | below an image or frame: the reads by the second engine, if there were any. Their time is part of `classify` or `ocr` too |
 | `save result` | storing the result document with `complete_job` |
 
-- **A stage runs many times within an image** but is one span. It begins when the stage first ran and lasts as long as all its runs together. `ocr` and `fallback` have the number of patches read as `reads`. There are no spans of single patches.
+- **A stage runs many times within an image** but is one span. It begins when the stage first ran and lasts as long as all its runs together. `ocr` and `fallback` have the number of patches read as `reads`, except `ocr` below `interpret frame`, where the first engine reads nothing. There are no spans of single patches.
 - **`job attempt` has the attributes** `observation_id`, `job_id`, `attempt`, `kind`, `engine` and `outcome`, with the same outcomes as the log. `wait in queue` has them too, except `outcome`.
-- **Errors:** `unreadable` and `internal_error` mark the attempt as an error, `taken_over` doesn't. The spans in which it failed are errors too. So is a `read frame` whose frame couldn't be read, which doesn't fail the job. An attempt that lost its database connection is an error without an `outcome`.
+- **Errors:** `unreadable` and `internal_error` mark the attempt as an error, `taken_over` doesn't. The spans in which it failed are errors too. So is the `read frame` or `interpret frame` of a frame that couldn't be read, which doesn't fail the job. An attempt that lost its database connection is an error without an `outcome`.
 - **Never recorded:** file names and paths, texts and prices that were read, and the text of an error. The log has the error's text.
 - **Jobs don't wait for the collector.** Spans are sent in the background, about every 5 seconds, from a buffer for 2,048 of them, and dropped when it is full. A failed attempt to send is repeated for up to 10 seconds. Failures are logged as `sending traces failed`, at most once a minute together with failures to send metrics. Stopping the worker waits up to 3 seconds for the last spans and metrics.
 - **A worker that is killed** loses the spans it hasn't sent, among them the one of the attempt. Its log lines still have the trace's ID, and the next attempt's span has `attempt` 2.

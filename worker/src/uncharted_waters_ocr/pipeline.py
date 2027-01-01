@@ -1,4 +1,12 @@
-"""The Pipeline: built once with an OCR engine, then turns one image (a path or a decoded image) into one ImageResult."""
+"""The Pipeline: built once with an OCR engine, then turns one image (a path or a decoded image) into one ImageResult.
+
+It works in two steps. ``read`` finds out which screen the image shows, finds its parts and
+reads their text with the first engine. Only the market's button labels may be read with the
+fallback engine too, because the screen decides what there is to read. ``interpret`` then matches the names, takes the
+numbers from the text, and reads again with the fallback engine what makes no sense. Between
+the steps, only text is kept, so that what all frames of a recording say can be known before
+the first name is matched. ``process`` does both for a single image.
+"""
 
 import logging
 import time
@@ -23,7 +31,16 @@ from uncharted_waters_ocr.debug import (
 from uncharted_waters_ocr import fallback as patches
 from uncharted_waters_ocr import tracing
 from uncharted_waters_ocr.fallback import Chosen, FallbackReader, min_confidence_from_environment
-from uncharted_waters_ocr.models import MARKET_SCREENS, BBox, ImageResult, MarketCard, PopupCityRow, PricedGood
+from uncharted_waters_ocr.image_text import CardText, CellText, CityCardText, ImageText, StockText
+from uncharted_waters_ocr.models import (
+    MARKET_SCREENS,
+    BBox,
+    ImageResult,
+    MarketCard,
+    PopupCityRow,
+    PricedGood,
+    Timings,
+)
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
 from uncharted_waters_ocr.parsing import parse_stock
 from uncharted_waters_ocr.preprocess import trim_bars
@@ -39,7 +56,7 @@ from uncharted_waters_ocr.screens.market import (
     read_stock_strip,
     read_title_plate,
 )
-from uncharted_waters_ocr.screens.products_info import CityCardRegion, cell_text_crop, find_city_cards, read_city_name
+from uncharted_waters_ocr.screens.products_info import cell_text_crop, find_city_cards, read_city_name
 from uncharted_waters_ocr.rules import Rules, default_rules
 from uncharted_waters_ocr.validation import match_city, validate
 
@@ -87,59 +104,179 @@ class Pipeline:
         image); the debug image is named after it. Never raises: any failure becomes an
         error in the result.
         """
-        from_file = isinstance(source, Path)
-        result = ImageResult(
-            file=name or (str(source) if from_file else "image"),
-            engine=self._engine.name,
-            fallback_engine=None if self._fallback is None else self._fallback.name,
-        )
-        path = Path(result.file)
-        start = time.perf_counter()
+        text = ImageText(name or (str(source) if isinstance(source, Path) else "image"))
+        result: ImageResult | None = None
         try:
             if isinstance(source, Path):
-                with _stage(result, "load"):
+                with _total(text.timings), _stage(text.timings, "load"):
                     image = _load_image(source)
             else:
                 image = source
-            image, dx, dy = trim_bars(image)
-
-            with _stage(result, "classify"):
-                classification = classify(image, self._rules.language.labels, self._engine, self._fallback)
-            result.screen = classification.screen
-            if result.screen != "unknown":
-                result.language = self._rules.language.code
-            result.warnings.extend(classification.warnings)
-            log.debug("%s: %s, regions %s", path, classification.screen, classification.regions)
-
-            overlays = classification_overlays(classification)
-            if result.screen in MARKET_SCREENS:
-                overlays.extend(self._read_city(image, result))
-                overlays.extend(self._read_cards(image, classification, result))
-            elif result.screen == "products_info":
-                overlays.extend(self._read_city_rows(image, classification, result))
-
-            if self._debug is not None:
-                self._debug.write(path, image, overlays, caption=f"screen: {classification.screen}")
-            _move_boxes(result, dx, dy)
+            self._read(image, text)
+            result = self._result(text)
+            self._interpret(text, image, result)
         except Exception as exc:
-            log.debug("failed to process %s", path, exc_info=True)
-            result.errors.append(f"{type(exc).__name__}: {exc}")
+            log.debug("failed to process %s", text.file, exc_info=True)
+            result = self._result(text) if result is None else result
+            result.errors.append(_describe(exc))
             if not isinstance(exc, ImageLoadError):
                 result.bug = exc
-        result.timings.total = _ms_since(start)
         return result
 
-    def _read_city(self, image: Image, result: ImageResult) -> list[Overlay]:
+    def read(self, image: Image, name: str | None = None) -> ImageText:
+        """The first step for one decoded image: which screen it shows, and the text in it. No name is matched.
+
+        Nothing of the image itself is kept. ``name`` is as for ``process``. Never raises: a
+        failure is the text's ``error``.
+        """
+        text = ImageText(name or "image")
+        try:
+            self._read(image, text)
+        except Exception as exc:
+            log.debug("failed to read %s", text.file, exc_info=True)
+            text.error = _describe(exc)
+        return text
+
+    def interpret(self, text: ImageText, image: Image) -> ImageResult:
+        """The second step for one image: the values in ``text``, which ``read`` returned for the same ``image``.
+
+        Patches whose text makes no sense are read again with the fallback engine. Never
+        raises: any failure, also one of ``read``, becomes an error in the result. The result
+        has no ``bug``, since an exception would keep the image in memory.
+        """
+        result = self._result(text)
+        if text.error is not None:
+            result.errors.append(text.error)
+            return result
+        try:
+            self._interpret(text, image, result)
+        except Exception as exc:
+            log.debug("failed to interpret %s", text.file, exc_info=True)
+            result.errors.append(_describe(exc))
+        return result
+
+    def _result(self, text: ImageText) -> ImageResult:
+        """The result of an image as far as it is known before ``text`` is interpreted."""
+        result = ImageResult(
+            file=text.file,
+            engine=self._engine.name,
+            fallback_engine=None if self._fallback is None else self._fallback.name,
+            timings=text.timings.model_copy(),
+        )
+        if text.classification is not None:
+            result.screen = text.classification.screen
+            result.warnings.extend(text.classification.warnings)
+        if result.screen != "unknown":
+            result.language = self._rules.language.code
+        return result
+
+    # --- the first step: reading ---------------------------------------------------------
+
+    def _read(self, image: Image, text: ImageText) -> None:
+        """Fill in ``text`` with what the image says."""
+        with _total(text.timings):
+            screen, left, top = trim_bars(image)
+            text.screen_area = Box(left, top, screen.shape[1], screen.shape[0])
+
+            with _stage(text.timings, "classify"):
+                classification = classify(screen, self._rules.language.labels, self._engine, self._fallback)
+            text.classification = classification
+            log.debug("%s: %s, regions %s", text.file, classification.screen, classification.regions)
+
+            if classification.screen in MARKET_SCREENS:
+                self._read_title_plate(screen, text)
+                self._read_cards(screen, classification, text)
+            elif classification.screen == "products_info":
+                self._read_city_cards(screen, classification, text)
+
+    def _read_title_plate(self, screen: Image, text: ImageText) -> None:
+        with _stage(text.timings, "segment"):
+            plate = find_title_plate(screen)
+        if plate is None:
+            return
+        text.title_plate = plate
+        with _stage(text.timings, "ocr", reads=1):
+            text.city = read_title_plate(screen, plate, self._engine)
+
+    def _read_cards(self, screen: Image, classification: Classification, text: ImageText) -> None:
+        """Read the market screen's item cards, whether or not their text turns out to make sense."""
+        with _stage(text.timings, "segment"):
+            regions = find_cards(screen, _footer_top(classification))
+            crops = [card_text_crop(screen, region) for region in regions]
+            purchase = classification.screen == "purchase"
+            notices = find_notices(screen, regions) if purchase else []
+        for region, crop in zip(regions, crops, strict=True):
+            with _stage(text.timings, "ocr", reads=1):
+                lines = self._engine.read_block(crop)
+            stock = self._read_stock(screen, region.stock_strip, notices, text.timings) if purchase else None
+            text.cards.append(CardText(region, lines, stock))
+
+    def _read_stock(self, screen: Image, strip: Box | None, notices: list[Box], timings: Timings) -> StockText:
+        """Read a Purchase card's stock, unless the good is sold out or the strip can't be seen.
+
+        A stock strip under a purchase notice (see ``find_notices``) is cut off, like one
+        cut off by the screen's edge: its stock is unknown.
+        """
+        if strip is None:
+            return StockText("cut_off")
+        if covered(strip, notices):
+            return StockText("covered")
+        with _stage(timings, "segment"):
+            sold_out = is_sold_out(screen, strip)
+        if sold_out:
+            return StockText("sold_out")
+        with _stage(timings, "ocr", reads=1):
+            return StockText("read", read_stock_strip(screen, strip, self._engine))
+
+    def _read_city_cards(self, screen: Image, classification: Classification, text: ImageText) -> None:
+        """Read the popup's city cards: the name and the goods cells of each."""
+        title_bar = next(r.box for r in classification.regions if r.kind == "title_bar" and r.confirmed)
+        with _stage(text.timings, "segment"):
+            regions = find_city_cards(screen, title_bar)
+        for region in regions:
+            name = None
+            if region.name_area is not None:
+                with _stage(text.timings, "ocr", reads=1):
+                    name = read_city_name(screen, region, self._engine)
+            cells = []
+            for cell in region.cells:
+                with _stage(text.timings, "segment"):
+                    crop = cell_text_crop(screen, cell)
+                with _stage(text.timings, "ocr", reads=1):
+                    cells.append(CellText(cell, self._engine.read_block(crop)))
+            text.city_cards.append(CityCardText(region, name, cells))
+
+    # --- the second step: interpreting ---------------------------------------------------
+
+    def _interpret(self, text: ImageText, image: Image, result: ImageResult) -> None:
+        """Fill in ``result`` with the values in ``text``, and write the debug image."""
+        assert text.classification is not None, "a text without an error has a classification"
+        with _total(result.timings):
+            area = text.screen_area
+            screen = image[area.y : area.y + area.height, area.x : area.x + area.width]
+            overlays = classification_overlays(text.classification)
+            if result.screen in MARKET_SCREENS:
+                overlays.extend(self._interpret_city(screen, text, result))
+                overlays.extend(self._interpret_cards(screen, text, result))
+            elif result.screen == "products_info":
+                overlays.extend(self._interpret_city_cards(screen, text, result))
+
+            if self._debug is not None:
+                self._debug.write(Path(text.file), screen, overlays, caption=f"screen: {result.screen}")
+            _move_boxes(result, area.x, area.y)
+
+    def _interpret_city(self, screen: Image, text: ImageText, result: ImageResult) -> list[Overlay]:
         """Fill in the market screen's city; returns the debug overlays for it."""
-        with _stage(result, "segment"):
-            plate = find_title_plate(image)
+        plate = text.title_plate
         if plate is None:
             result.warnings.append("city title plate not found; city unknown")
             return []
 
-        with _stage(result, "ocr"):
-            chosen = self._reader.read(
-                lambda engine: patches.city_name(read_title_plate(image, plate, engine), self._rules)
+        with _stage(result.timings, "ocr"):
+            chosen = self._reader.choose(
+                text.city,
+                lambda line: patches.city_name(line, self._rules),
+                lambda engine: read_title_plate(screen, plate, engine),
             )
         line = chosen.value
         if line is None:
@@ -150,62 +287,59 @@ class Pipeline:
         result.city_warnings.extend(chosen.warnings)
         return [title_plate_overlay(plate, line.text, result.city_matched)]
 
-    def _read_cards(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
+    def _interpret_cards(self, screen: Image, text: ImageText, result: ImageResult) -> list[Overlay]:
         """Fill in the market screen's item cards; returns the debug overlays for them."""
-        with _stage(result, "segment"):
-            regions = find_cards(image, _footer_top(classification))
-            crops = [card_text_crop(image, region) for region in regions]
-            notices = find_notices(image, regions) if result.screen == "purchase" else []
-        if not regions:
+        if not text.cards:
             result.warnings.append("no item cards found")
             return []
 
         overlays = []
-        for region, crop in zip(regions, crops, strict=True):
-            with _stage(result, "ocr"):
-                chosen = self._reader.read(
-                    lambda engine: patches.card_text(engine.read_block(crop), region.partial, self._rules),
+        for card_text in text.cards:
+            region = card_text.region
+            with _stage(result.timings, "ocr"):
+                chosen = self._reader.choose(
+                    card_text.lines,
+                    lambda lines: patches.card_text(lines, region.partial, self._rules),
+                    lambda engine: engine.read_block(card_text_crop(screen, region)),
                     partial=region.partial,
                 )
             card = chosen.value
             log.debug("card at %s by %s: %s", region.box, chosen.engine, card)
             overlays.extend(card_overlays(region, card))
             if card is None:
+                if card_text.stock is not None and card_text.stock.state == "read":
+                    self._reader.count_unused(card_text.stock.line)
                 continue
             card.bbox = _bbox(region.box)
             _record_read(card, chosen)
-            if result.screen == "purchase":
-                overlays.extend(self._read_stock(image, region, card, result, notices))
+            if card_text.stock is not None:
+                overlays.extend(self._interpret_stock(screen, region, card_text.stock, card, result.timings))
             validate(card, self._rules)
             result.cards.append(card)
         return overlays
 
-    def _read_stock(
-        self, image: Image, region: CardRegion, card: MarketCard, result: ImageResult, notices: list[Box]
+    def _interpret_stock(
+        self, screen: Image, region: CardRegion, stock: StockText, card: MarketCard, timings: Timings
     ) -> list[Overlay]:
-        """Fill in the Purchase card's stock and sold-out status; returns the debug overlay for them.
-
-        A stock strip under a purchase notice (see ``find_notices``) is cut off, like one
-        cut off by the screen's edge: its stock is unknown.
-        """
+        """Fill in the Purchase card's stock and sold-out status; returns the debug overlay for them."""
         strip = region.stock_strip
-        if strip is None:
+        if strip is None or stock.state == "cut_off":
             card.warnings.append("stock strip cut off or icon not found; stock unknown")
             return []
-        if covered(strip, notices):
+        if stock.state == "covered":
             card.warnings.append("stock strip covered by a purchase notice; stock unknown")
             return []
 
-        with _stage(result, "segment"):
-            sold_out = is_sold_out(image, strip)
-        card.sold_out = sold_out
-        if sold_out:
+        card.sold_out = stock.state == "sold_out"
+        if card.sold_out:
             card.stock = 0
             return [stock_overlay(strip, card)]
 
-        with _stage(result, "ocr"):
-            chosen = self._reader.read(
-                lambda engine: patches.stock_strip(read_stock_strip(image, strip, engine), self._rules),
+        with _stage(timings, "ocr"):
+            chosen = self._reader.choose(
+                stock.line,
+                lambda line: patches.stock_strip(line, self._rules),
+                lambda engine: read_stock_strip(screen, strip, engine),
                 partial=region.partial,
             )
         line = chosen.value
@@ -219,35 +353,35 @@ class Pipeline:
             card.warnings.append(f"stock strip unreadable ({seen}); stock unknown")
         return [stock_overlay(strip, card)]
 
-    def _read_city_rows(self, image: Image, classification: Classification, result: ImageResult) -> list[Overlay]:
+    def _interpret_city_cards(self, screen: Image, text: ImageText, result: ImageResult) -> list[Overlay]:
         """Fill in the popup's city rows; returns the debug overlays for them."""
-        title_bar = next(r.box for r in classification.regions if r.kind == "title_bar" and r.confirmed)
-        with _stage(result, "segment"):
-            regions = find_city_cards(image, title_bar)
-        if not regions:
+        if not text.city_cards:
             result.warnings.append("no city cards found in the Products Info popup")
             return []
 
         overlays = []
-        for region in regions:
-            row, row_overlays = self._read_city_row(image, region, result)
-            overlays.extend(city_row_overlays(region, row))
+        for city_card in text.city_cards:
+            row, row_overlays = self._interpret_city_card(screen, city_card, result.timings)
+            overlays.extend(city_row_overlays(city_card.region, row))
             overlays.extend(row_overlays)
             if row is not None:
                 result.city_rows.append(row)
         return overlays
 
-    def _read_city_row(
-        self, image: Image, region: CityCardRegion, result: ImageResult
+    def _interpret_city_card(
+        self, screen: Image, city_card: CityCardText, timings: Timings
     ) -> tuple[PopupCityRow | None, list[Overlay]]:
-        """One city card read; None when neither its city name nor any priced good is readable."""
+        """The row of one city card; None when neither its city name nor any priced good is readable."""
+        region = city_card.region
         row = PopupCityRow(partial=region.partial)
         if region.name_area is None:
             row.warnings.append("city name cut off; city unknown")
         else:
-            with _stage(result, "ocr"):
-                name = self._reader.read(
-                    lambda engine: patches.city_name(read_city_name(image, region, engine), self._rules),
+            with _stage(timings, "ocr"):
+                name = self._reader.choose(
+                    city_card.name,
+                    lambda line: patches.city_name(line, self._rules),
+                    lambda engine: read_city_name(screen, region, engine),
                     partial=region.partial,
                 )
             if name.value is None:
@@ -257,13 +391,14 @@ class Pipeline:
                 row.warnings.extend(name.warnings)
 
         overlays = []
-        for cell in region.cells:
-            with _stage(result, "segment"):
-                crop = cell_text_crop(image, cell)
-            with _stage(result, "ocr"):
+        for cell_text in city_card.cells:
+            cell = cell_text.cell
+            with _stage(timings, "ocr"):
                 # Partial like the readings it gives: a good of a cut-off city row is never read again.
-                chosen = self._reader.read(
-                    lambda engine: patches.goods_cell(engine.read_block(crop), cell.partial, self._rules),
+                chosen = self._reader.choose(
+                    cell_text.lines,
+                    lambda lines: patches.goods_cell(lines, cell.partial, self._rules),
+                    lambda engine: engine.read_block(cell_text_crop(screen, cell)),
                     partial=region.partial,
                 )
             good = chosen.value
@@ -278,6 +413,10 @@ class Pipeline:
         if row.city_raw is None and not row.goods:
             return None, overlays
         return row, overlays
+
+
+def _describe(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _set_city(
@@ -329,15 +468,26 @@ def _load_image(path: Path) -> Image:
 
 
 @contextmanager
-def _stage(result: ImageResult, name: Literal["load", "classify", "segment", "ocr"]) -> Iterator[None]:
-    """Add the time spent inside to a stage of ``result``, and to the stage's span and metrics during a job.
+def _stage(timings: Timings, name: Literal["load", "classify", "segment", "ocr"], reads: int = 0) -> Iterator[None]:
+    """Add the time spent inside to a stage of ``timings``, and to the stage's span and metrics during a job.
 
-    Every block of the stage ``ocr`` reads one patch. A block that fails counts only for the span and the metrics.
+    ``reads`` is how many patches the first engine reads inside, for the stage ``ocr``. A block that fails
+    counts only for the span and the metrics.
     """
     start = time.perf_counter()
-    with tracing.stage(name, reads=1 if name == "ocr" else 0):
+    with tracing.stage(name, reads):
         yield
-    setattr(result.timings, name, getattr(result.timings, name) + _ms_since(start))
+    setattr(timings, name, getattr(timings, name) + _ms_since(start))
+
+
+@contextmanager
+def _total(timings: Timings) -> Iterator[None]:
+    """Add the time spent inside to the total of ``timings``, also when it fails."""
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        timings.total = round(timings.total + _ms_since(start), 3)
 
 
 def _ms_since(start: float) -> float:
