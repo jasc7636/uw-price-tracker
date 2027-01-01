@@ -13,7 +13,7 @@ There is also a bug that affects every language. On the Purchase tab, Meat can b
 ## Solution
 
 - **The worker reads ten more languages:** Spanish, German, French, Polish, Portuguese, Italian, Turkish, Romanian, Dutch and Indonesian.
-- **It finds out the language of each upload by itself,** from all the text in it, and then compares names only with those of that language.
+- **It finds out the language of each upload by itself,** from the text in it, and then compares names only with those of that language.
 - **Names that the game cuts off** ("Schusswa…") are recognised as well.
 - **Results stay in English.** "Tabak" is saved as Tobacco, so prices from players with different languages count together.
 - **The uploads show their language in a badge,** and uploads where nothing was recognised say so.
@@ -38,7 +38,7 @@ There is also a bug that affects every language. On the Purchase tab, Meat can b
 
 ### Recognising the language
 
-13. As a member, I want one language per upload, worked out from all its frames, so that a frame with little text isn't compared with the wrong names.
+13. As a member, I want one language per upload, worked out from several frames if one isn't enough, so that a frame with little text isn't compared with the wrong names.
 14. As a member who plays in Portuguese, I want my upload not to be taken for Spanish, although many words are the same, so that my goods get the right names.
 15. As a member, I want words that mean different things in two languages ("Achat" is the Purchase button in French and Agate in German) read in the language of my upload, so that they aren't mixed up.
 16. As a member, I want a recording that also shows the map or the chat to get its language from the frames with a known screen, so that other texts don't matter. Player names and chat messages are often in another language.
@@ -105,14 +105,19 @@ There is also a bug that affects every language. On the Purchase tab, Meat can b
 
 ### Deciding the language (worker)
 
-- **Once per upload.** The text of all frames with a known screen counts, and the language with the best total score wins.
+- **Once per upload, as soon as it is clear.** The worker adds up the text of the frames with a known screen, one frame after the other. Once one language is clearly ahead, it is the language of the upload, and later frames don't change it.
+- **Clearly ahead** means a lead of 3 over the second-best language, where a name or label that fits perfectly counts 1. The number was measured (see "Further Notes") and is checked again with the real scoring.
+- **Each name and label counts once per upload,** however many frames show it. Otherwise the title of Products Info, which reads a little differently in every frame, would add up to a lead.
+- **If no language gets that far,** the text of all frames counts at the end, and the language with the best total score wins. This is also how the language of a screenshot is decided.
 - **What counts:** labels, city names and good names, each by how well it fits the language's texts, if it fits well enough to be accepted as a match.
-- **A tie** goes to English if it is among the tied ones, otherwise to the first in the fixed order. In a tie, the candidates fit the visible text equally well.
+- **A tie** at the end goes to English if it is among the tied ones, otherwise to the first in the fixed order. In a tie, the candidates fit the visible text equally well.
 - **No known screen in any frame:** there is no language (null).
 - **The screen alone doesn't decide it.** The titles of several languages are similar, and the market's buttons are the same in Spanish and Portuguese.
 - **Recognising the screen** works with the labels of all languages. Both buttons of a market have to fit the same language. As today, one button in its place is enough when the other one can't be read.
 - **The names are only matched once the language is known.** So reading the text and interpreting it become two steps. This also concerns the second OCR engine, because whether it is needed depends on whether the first one's text makes sense in the language.
-- **Memory:** still no more than one full-size frame at a time, and nothing large per frame is kept. Decoding a recording once more is acceptable, since decoding is cheap compared with the OCR.
+- **Until the language is clear, the first 12 frames with a known screen are kept in memory,** in full size. As soon as it is, they are interpreted and dropped. Every later frame is read and interpreted in one go, so that only one is in memory then. This takes up to 79 MB for the example recordings from a phone (1004 × 2176), and 300 MB in 4K.
+- **Frames without a known screen aren't kept and don't count towards the 12.** There is nothing to interpret in them, and a recording can start with many.
+- **If the language isn't clear after 12 such frames,** the text of the following ones is kept, but not their images. They are then decoded once more, only up to the last one that is needed.
 - **Merging** the frames of a recording doesn't change.
 
 ### OCR engines
@@ -178,7 +183,8 @@ There is also a bug that affects every language. On the Purchase tab, Meat can b
    - Read as the worker reads it, each of them gets the right language, and every city and good on it is right.
    - The existing English images and the real recording keep their results, and get English.
    - A video made from images of one language gets that language. So does one that has a frame without a known screen.
-   - A frame that fits two languages gets the names of the language that the other frames decide.
+   - A frame that fits two languages gets the names of the language that the other frames decide, if it comes before the language is clear.
+   - A recording whose language isn't clear within the first 12 frames gives the same readings as one in which it is.
    - An image without a known screen has no language.
    - Meat with a stock on the five new market screenshots has that stock. The sold-out goods on them are sold out.
    - The command-line tool prints the language.
@@ -234,6 +240,12 @@ There is also a bug that affects every language. On the Purchase tab, Meat can b
 - **Why the English models stay.** Measured on 442 texts from all ten languages, with accents ignored, as the number of texts with a name that is matched: Tesseract English alone 434, with the model of the right language also 434. Together with the fallback: RapidOCR English 438, RapidOCR Latin 439.
 - **Why not RapidOCR Latin.** On the tracked English test data, it is as fast but makes more mistakes as the fallback, mostly in the numbers of small recordings. On the 14 images: 129 of 132 percentages right instead of 132, 129 names instead of 131. In the real recording, 77 of 79 stocks instead of 79. One wrong stock was plausible (54326 instead of 51326), so no check would have found it.
 - **How sure the language is.** In a simulation with texts from the recordings, without the Products Info title, no wrong language was ever chosen. One market card was always enough. With three names from Products Info, 9.5 % were ties, mostly Spanish with Portuguese and Dutch with German. With six names 0.7 %, and with twelve none.
+- **How soon the language is clear.** Measured on 13 recordings, the ten new ones and three English ones, with what the worker's engines read in them and a first version of the scoring:
+  - **All 13 got the right language,** from 1 to 6 frames with a known screen. At most 39 MB of frames were kept. The slow ones start with Products Info views that show hardly any names (Italian, Turkish and Romanian 6, Portuguese and Dutch 5, Spanish and French 4). One market view was usually enough.
+  - **Started at any other of their frames instead,** which makes 428 recordings, all got the right language, and none needed more than 6 frames with a known screen.
+  - **Frames without a known screen are left out of the 12.** Counted as well, one of the 428 would have needed 13, and twelve more than 10.
+  - **Why a lead of 3:** even 0.5 gave no wrong language, so there is room for misread texts. From 4 on, a few of the recordings that start near their end never got a clear language.
+  - **Not measured:** frames that are read while the list is scrolled (`.scratch/steady-scroll/`). They show less that is new, so more of them may be needed. That is why 12 are kept and not fewer, and it is measured there.
 - **Names that are close to each other** within a language, so that a reading mistake could confuse them: Fisch and Fleisch in German, Pelle and Perle in Italian, Piele and Perle in Romanian.
 - **Unusual spellings in the data are right.** The game itself shows "Ruanda" for Luanda in Spanish, "Darvin" for Darwin in Turkish, and Romanian without accents. Portuguese mixes Brazilian and European spellings.
 - **The Meat bug.** A stock strip counts as sold out from 4 % red pixels. On all five new screenshots, that is exceeded by Meat with a stock of 6064. It very likely affects English uploads too, because the picture is the same. The tracked images don't show it, as no Meat card with a labelled stock on them is affected.
