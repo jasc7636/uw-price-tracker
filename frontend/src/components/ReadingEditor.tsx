@@ -5,6 +5,7 @@ import { readingTitle, readingValues } from '../lib/readings'
 import type { UploadEditor } from '../uploads/useUploadEditor'
 import { Button } from './Button'
 import { ErrorText } from './ErrorText'
+import { FrameTimes, type OpenFrame } from './FrameTimes'
 import cardStyles from './ReadingCard.module.scss'
 import { ReadingInputs } from './ReadingInputs'
 import { ReadingBadges, ReadingWarnings } from './ReadingState'
@@ -23,15 +24,18 @@ interface ReadingEditorProps {
   onSelect: (readingId: string) => void
   /** The user is in one of its inputs, and it isn't selected. */
   onFocus: (readingId: string) => void
+  /** One of its times was clicked. */
+  onOpenFrame: OpenFrame
   onDelete: (readingId: string) => void
   onRestore: (readingId: string) => void
   change: UploadEditor['change']
 }
 
 /**
- * The card of a reading whose inputs are open, or that will be deleted. Only its name selects it
- * by a click: the rest is for the inputs. A recording may have hundreds of
- * these, so one renders only when its own props change.
+ * The card of a reading whose inputs are open, or that will be deleted. Only its
+ * name and the times of its frames select it by a click: the rest is for the
+ * inputs. A recording may have hundreds of these, so one renders only when its
+ * own props change.
  */
 export const ReadingEditor = memo(function ReadingEditor({
   reading,
@@ -42,6 +46,7 @@ export const ReadingEditor = memo(function ReadingEditor({
   problems,
   onSelect,
   onFocus,
+  onOpenFrame,
   onDelete,
   onRestore,
   change,
@@ -66,6 +71,7 @@ export const ReadingEditor = memo(function ReadingEditor({
         </div>
       </div>
       <ErrorText>{problems?.reading}</ErrorText>
+      <FrameTimes reading={reading} onOpen={onOpenFrame} />
       {deleted ? (
         <p className={cardStyles.hint}>
           <del>{readingValues(reading)}</del> Deleted when you save.

@@ -2,6 +2,7 @@ import { memo, useId, type MouseEvent } from 'react'
 import type { Reading } from '../api/types'
 import { readingTitle } from '../lib/readings'
 import { Button } from './Button'
+import { FrameTimes, type OpenFrame } from './FrameTimes'
 import styles from './ReadingCard.module.scss'
 import { ReadingFacts } from './ReadingFacts'
 import { ReadingBadges, ReadingWarnings } from './ReadingState'
@@ -22,16 +23,18 @@ interface ReadingCardProps {
   id: string
   selected: boolean
   onSelect: (readingId: string) => void
+  /** One of its times was clicked. */
+  onOpenFrame: OpenFrame
   /** For those who may change it: Edit and Delete in its top right corner. */
   actions?: CardActions
 }
 
 /**
- * One reading of an upload: its values with what the OCR read, its status and
- * its warnings. A click selects it. A recording may have hundreds of these,
- * so one renders only when its own props change.
+ * One reading of an upload: its values with what the OCR read, its status, its
+ * warnings, and the times of its frames. A click selects it. A recording may
+ * have hundreds of these, so one renders only when its own props change.
  */
-export const ReadingCard = memo(function ReadingCard({ reading, id, selected, onSelect, actions }: ReadingCardProps) {
+export const ReadingCard = memo(function ReadingCard({ reading, id, selected, onSelect, onOpenFrame, actions }: ReadingCardProps) {
   const titleId = useId()
   // The card's click would select it, which leads to the media on a phone.
   const own = (action: (readingId: string) => void) => (e: MouseEvent) => {
@@ -71,6 +74,7 @@ export const ReadingCard = memo(function ReadingCard({ reading, id, selected, on
           </div>
         )}
       </div>
+      <FrameTimes reading={reading} onOpen={onOpenFrame} />
       <ReadingBadges reading={reading} />
       <ReadingFacts reading={reading} />
       <ReadingWarnings reading={reading} />

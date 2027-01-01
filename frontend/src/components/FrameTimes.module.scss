@@ -1,0 +1,13 @@
+@use '@/styles' as *;
+
+.times {
+  @include text-body($font-size-sm);
+  align-items: center;
+  // Only as wide as the times: beside them, a click still selects the card.
+  align-self: start;
+  color: $color-text-muted;
+  cursor: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1 $space-2;
+}

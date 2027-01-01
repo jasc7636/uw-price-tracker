@@ -4,8 +4,10 @@ import { getResponse, http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createFakeBackend, type FakeBackend } from './fake/backend'
 import { SEED, SEED_MEDIA } from './fake/seed'
+import { loadImages } from './test/images'
 import { NORTHERN } from './test/member'
 import { renderApp } from './test/renderApp'
+import { requestedFiles } from './test/requestedFiles'
 import { recordScrolling } from './test/scrolling'
 import { storeAlliances } from './test/storedAlliances'
 import { storeUploads } from './test/storedUploads'
@@ -15,6 +17,8 @@ import { startAt } from './test/time'
 
 /** Boston's Purchase tab, twice. The second one has readings that were rejected. */
 const [BOSTON, BOSTON_LATER] = SEED_MEDIA
+/** A tour of several cities. */
+const RECORDING = SEED_MEDIA[5]
 const EDIT_TOKEN = 'uwe_boston'
 
 /** What was scrolled to, in order. */
@@ -25,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 interface Options {
@@ -258,6 +263,45 @@ test('an input selects its reading, but only the name of the reading leads to th
 
   await user.click(pearls.getByRole('button', { name: 'Pearls in Boston' }))
   expect(scrolledTo).toEqual([screen.getByRole('region', { name: 'Media' })])
+})
+
+test("a recording's card stays in the group of its saved city until the changes are saved", async () => {
+  const { user } = openUpload({ id: RECORDING.id })
+  await edit(user, 'Diamonds in Basrah')
+  const inGroup = (city: string) => within(screen.getByRole('region', { name: city })).queryAllByRole('listitem', { name: /^Diamonds in / })
+  expect(inGroup('Athens')).toHaveLength(0)
+
+  await user.selectOptions((await card('Diamonds in Basrah')).getByLabelText('City'), 'Athens')
+  expect(inGroup('Basrah')).toHaveLength(1)
+  expect(inGroup('Athens')).toHaveLength(0)
+
+  await saveAll(user)
+  expect(inGroup('Basrah')).toHaveLength(0)
+  expect(inGroup('Athens')).toHaveLength(1)
+})
+
+test('a card that is being edited or deleted keeps the times of its frames', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  const { locations } = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
+  locations.push({ ...locations[0]!, frame_ms: 18233 })
+  const { user, requests } = openUpload({ id: RECORDING.id, backend })
+  await edit(user, 'Fish in Basrah')
+  await edit(user, 'Diamonds in Basrah')
+  await user.click((await card('Fish in Basrah')).getByLabelText('Price'))
+  const frames = within(screen.getByRole('group', { name: 'Frames' }))
+  await user.click(frames.getByRole('button', { name: /^0:02\.7/ }))
+
+  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: 'Open the frame at 0:18.2' }))
+
+  expect(frames.getByRole('button', { current: true })).toHaveTextContent('0:18.2')
+  expect(location.search).toBe('?reading=r_013')
+  // It didn't go by the reading's first frame.
+  expect(requestedFiles(requests)).toEqual(['frames/2733', 'frames/11500', 'frames/2733', 'frames/18233'])
+
+  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: 'Delete reading' }))
+  await user.click((await card('Diamonds in Basrah')).getByRole('button', { name: 'Open the frame at 0:11.5' }))
+  expect(frames.getByRole('button', { current: true })).toHaveTextContent('0:11.5')
 })
 
 test('a draft with one change, one deletion and one addition is one PATCH with three entries', async () => {

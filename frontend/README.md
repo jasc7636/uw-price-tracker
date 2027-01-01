@@ -178,17 +178,31 @@ loads it.
   selects its reading and scrolls to it. On a phone the media is above the list,
   so selecting in the list scrolls back up to it. From `lg` it stays in view.
 - **A reading's places** (`locations`) are the frames and the boxes in them where
-  its good can be seen. The reading belongs to the frame of its first place with
-  `matches`, where its values were read. So far, each reading has one place.
-- **A recording** shows the frame of the selected reading, or else the first one
-  with readings. It is a small JPEG that the
-  worker saved (`GET /observations/{oid}/frames/{frame_ms}`), and the boxes are
-  in its pixels. Only the picture of the frame shown is loaded, and never the
-  recording itself, so it doesn't matter whether the browser could play it, or
-  whether there is a `media_url`.
+  its good can be seen. Those with `matches` are where its values were read. So
+  far, each reading has one place.
+- **The list** of a recording has one card per reading, in a group per city. The
+  cities are in the order of their first reading, and the readings in the order
+  of the API, which is that of the recording. After the cities come "City not
+  recognised" and "Added by hand". The groups go by the saved city, so a card
+  doesn't move while its city is being edited. A screenshot has one list without
+  groups.
+- **The times on a card** are those of its reading's frames, also while it is being
+  edited. Each is a button that selects the reading and opens that frame.
+- **The frame shown** of a recording is the page's own state (`useShownFrame()` in
+  `src/lib/useShownFrame.ts`) and isn't in the address. At first it is the first
+  matching place of the reading in `?reading=`, or else the first frame with
+  readings. Selecting a card leaves it as it is if the reading has a matching
+  place on it, and goes to the first matching place otherwise. Tapping a box
+  never changes it. Choosing a frame below the picture only opens it: it neither
+  selects a reading nor scrolls the list.
+- **The picture of a frame** is a small JPEG that the worker saved
+  (`GET /observations/{oid}/frames/{frame_ms}`), and the boxes are in its pixels.
+  Only the picture of the frame shown is loaded, and never the recording itself,
+  so it doesn't matter whether the browser could play it, or whether there is a
+  `media_url`.
 - **Without a picture** the page says why: the recording wasn't read yet, no
   reading has a frame, or the picture can't be loaded. The readings stay.
-- **A reading without places** was added by hand. It has no box.
+- **A reading without places** was added by hand. It has no box and no times.
 - **An upload that isn't finished** is loaded again when this device's uploads
   tell that its status changed. Others have "Check again".
 - `MediaFrame` draws the picture with its boxes, here and in the source sheet.

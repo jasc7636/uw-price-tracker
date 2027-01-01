@@ -14,8 +14,9 @@ import { ReadingEditor } from '../components/ReadingEditor'
 import { DeleteUpload, UploadNotices } from '../components/UploadActions'
 import { UploadMedia } from '../components/UploadMedia'
 import { addReading, changeAdded, deleteReading, removeAdded, restoreReading } from '../lib/draft'
-import { formatDateTime, formatFrameTime, SCREEN_LABEL } from '../lib/format'
-import { frameOf, framesOf } from '../lib/readings'
+import { formatDateTime, SCREEN_LABEL } from '../lib/format'
+import { isAddedByHand } from '../lib/readings'
+import { useShownFrame } from '../lib/useShownFrame'
 import { isPending } from '../uploads/myUploads'
 import { useUploads } from '../uploads/UploadsProvider'
 import { UPLOAD_STATUS } from '../uploads/uploadStatus'
@@ -72,11 +73,24 @@ const CAPTURE_TIME = 'capture-time'
 const scrollTo = (elementId: string) => document.getElementById(elementId)?.scrollIntoView({ block: 'center' })
 const scrollToCard = (readingId: string) => scrollTo(cardId(readingId))
 
-/** The readings of a recording by the frame they were taken from, and then those added by hand. */
+/**
+ * The readings of a recording by city, in the order of each one's first
+ * reading. Then those whose city wasn't recognised, and those added by hand.
+ */
 function groupsOf(readings: Reading[]) {
-  const groups = framesOf(readings).map((frame) => ({ key: frame.frameMs, title: `Frame at ${formatFrameTime(frame.frameMs)}`, readings: frame.readings }))
-  const added = readings.filter((r) => frameOf(r) === null)
-  return added.length > 0 ? [...groups, { key: 'added', title: 'Added by hand', readings: added }] : groups
+  const cities = new Map<string, Reading[]>()
+  const unrecognised: Reading[] = []
+  const added: Reading[] = []
+  for (const reading of readings) {
+    const city = reading.city?.value
+    if (isAddedByHand(reading)) added.push(reading)
+    else if (!city) unrecognised.push(reading)
+    else if (cities.has(city)) cities.get(city)!.push(reading)
+    else cities.set(city, [reading])
+  }
+  return [...cities, ['City not recognised', unrecognised] as const, ['Added by hand', added] as const]
+    .map(([title, inGroup]) => ({ title, readings: inGroup }))
+    .filter((group) => group.readings.length > 0)
 }
 
 /** Why there are no readings, or not yet. */
@@ -125,7 +139,9 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
   const [deleteFailed, setDeleteFailed] = useState(false)
   const opened = useMemo(() => new Set(editor.opened), [editor.opened])
   const [params, setParams] = useSearchParams()
-  const selected = upload.readings.find((r) => r.id === params.get('reading'))
+  const selectedId = params.get('reading')
+  const selected = upload.readings.find((r) => r.id === selectedId)
+  const { frameMs, openFrame, showReading } = useShownFrame(upload.readings, selectedId)
   const media = useRef<HTMLElement>(null)
 
   const preselected = useRef(selected?.id)
@@ -135,13 +151,30 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
 
   // Back leaves the page instead of going through the selected readings.
   const select = useCallback((readingId: string) => setParams({ reading: readingId }, { replace: true }), [setParams])
-  const selectCard = useCallback(
+  // Does nothing while it is in view, as it always is from lg.
+  const scrollToMedia = useCallback(() => media.current?.scrollIntoView({ block: 'nearest' }), [])
+  /** Selects a reading and shows a frame with its values, without scrolling. */
+  const selectInList = useCallback(
     (readingId: string) => {
       select(readingId)
-      // Does nothing while it is in view, as it always is from lg.
-      media.current?.scrollIntoView({ block: 'nearest' })
+      showReading(readingId)
     },
-    [select],
+    [select, showReading],
+  )
+  const selectCard = useCallback(
+    (readingId: string) => {
+      selectInList(readingId)
+      scrollToMedia()
+    },
+    [selectInList, scrollToMedia],
+  )
+  const openFrameOf = useCallback(
+    (readingId: string, ms: number) => {
+      select(readingId)
+      openFrame(ms)
+      scrollToMedia()
+    },
+    [select, openFrame, scrollToMedia],
   )
   const selectBox = (readingId: string) => {
     select(readingId)
@@ -187,16 +220,11 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
     [editor.busy, hintId, editReading, removeReading],
   )
 
-  const chooseFrame = (readingId: string) => {
-    selectBox(readingId)
-    // Where the list scrolls alone this changes nothing. On a phone it leads back, to choose the next frame.
-    media.current?.scrollIntoView({ block: 'nearest' })
-  }
   const card = (reading: Reading) => {
     const { id } = reading
-    const props = { id: cardId(id), reading, selected: reading === selected }
+    const props = { id: cardId(id), reading, selected: reading === selected, onSelect: selectCard, onOpenFrame: openFrameOf }
     const deleted = draft.deleted.includes(id)
-    if (!opened.has(id) && !deleted) return <ReadingCard key={id} {...props} onSelect={selectCard} actions={mayEdit ? actions : undefined} />
+    if (!opened.has(id) && !deleted) return <ReadingCard key={id} {...props} actions={mayEdit ? actions : undefined} />
     return (
       <ReadingEditor
         key={id}
@@ -204,8 +232,7 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
         changed={draft.changed[id]}
         deleted={deleted}
         problems={problems.readings[id]}
-        onSelect={selectCard}
-        onFocus={select}
+        onFocus={selectInList}
         onDelete={removeReading}
         onRestore={restore}
         change={change}
@@ -227,13 +254,13 @@ function UploadDetail({ upload, onReload, onReplace }: UploadDetailProps) {
         </div>
       )}
       <div className={styles.columns}>
-        <UploadMedia ref={media} upload={upload} selected={selected} onSelect={selectBox} onChooseFrame={chooseFrame} />
+        <UploadMedia ref={media} upload={upload} frameMs={frameMs} selected={selected} onSelect={selectBox} onChooseFrame={openFrame} />
         <div className={styles.groups} inert={editor.saving}>
           {(upload.readings.length === 0 || isPending(upload)) && <NoReadings upload={upload} onCheck={onReload} />}
           {upload.readings.length > 0 && upload.kind === 'image' && cards(upload.readings)}
           {upload.kind === 'video' &&
-            groupsOf(upload.readings).map(({ key, title, readings }) => (
-              <section key={key} className={styles.group} aria-label={title}>
+            groupsOf(upload.readings).map(({ title, readings }) => (
+              <section key={title} className={styles.group} aria-label={title}>
                 <h2 className={styles.groupTitle}>{title}</h2>
                 {cards(readings)}
               </section>

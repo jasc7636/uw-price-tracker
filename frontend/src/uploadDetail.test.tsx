@@ -234,6 +234,14 @@ async function shownFrame() {
 const frames = async () => within((await media()).getByRole('group', { name: 'Frames' }))
 const currentFrame = async () => (await frames()).getByRole('button', { current: true }).textContent
 
+/** A backend whose recording has Diamonds in Basrah (r_013) at 0:11.5, as always, and at 0:18.2. */
+function backendWithDiamondsTwice({ matches = true } = {}) {
+  const backend = createFakeBackend()
+  const { locations } = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
+  locations.push({ ...locations[0]!, frame_ms: 18233, matches })
+  return backend
+}
+
 test('a recording shows its first frame with readings, and follows the selected reading to its frame', async () => {
   loadImages()
   const { user, requests } = openAsMember(`/uploads/${RECORDING.id}`)
@@ -266,29 +274,82 @@ test('?reading= opens a recording at the frame of the reading', async () => {
   expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Firearms in Basrah' })])
 })
 
-test('the readings of a recording are grouped by frame, in the order of the recording', async () => {
-  openAsMember(`/uploads/${RECORDING.id}`)
+const cityGroup = (name: string) => within(screen.getByRole('region', { name }))
+/** The names of the cards in a group of the list. */
+const cardsIn = (group: string) =>
+  cityGroup(group)
+    .getAllByRole('button', { name: / in / })
+    .map((b) => b.textContent)
+
+test('the readings of a recording are grouped by city, in the order of the recording', async () => {
+  const backend = createFakeBackend()
+  const { readings } = backend.state.observations[5]!
+  // The last reading of Basrah, which is of an earlier frame than most others.
+  Object.assign(readings.find((r) => r.id === 'r_034')!, { locations: [], screen: null, edited_by: 'admin' })
+  openAsMember(`/uploads/${RECORDING.id}`, { backend })
   await card('Diamonds in Basrah')
 
-  const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-  expect(headings.slice(0, 3)).toEqual(['Frame at 0:02.7', 'Frame at 0:11.5', 'Frame at 0:16.5'])
-  expect(headings).toHaveLength((await frames()).getAllByRole('button').length)
-  const group = within(screen.getByRole('region', { name: 'Frame at 0:11.5' }))
-  expect(group.getByRole('listitem', { name: 'Diamonds in Basrah' })).toBeInTheDocument()
-  expect(group.getByRole('listitem', { name: 'Fish in Basrah' })).toBeInTheDocument()
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+    'Basrah',
+    'Calicut',
+    'Kolkata',
+    'Santo Domingo',
+    'Athens',
+    'Istanbul',
+    'City not recognised',
+    'Added by hand',
+  ])
+  expect(cardsIn('Basrah').slice(0, 4)).toEqual(['Carpets in Basrah', 'Alcohol in Basrah', 'Agate in Basrah', 'Medicine in Basrah'])
+  // Readings without a city were between them.
+  expect(cardsIn('Basrah').slice(-3)).toEqual(['Unknown good in Basrah', 'Tea Leaves in Basrah', 'Porcelain in Basrah'])
+  expect(cardsIn('City not recognised')[0]).toBe('Carpets in an unknown city')
+  expect(cardsIn('Added by hand')).toEqual(['Meat in Basrah'])
+  expect(cityGroup('Added by hand').queryByRole('button', { name: /^Open the frame/ })).not.toBeInTheDocument()
+  // Each reading has one card.
+  expect(screen.getAllByRole('button', { name: / in / })).toHaveLength(140)
+})
+
+test('the readings of a screenshot are one list without groups', async () => {
+  openAsMember(`/uploads/${BOSTON.id}`)
+
+  const diamonds = await screen.findByRole('listitem', { name: 'Diamonds in Boston' })
+  expect(within(diamonds.parentElement!).getAllByRole('button', { name: / in Boston$/ })).toHaveLength(12)
+  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Open the frame/ })).not.toBeInTheDocument()
 })
 
 test('a reading is shown where its values were read, and not where its good is only visible', async () => {
   loadImages()
   const backend = createFakeBackend()
-  const fish = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
-  fish.locations.unshift({ ...fish.locations[0]!, frame_ms: 2733, matches: false })
+  const { locations } = backend.state.observations[5]!.readings.find((r) => r.id === 'r_013')!
+  locations.unshift({ ...locations[0]!, frame_ms: 2733, matches: false })
   openAsMember(`/uploads/${RECORDING.id}?reading=r_013`, { backend })
 
   await waitFor(async () => expect(await shownFrame()).toBe('11500'))
 })
 
-test('choosing a frame selects its first reading', async () => {
+test("the times on a card open the reading's frames, with the reading marked", async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithDiamondsTwice() })
+  const diamonds = await card('Diamonds in Basrah')
+  const times = diamonds.getAllByRole('button', { name: /^Open the frame at / })
+  expect(times.map((time) => time.textContent)).toEqual(['0:11.5', '0:18.2'])
+
+  // Not the first one, where selecting the card would lead.
+  await user.click(diamonds.getByRole('button', { name: 'Open the frame at 0:18.2' }))
+
+  await waitFor(async () => expect(await shownFrame()).toBe('18233'))
+  expect(await marked()).toBeInTheDocument()
+  expect(location.search).toBe('?reading=r_013')
+  // On a phone the media is above the list.
+  expect(scrolledTo).toEqual([screen.getByRole('region', { name: 'Media' })])
+
+  diamonds.getByRole('button', { name: 'Open the frame at 0:11.5' }).focus()
+  await user.keyboard('{Enter}')
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+})
+
+test('choosing a frame only opens it', async () => {
   loadImages()
   const { user } = openAsMember(`/uploads/${RECORDING.id}`)
   await card('Diamonds in Basrah')
@@ -296,10 +357,87 @@ test('choosing a frame selects its first reading', async () => {
   await user.click((await frames()).getByRole('button', { name: '0:11.5 2 readings' }))
 
   await waitFor(async () => expect(await shownFrame()).toBe('11500'))
-  expect(location.search).toMatch(/^\?reading=r_\d+$/)
-  expect(screen.getByRole('button', { name: 'Diamonds in Basrah' })).toHaveAttribute('aria-current', 'true')
-  // To the reading, and back to the media where a phone has it above the list.
-  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Diamonds in Basrah' }), screen.getByRole('region', { name: 'Media' })])
+  expect(selected()).toEqual(['0:11.5 2 readings'])
+  expect(location.search).toBe('')
+  expect(scrolledTo).toEqual([])
+})
+
+test('choosing a frame keeps the selected reading, which is marked where it can be seen', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}?reading=r_013`, { backend: backendWithDiamondsTwice() })
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+
+  await user.click((await frames()).getByRole('button', { name: /^0:16\.5/ }))
+  await waitFor(async () => expect(await shownFrame()).toBe('16500'))
+  expect(selected()).toEqual(['0:16.5 1 reading', 'Diamonds in Basrah'])
+  expect((await media()).getByRole('img', { name: 'Source' })).toBeInTheDocument()
+
+  // The five that are always there, and Diamonds.
+  await user.click((await frames()).getByRole('button', { name: '0:18.2 6 readings' }))
+  await waitFor(async () => expect(await shownFrame()).toBe('18233'))
+  expect((await media()).getAllByRole('button', { name: /^Select / })).toHaveLength(6)
+  expect(await marked()).toBeInTheDocument()
+  expect(location.search).toBe('?reading=r_013')
+  // Only to the reading in the address, when the page opened.
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Diamonds in Basrah' })])
+})
+
+test('selecting a card leaves the picture where it is when its values were read there', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithDiamondsTwice() })
+  await card('Diamonds in Basrah')
+  await user.click((await frames()).getByRole('button', { name: /^0:18\.2/ }))
+
+  await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
+  expect(await marked()).toBeInTheDocument()
+  expect(await shownFrame()).toBe('18233')
+  expect(scrolledTo).toEqual([screen.getByRole('region', { name: 'Media' })])
+
+  // Fish is only on the other one.
+  await user.click(screen.getByRole('button', { name: 'Fish in Basrah' }))
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+
+  // Now both are on it.
+  await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
+  expect(await shownFrame()).toBe('11500')
+})
+
+test('selecting a card whose good is only visible on the picture goes to where its values were read', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithDiamondsTwice({ matches: false }) })
+  await card('Diamonds in Basrah')
+  await user.click((await frames()).getByRole('button', { name: /^0:18\.2/ }))
+
+  await user.click(screen.getByRole('button', { name: 'Diamonds in Basrah' }))
+
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+})
+
+test('tapping a box leaves the picture where it is, also where the good is only visible', async () => {
+  loadImages()
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend: backendWithDiamondsTwice({ matches: false }) })
+  await card('Diamonds in Basrah')
+  await user.click((await frames()).getByRole('button', { name: /^0:18\.2/ }))
+
+  await user.click(await box('Diamonds in Basrah'))
+
+  expect(await marked()).toBeInTheDocument()
+  expect(await shownFrame()).toBe('18233')
+  expect(scrolledTo).toEqual([screen.getByRole('listitem', { name: 'Diamonds in Basrah' })])
+})
+
+test('selecting a reading added by hand leaves the picture where it is', async () => {
+  loadImages()
+  const backend = createFakeBackend()
+  Object.assign(backend.state.observations[5]!.readings[0]!, { locations: [], screen: null, edited_by: 'admin' })
+  const { user } = openAsMember(`/uploads/${RECORDING.id}`, { backend })
+  await card('Diamonds in Basrah')
+  await user.click((await frames()).getByRole('button', { name: /^0:18\.2/ }))
+
+  await user.click(cityGroup('Added by hand').getByRole('button', { name: 'Carpets in Basrah' }))
+
+  expect(selected()).toEqual([expect.stringMatching(/^0:18\.2/), 'Carpets in Basrah'])
+  expect(await shownFrame()).toBe('18233')
 })
 
 test('readings added by hand to a recording have a group of their own, and no frame', async () => {
@@ -402,6 +540,22 @@ test("the picture of this device's recording shows by itself once it was read", 
 
   await waitFor(async () => expect(await shownFrame()).toBe('2733'))
   expect((await media()).queryByText(LATER)).not.toBeInTheDocument()
+})
+
+test('a recording opened at a reading shows the frame of it, also when it was read only afterwards', async () => {
+  startAt('2026-12-01T18:00:00Z')
+  loadImages()
+  const { readings, pictureTimes } = createFakeBackend().state.observations[5]!
+  const backend = backendWithRecording({ ...UNREAD, status: 'processing' })
+  storeUploads({ token: 'uwe_x', ids: [RECORDING.id] })
+  openAsMember(`/uploads/${RECORDING.id}?reading=r_013`, { backend })
+  expect(await (await media()).findByText(LATER)).toBeInTheDocument()
+
+  Object.assign(backend.state.observations[5]!, { status: 'done', readings, pictureTimes })
+  await passSeconds(3)
+
+  await waitFor(async () => expect(await shownFrame()).toBe('11500'))
+  expect(await marked()).toBeInTheDocument()
 })
 
 // ---- Details ----

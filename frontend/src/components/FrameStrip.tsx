@@ -1,18 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { formatFrameTime } from '../lib/format'
-import type { FrameReadings } from '../lib/readings'
+import type { FrameCount } from '../lib/readings'
 import styles from './FrameStrip.module.scss'
 
-/** The frames of a recording that readings were taken from, with how many each has. */
+/** The frames of a recording that readings have a place in, with how many each has. */
 export function FrameStrip({
   frames,
   shown,
   onChoose,
 }: {
-  frames: FrameReadings[]
+  frames: FrameCount[]
   shown: number | null
-  /** Gets the frame's first reading. */
-  onChoose: (readingId: string) => void
+  onChoose: (frameMs: number) => void
 }) {
   const strip = useRef<HTMLDivElement>(null)
   const current = useRef<HTMLButtonElement>(null)
@@ -24,18 +23,18 @@ export function FrameStrip({
   }, [shown])
   return (
     <div ref={strip} className={styles.strip} role="group" aria-label="Frames">
-      {frames.map(({ frameMs, readings }) => (
+      {frames.map(({ frameMs, count }) => (
         <button
           key={frameMs}
           ref={frameMs === shown ? current : undefined}
           type="button"
           className={styles.frame}
           aria-current={frameMs === shown}
-          onClick={() => onChoose(readings[0]!.id)}
+          onClick={() => onChoose(frameMs)}
         >
           <span className={styles.time}>{formatFrameTime(frameMs)}</span>{' '}
           <span className={styles.count}>
-            {readings.length} {readings.length === 1 ? 'reading' : 'readings'}
+            {count} {count === 1 ? 'reading' : 'readings'}
           </span>
         </button>
       ))}

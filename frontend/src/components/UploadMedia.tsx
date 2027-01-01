@@ -1,6 +1,6 @@
 import type { Ref } from 'react'
 import type { Observation, Reading } from '../api/types'
-import { boxesIn, frameOf, framesOf, readingTitle, readingValues } from '../lib/readings'
+import { boxesIn, framesOf, readingTitle, readingValues } from '../lib/readings'
 import { FrameStrip } from './FrameStrip'
 import { MediaFrame } from './MediaFrame'
 import styles from './UploadMedia.module.scss'
@@ -8,32 +8,31 @@ import styles from './UploadMedia.module.scss'
 interface UploadMediaProps {
   ref: Ref<HTMLElement>
   upload: Observation
+  /** The frame of a recording that is shown; null when there is none. */
+  frameMs: number | null
   selected: Reading | undefined
   /** A box was tapped. */
   onSelect: (readingId: string) => void
-  /** A frame was chosen; `readingId` is its first reading. */
-  onChooseFrame: (readingId: string) => void
+  onChooseFrame: (frameMs: number) => void
 }
 
 /**
- * The upload's screenshot, or the frame of its recording the selected reading
- * was taken from, with that reading boxed. Without one, it is the first frame
- * with readings.
+ * The upload's screenshot, or one frame of its recording with all its frames to
+ * choose from. The selected reading is marked if it can be seen there.
  */
-export function UploadMedia({ ref, upload, selected, onSelect, onChooseFrame }: UploadMediaProps) {
+export function UploadMedia({ ref, upload, frameMs, selected, onSelect, onChooseFrame }: UploadMediaProps) {
   const frames = framesOf(upload.readings)
-  const shown = (selected && frameOf(selected)) ?? frames[0]?.frameMs ?? null
   return (
     <section ref={ref} className={styles.media} aria-label="Media">
       <MediaFrame
         upload={upload}
-        frameMs={shown}
-        boxes={boxesIn(upload.readings, shown)}
+        frameMs={frameMs}
+        boxes={boxesIn(upload.readings, frameMs)}
         selected={selected?.id ?? null}
         label={selected ? [readingTitle(selected), readingValues(selected)].filter(Boolean).join(' · ') : ''}
         onSelect={onSelect}
       />
-      {frames.length > 0 && <FrameStrip frames={frames} shown={shown} onChoose={onChooseFrame} />}
+      {frames.length > 0 && <FrameStrip frames={frames} shown={frameMs} onChoose={onChooseFrame} />}
     </section>
   )
 }

@@ -53,17 +53,17 @@ export function readingValues({ price, price_pct, stock }: Reading, aspects: Rea
   return values.filter(Boolean).join(' · ')
 }
 
-export interface FrameReadings {
+export interface FrameCount {
   frameMs: number
-  readings: Reading[]
+  /** How many places readings have in it: at most one each. */
+  count: number
 }
 
-/** The frames of a recording that readings were taken from, in order. Empty for a screenshot. */
-export function framesOf(readings: Reading[]): FrameReadings[] {
-  const frames = new Map<number, Reading[]>()
-  for (const reading of readings) {
-    const frameMs = frameOf(reading)
-    if (frameMs !== null) frames.set(frameMs, [...(frames.get(frameMs) ?? []), reading])
+/** The frames of a recording that readings have a place in, in order. Empty for a screenshot. */
+export function framesOf(readings: Reading[]): FrameCount[] {
+  const counts = new Map<number, number>()
+  for (const { frame_ms } of readings.flatMap((r) => r.locations)) {
+    if (frame_ms !== null) counts.set(frame_ms, (counts.get(frame_ms) ?? 0) + 1)
   }
-  return [...frames].map(([frameMs, inFrame]) => ({ frameMs, readings: inFrame })).sort((a, b) => a.frameMs - b.frameMs)
+  return [...counts].map(([frameMs, count]) => ({ frameMs, count })).sort((a, b) => a.frameMs - b.frameMs)
 }
