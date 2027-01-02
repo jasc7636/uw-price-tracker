@@ -1,6 +1,6 @@
 """Seam 2 for screen recordings: a video file in, one result document out.
 
-One real recording is tracked. The others are generated during the test from the tracked screenshots (``videos.py``):
+Two real recordings are tracked. The others are generated during the test from the tracked screenshots (``videos.py``):
 still moments joined by changes of the screen, or lists that are scrolled. Some tests read the frames with a real
 engine; the others with a scripted pipeline that answers, for each frame, what was scripted
 for the screenshot it shows, so that votes and stocks can be chosen freely.
@@ -400,6 +400,24 @@ def test_a_real_recording_against_its_ground_truth(both_engines: Pipeline) -> No
     kept = {p["frame_ms"] for r in doc["readings"] for p in r["locations"]}
     assert [ms for ms in sorted(kept) if {ms} not in frames_of] == [], "frames that no reading needs"
     assert list(processed.pictures) == sorted(kept)
+
+
+STEADY_SCROLL = IMGS / "steady_scroll_es.mp4"
+"""8 seconds of a Spanish recording (1004 x 2176): Products Info, scrolled without a single pause."""
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+def test_a_list_that_is_scrolled_without_a_pause_is_read_completely(both_engines: Pipeline) -> None:
+    truth = json.loads((GROUND_TRUTH / f"{STEADY_SCROLL.stem}.json").read_text(encoding="utf-8"))
+
+    doc = ObservationProcessor(both_engines).process(STEADY_SCROLL).document.model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    assert doc["language"] == truth["language"] == "es"
+    assert doc["warnings"] == [] and [r for r in doc["readings"] if r["rejected"]] == []
+    found = sorted(tuple(_value(r[key]) for key in ("city", "item", "price", "price_pct", "stock")) for r in doc["readings"])
+    assert found == sorted((r["city"], r["item"], r["price"], r["price_pct"], r["stock"]) for r in truth["readings"])
 
 
 type Values = dict[tuple[str, str], tuple[int, int, int | None]]

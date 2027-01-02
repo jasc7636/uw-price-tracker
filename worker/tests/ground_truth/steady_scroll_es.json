@@ -1,0 +1,155 @@
+{
+  "file": "steady_scroll_es.mp4",
+  "kind": "video",
+  "language": "es",
+  "note": "Products Info, scrolled for 8 seconds without a pause (9.8 to 17.8 s of screen-20270101-113208.mp4, encoded again). One reading per (city, good) with a price; stock null because Products Info has none. Goods that say \"Especialidades\" have no price: Tobacco in Seville, and those of Boston, Nassau, Panama City and Cayenne.",
+  "readings": [
+    {
+      "city": "Marseille",
+      "item": "Fish",
+      "price": 75,
+      "price_pct": 107,
+      "stock": null
+    },
+    {
+      "city": "Marseille",
+      "item": "Peanuts",
+      "price": 119,
+      "price_pct": 108,
+      "stock": null
+    },
+    {
+      "city": "Jamaica",
+      "item": "Fish",
+      "price": 76,
+      "price_pct": 109,
+      "stock": null
+    },
+    {
+      "city": "Jamaica",
+      "item": "Tobacco",
+      "price": 445,
+      "price_pct": 89,
+      "stock": null
+    },
+    {
+      "city": "Santo Domingo",
+      "item": "Fish",
+      "price": 66,
+      "price_pct": 94,
+      "stock": null
+    },
+    {
+      "city": "Santo Domingo",
+      "item": "Meat",
+      "price": 84,
+      "price_pct": 93,
+      "stock": null
+    },
+    {
+      "city": "Rio de Janeiro",
+      "item": "Tin",
+      "price": 380,
+      "price_pct": 109,
+      "stock": null
+    },
+    {
+      "city": "Rio de Janeiro",
+      "item": "Tea Leaves",
+      "price": 480,
+      "price_pct": 107,
+      "stock": null
+    },
+    {
+      "city": "Luanda",
+      "item": "Gold",
+      "price": 984,
+      "price_pct": 109,
+      "stock": null
+    },
+    {
+      "city": "Luanda",
+      "item": "Firearms",
+      "price": 1196,
+      "price_pct": 109,
+      "stock": null
+    },
+    {
+      "city": "Lisbon",
+      "item": "Firearms",
+      "price": 1172,
+      "price_pct": 107,
+      "stock": null
+    },
+    {
+      "city": "Lisbon",
+      "item": "Agate",
+      "price": 1038,
+      "price_pct": 104,
+      "stock": null
+    },
+    {
+      "city": "Seville",
+      "item": "Firearms",
+      "price": 1177,
+      "price_pct": 107,
+      "stock": null
+    },
+    {
+      "city": "Nantes",
+      "item": "Paper",
+      "price": 141,
+      "price_pct": 108,
+      "stock": null
+    },
+    {
+      "city": "Nantes",
+      "item": "Firearms",
+      "price": 1160,
+      "price_pct": 105,
+      "stock": null
+    },
+    {
+      "city": "Basrah",
+      "item": "Tin",
+      "price": 380,
+      "price_pct": 109,
+      "stock": null
+    },
+    {
+      "city": "Basrah",
+      "item": "Agate",
+      "price": 1084,
+      "price_pct": 108,
+      "stock": null
+    },
+    {
+      "city": "Kolkata",
+      "item": "Tin",
+      "price": 375,
+      "price_pct": 107,
+      "stock": null
+    },
+    {
+      "city": "Kolkata",
+      "item": "Diamonds",
+      "price": 1285,
+      "price_pct": 107,
+      "stock": null
+    },
+    {
+      "city": "Edo",
+      "item": "Agate",
+      "price": 1053,
+      "price_pct": 105,
+      "stock": null
+    },
+    {
+      "city": "Edo",
+      "item": "Carpets",
+      "price": 369,
+      "price_pct": 92,
+      "stock": null
+    }
+  ]
+}
