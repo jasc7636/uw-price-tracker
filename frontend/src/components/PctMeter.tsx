@@ -4,7 +4,7 @@ import styles from './PctMeter.module.scss'
 
 const at = (pct: number) => ((Math.min(MAX, Math.max(MIN, pct)) - MIN) / (MAX - MIN)) * 100
 
-/** A good's price as a percentage of its base price, with a bar from 85 % to 110 %. */
+/** A good's price as a percentage of its base price, with a bar from 84 % to 110 %. */
 export function PctMeter({ pct, compact, size = 'md' }: { pct: number; compact?: boolean; size?: 'md' | 'lg' | 'xl' }) {
   const from = Math.min(at(pct), at(100))
   const to = Math.max(at(pct), at(100))

@@ -69,8 +69,8 @@ export type PriceLevel = 'buy' | 'neutral' | 'sell'
 
 /** Cheap goods (≤ 95 %) are worth buying, expensive ones (≥ 105 %) worth selling.
  * Below 90 % is only a city's one fixed specialty good. */
-/** The game keeps prices between 85 % and 110 % of the base price. */
-export const PCT_FLOOR = 85
+/** The game keeps prices between 84 % and 110 % of the base price. */
+export const PCT_FLOOR = 84
 export const PCT_CEIL = 110
 
 export type PctRangeValue = [number, number]

@@ -441,19 +441,28 @@ def test_weight_of_zero_is_flagged_and_kept(rules: Rules) -> None:
     assert card.warnings == ["weight 0 is not a positive number; misread"]
 
 
-@pytest.mark.parametrize("pct", [84, 111, 0])
+@pytest.mark.parametrize("pct", [83, 111, 0])
 def test_percentage_outside_the_plausible_range_is_flagged_and_kept(rules: Rules, pct: int) -> None:
     good = PricedGood(item_raw="Dye", item_matched="Dye", price=120, price_pct=pct)
 
     validate(good, rules)
 
     assert good.price_pct == pct
-    assert good.warnings == [f"price percentage {pct}% is outside the plausible 85-110%; misread"]
+    assert good.warnings == [f"price percentage {pct}% is outside the plausible 84-110%; misread"]
 
 
-@pytest.mark.parametrize("pct", [85, 110])
+@pytest.mark.parametrize("pct", [84, 110])
 def test_percentage_at_the_ends_of_the_plausible_range_is_accepted(rules: Rules, pct: int) -> None:
     good = PricedGood(item_raw="Dye", item_matched="Dye", price=120, price_pct=pct)
+
+    validate(good, rules)
+
+    assert good.warnings == []
+
+
+def test_bananas_at_84_percent_are_accepted(rules: Rules) -> None:
+    # Seen in the game: 42 (84%), the lowest percentage known so far.
+    good = PricedGood(item_raw="Bananas", item_matched="Bananas", price=42, price_pct=84)
 
     validate(good, rules)
 

@@ -163,7 +163,7 @@ def test_card_without_price_or_percentage_is_rejected_as_no_price(changes: dict[
 @pytest.mark.parametrize(
     "changes",
     [
-        {"price": 1200, "price_pct": 120},  # 120 % is outside 85-110
+        {"price": 1200, "price_pct": 120},  # 120 % is outside 84-110
         {"price": 1080},  # 108 % of 1000, not 103 %
         {"weight": 10},  # Agate weighs 100
     ],

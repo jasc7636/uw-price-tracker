@@ -311,7 +311,7 @@ A connection whose password is empty shows as failed in the client, which is nor
 Uncharted Waters is a sea-trading game. You sail a ship between port cities across Europe, Africa, the Americas and Asia, buy goods in one port and sell them in another for a profit.
 
 - Every city has a market with a Purchase tab and a Sell tab. Each good shows its price as an absolute value and as a percentage of its base price, plus its weight.
-- Prices change constantly, and each city has goods it sells cheaply (see the table below). The profit comes from buying where a good is cheap and selling where its percentage is high. The prices are in range 85% to 110% of the base price.
+- Prices change constantly, and each city has goods it sells cheaply (see the table below). The profit comes from buying where a good is cheap and selling where its percentage is high. The prices are in range 84% to 110% of the base price.
 - Your ship's cargo capacity limits how much weight you can carry, and market stock is limited: goods can sell out.
 - The Products Info popup shows the current prices of goods across several cities at once, which helps plan a route.
 - The list of goods and cities is fixed. Each city has a specialty good that is guaranteed to be sold at a low price (<= 90%).

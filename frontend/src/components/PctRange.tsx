@@ -40,7 +40,7 @@ function PctInput({ value, min, max, label, onCommit }: { value: number; min: nu
   )
 }
 
-/** Price % range, 85 % to 110 % of the base price: a two-thumb slider plus two fields for exact entry. */
+/** Price % range, 84 % to 110 % of the base price: a two-thumb slider plus two fields for exact entry. */
 export function PctRange({ value, onChange }: { value: PctRangeValue; onChange: (v: PctRangeValue) => void }) {
   const [low, high] = value
   const base = ((100 - PCT_FLOOR) / (PCT_CEIL - PCT_FLOOR)) * 100
