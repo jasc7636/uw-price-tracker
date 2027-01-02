@@ -50,6 +50,7 @@ def _run(worker: str) -> tuple[int, list[dict[str, Any]]]:
     [
         ({}, "MEDIA_DIR is required"),
         ({"MEDIA_DIR": ".", "VIDEO_SAMPLE_FPS": "0"}, "VIDEO_SAMPLE_FPS"),
+        ({"MEDIA_DIR": ".", "VIDEO_SCROLL_FPS": "0"}, "VIDEO_SCROLL_FPS"),
         ({"MEDIA_DIR": ".", "OCR_ENGINE": "eyes"}, "unknown engine 'eyes'"),
         ({"MEDIA_DIR": ".", "OTEL_EXPORTER_OTLP_ENDPOINT": "alloy:4318"}, "OTEL_EXPORTER_OTLP_ENDPOINT"),
     ],

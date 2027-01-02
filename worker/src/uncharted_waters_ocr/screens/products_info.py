@@ -20,6 +20,7 @@ from statistics import median_low
 from typing import cast
 
 import cv2
+import numpy as np
 
 from uncharted_waters_ocr.ocr import Box, Image, OcrEngine, TextLine
 from uncharted_waters_ocr.preprocess import rescale_and_pad
@@ -53,6 +54,13 @@ _MIN_VISIBLE_HEIGHT = 0.2
 _EDGE_TOLERANCE = 0.05
 """A card whose top is this close to the title bar's bottom (fraction of a collapsed
 card's height) starts there."""
+
+_LEFT_OF_ORNAMENT = 0.7
+"""The ornament of the title bar reaches over the list only right of this fraction of a card's width."""
+_ORNAMENT_REACH = 0.5
+"""It ends well above this fraction of a collapsed card's height below the title bar."""
+_MAX_GAP_BEIGE = 0.1
+"""At most this fraction of a row between two cards is beige, left of the ornament (0 on the test images)."""
 
 # The city name, as fractions of a collapsed card's height (146 px on the test images)...
 _NAME_TOP, _NAME_BOTTOM = 0.02, 0.30
@@ -153,10 +161,7 @@ def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
     has scrolled out of view, and an opened one at the bottom that isn't as high as a whole one.
     """
     content_top = title_bar.y + title_bar.height
-    boxes = sorted(
-        (b for b in _beige_panels(image, title_bar) if b.width >= _MIN_CARD_WIDTH * title_bar.width),
-        key=lambda b: b.y,
-    )
+    boxes = _city_card_boxes(image, title_bar)
     if not boxes:
         return []
     collapsed = _collapsed_height(boxes)
@@ -245,11 +250,29 @@ def _search_mask(image: Image, title_bar: Box, low: tuple[int, int, int], high: 
     return cast(Image, cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel))
 
 
-def _beige_panels(image: Image, title_bar: Box) -> list[Box]:
-    """Bounding boxes of the beige areas below the title bar: the city cards, and smaller bits."""
+def _city_card_boxes(image: Image, title_bar: Box) -> list[Box]:
+    """Bounding boxes of the city cards below the title bar, top to bottom: the beige areas that are wide enough."""
     mask = _search_mask(image, title_bar, _BEIGE_LOW, _BEIGE_HIGH)
     contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
-    return [Box(*(int(v) for v in cv2.boundingRect(contour))) for contour in contours]
+    panels = [Box(*(int(v) for v in cv2.boundingRect(contour))) for contour in contours]
+    cards = sorted((b for b in panels if b.width >= _MIN_CARD_WIDTH * title_bar.width), key=lambda b: b.y)
+    return [_below_the_ornament(mask, cards[0]), *cards[1:]] if cards else []
+
+
+def _below_the_ornament(mask: Image, card: Box) -> Box:
+    """The first ``card`` without what the title bar's ornament joins to its top: the last bit of the card
+    above it, or only the gap. Otherwise, its name would be looked for too far up.
+
+    A few dark rows directly below the title bar stay: a card that close to it starts there.
+    """
+    collapsed = _COLLAPSED_ASPECT * card.width
+    reach = min(card.height, round(_ORNAMENT_REACH * collapsed))
+    left_part = mask[card.y : card.y + reach, card.x : card.x + round(_LEFT_OF_ORNAMENT * card.width)]
+    gap = np.flatnonzero((left_part > 0).mean(axis=1) <= _MAX_GAP_BEIGE)
+    above = int(gap[-1]) + 1 if gap.size else 0
+    if above <= _EDGE_TOLERANCE * collapsed:
+        return card
+    return Box(card.x, card.y + above, card.width, card.height - above)
 
 
 def _goods_cells(image: Image, title_bar: Box) -> list[Box]:

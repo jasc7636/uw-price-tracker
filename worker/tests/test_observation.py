@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, RECORDING_FRAME_PREFIX, assert_valid_result_document, requires_engine
-from videos import read_image, scrolled_to_the_compass
+from videos import products_info_list, read_image, scrolled_to_the_compass
 
 from uncharted_waters_ocr.models import MARKET_SCREENS
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
@@ -217,6 +217,25 @@ def test_a_stock_is_only_unknown_if_the_compass_reaches_it(
     assert (_value(tea_leaves["price"]), _value(tea_leaves["stock"]), tea_leaves["partial"]) == (448, stock, False)
     assert tea_leaves["warnings"] == []
     assert _value(dye["stock"]) == 14767
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.parametrize("by", [244, 247, 250, 253, 256])
+def test_a_city_is_read_below_the_last_bit_of_the_one_above_it(
+    worker_processor: ObservationProcessor, by: int, tmp_path: Path
+) -> None:
+    # The title bar's ornament reaches over the gap between the two cards, so they look like one.
+    path = tmp_path / "scrolled.png"
+    cv2.imencode(".png", products_info_list().scrolled(by))[1].tofile(path)
+
+    doc = worker_processor.process(path).document.model_dump(mode="json")
+
+    assert_valid_result_document(doc)
+    assert doc["cities"][:2] == ["Luanda", "Lisbon"]
+    assert [r for r in doc["readings"] if r["rejected"] or r["partial"]] == []
+    luanda = {_value(r["item"]): _value(r["price"]) for r in doc["readings"] if _value(r["city"]) == "Luanda"}
+    assert luanda == {"Gold": 984, "Firearms": 1196}
 
 
 @requires_engine("tessdata_fast")

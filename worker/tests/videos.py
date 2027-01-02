@@ -5,8 +5,9 @@ Also writes one from the command line, e.g. for the deployment's smoke test
 
     python tests/videos.py recording.mp4 tests/imgs/Screenshot_20250403-212831.png tests/imgs/Screenshot_20250403-212847.png
 
-A recording shows each still for a while and scrolls from one still to the next, the
-next one sliding in from below as when a list is scrolled. Nothing large is checked in:
+A recording shows each still for a while, and the next one then slides in from the right. That
+is a change of the screen and not scrolling, so nothing is read in between. ``write_scrolling``
+makes recordings in which a list is scrolled. None of these is checked in:
 the videos are written during the test, as MPEG-4 Part 2 in an MP4 container, which
 OpenCV's bundled FFmpeg can both write and read on every platform.
 """
@@ -26,8 +27,12 @@ from uncharted_waters_ocr.observation import ImageReader
 from uncharted_waters_ocr.ocr import Image
 from uncharted_waters_ocr.rules import Rules
 
+IMGS = Path(__file__).parent / "imgs"
+
 FPS = 8
-"""Frames per second of the generated videos; above the worker's default sample rate of 4."""
+"""Frames per second of the videos of stills; above the worker's default sample rate for still moments."""
+SCROLLING_FPS = 20
+"""Frames per second of the videos in which a list is scrolled; above the worker's default rate for scrolling."""
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,92 @@ def scrolled_to_the_compass(image: Image, by: int) -> Image:
     return scrolled
 
 
+@dataclass(frozen=True)
+class ScrollingList:
+    """A screen with a list that can be scrolled."""
+
+    screen: Image
+    """With the list in any position."""
+    content: Image
+    """The whole list, as wide as the screen."""
+    top: int
+    """Where the visible part of the list starts on the screen."""
+    visible: int
+    """Height of the visible part."""
+    on_top: np.ndarray[Any, np.dtype[np.bool_]]
+    """Which pixels of the screen lie on top of the list."""
+
+    @property
+    def end(self) -> int:
+        """How far it can be scrolled, in pixels."""
+        return int(self.content.shape[0]) - self.visible
+
+    def scrolled(self, by: int) -> Image:
+        """The screen with the list scrolled down ``by`` pixels from its beginning."""
+        image = self.screen.copy()
+        image[self.top : self.top + self.visible] = self.content[by : by + self.visible]
+        image[self.on_top] = self.screen[self.on_top]
+        return image
+
+
+def products_info_list() -> ScrollingList:
+    """Turkish Products Info with eight collapsed cities: Rio de Janeiro, Luanda, Lisbon and Seville, then Edo,
+    Boston, Nassau and Panama City. The ornament of the title bar reaches over the list."""
+    top, bottom, left, right = 450, 1711, 44, 960
+    first = read_image(IMGS / "turkish_products_info.jpg")
+    second = read_image(IMGS / "turkish_products_info_building.jpg")
+    cards = [first[533 : 533 + 4 * 270], second[559 : 559 + 4 * 270]]  # with half a gap above and below each
+    content = np.vstack(cards)
+    content[:, :left] = first[1000, :left]  # the frame of the popup, and what is next to it
+    content[:, right:] = first[1000, right:]
+    on_top = np.zeros(first.shape[:2], dtype=np.bool_)
+    ornament = (slice(top, 490), slice(740, 964))
+    golden = [cv2.cvtColor(image[ornament], cv2.COLOR_BGR2HSV)[:, :, 1] > 110 for image in (first, second)]
+    both = (golden[0] & golden[1]).astype(np.uint8)
+    on_top[ornament] = cv2.morphologyEx(both, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)) > 0
+    return ScrollingList(first, content, top, bottom - top, on_top)
+
+
+def boston_list() -> ScrollingList:
+    """Boston's Purchase tab with all its 15 goods, from the two screenshots of it."""
+    top, bottom, row = 745, 2160, 236
+    first = read_image(IMGS / "Screenshot_20250403-212831.png")
+    second = read_image(IMGS / "Screenshot_20250403-212847.png")
+    content = np.vstack([first[750 : 750 + 2 * row], second[754:bottom]])  # the second starts with the third row
+    return ScrollingList(first, content, top, bottom - top, np.zeros(first.shape[:2], dtype=np.bool_))
+
+
+def cape_town_list() -> ScrollingList:
+    """Cape Town's Sell tab, as in its screenshot, with room below the last row."""
+    top, bottom, room = 712, 2130, 236
+    image = read_image(IMGS / "Screenshot_20251103-174706.png")
+    below = np.repeat(image[top : top + 1], room, axis=0)  # the background above the first row
+    content = np.vstack([image[top:bottom], below])
+    return ScrollingList(image, content, top, bottom - top, np.zeros(image.shape[:2], dtype=np.bool_))
+
+
+def steadily(start: int, end: int, seconds: float) -> list[int]:
+    """Where a list is in each frame while it is scrolled from ``start`` to ``end``, both included."""
+    return [round(at) for at in np.linspace(start, end, round(seconds * SCROLLING_FPS) + 1)]
+
+
+def write_scrolling(path: Path, scrolling: ScrollingList, positions: list[int]) -> None:
+    """Write a recording to ``path`` (``.mp4``) with one frame per position of the list."""
+    write_frames(path, [scrolling.scrolled(position) for position in positions])
+
+
+def write_frames(path: Path, frames: list[Image], fps: int = SCROLLING_FPS) -> None:
+    """Write a recording of ``frames``, which all have the same size, to ``path`` (``.mp4``)."""
+    height, width = frames[0].shape[:2]
+    writer = cv2.VideoWriter(str(path), cv2.CAP_FFMPEG, cv2.VideoWriter.fourcc(*"mp4v"), fps, (width, height))
+    assert writer.isOpened(), f"OpenCV can't write {path}"
+    try:
+        for frame in frames:
+            writer.write(frame)
+    finally:
+        writer.release()
+
+
 def _thumb(image: Image) -> np.ndarray[Any, np.dtype[np.float32]]:
     grey = cv2.cvtColor(cv2.resize(image, (54, 117), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
     return grey.astype(np.float32)
@@ -77,7 +168,7 @@ def write_video(
     path: Path,
     stills: list[Image],
     still_seconds: float = 1.5,
-    scroll_seconds: float = 0.75,
+    change_seconds: float = 0.75,
     fps: int = FPS,
 ) -> list[Pause]:
     """Write a recording of ``stills`` to ``path`` (``.mp4``); returns each still's pause.
@@ -86,31 +177,20 @@ def write_video(
     """
     height, width = stills[0].shape[:2]
     frames = [cast(Image, cv2.resize(s, (width, height), interpolation=cv2.INTER_AREA)) for s in stills]
-    writer = cv2.VideoWriter(str(path), cv2.CAP_FFMPEG, cv2.VideoWriter.fourcc(*"mp4v"), fps, (width, height))
-    assert writer.isOpened(), f"OpenCV can't write {path}"
+    written: list[Image] = []
     pauses: list[Pause] = []
-    count = 0
-
-    def write(frame: Image) -> None:
-        nonlocal count
-        writer.write(frame)
-        count += 1
-
-    try:
-        for i, frame in enumerate(frames):
-            if i > 0:
-                tall = np.vstack([frames[i - 1], frame])
-                steps = max(1, round(scroll_seconds * fps))
-                for step in range(1, steps):
-                    t = step / steps
-                    offset = round(height * (3 * t * t - 2 * t * t * t))  # eased like a fling
-                    write(tall[offset : offset + height])
-            start = count
-            for _ in range(max(1, round(still_seconds * fps))):
-                write(frame)
-            pauses.append(Pause(_ms(start, fps), _ms(count - 1, fps)))
-    finally:
-        writer.release()
+    for i, frame in enumerate(frames):
+        if i > 0:
+            wide = np.hstack([frames[i - 1], frame])
+            steps = max(1, round(change_seconds * fps))
+            for step in range(1, steps):
+                t = step / steps
+                offset = round(width * (3 * t * t - 2 * t * t * t))  # slower at both ends
+                written.append(wide[:, offset : offset + width].copy())
+        start = len(written)
+        written += [frame] * max(1, round(still_seconds * fps))
+        pauses.append(Pause(_ms(start, fps), _ms(len(written) - 1, fps)))
+    write_frames(path, written, fps)
     return pauses
 
 

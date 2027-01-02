@@ -142,7 +142,7 @@ def record(engine: OcrEngine, tmp_path: Path) -> Callable[..., dict[str, Any]]:
                 pipelines.append(Pipeline(Translated(engine, still[1])))
             order.append(shown[id(still)])
         video = tmp_path / f"{len(list(tmp_path.iterdir()))}.mp4"
-        write_video(video, [images[index] for index in order], still_seconds=0.75, scroll_seconds=0.25)
+        write_video(video, [images[index] for index in order], still_seconds=0.75, change_seconds=0.25)
         doc: dict[str, Any] = ObservationProcessor(watch(ByStill(images, pipelines))).process(video).document.model_dump(mode="json")
         assert_valid_result_document(doc)
         return doc

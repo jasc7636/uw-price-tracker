@@ -27,7 +27,7 @@ TRUTHS: list[dict[str, Any]] = sorted(
     (
         truth
         for path in GROUND_TRUTH.glob("*.json")
-        if "language" in (truth := json.loads(path.read_text(encoding="utf-8")))
+        if "language" in (truth := json.loads(path.read_text(encoding="utf-8"))) and truth.get("kind") != "video"
     ),
     key=lambda truth: (truth["language"], truth["file"]),
 )
@@ -89,7 +89,7 @@ def test_a_video_of_the_images_gives_the_same(language: str, with_unknown: bool,
     images = [_resized(read_image(IMGS / truth["file"])) for truth in truths]
     if with_unknown:
         images.insert(1, np.full_like(images[0], 90))
-    write_video(tmp_path / "v.mp4", images, still_seconds=0.75, scroll_seconds=0.25)
+    write_video(tmp_path / "v.mp4", images, still_seconds=0.75, change_seconds=0.25)
 
     doc = _process(tmp_path / "v.mp4")
 

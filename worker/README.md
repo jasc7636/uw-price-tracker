@@ -94,7 +94,7 @@ This is in `uncharted_waters_ocr/language.py`, for every upload in the same way:
 
 ### Frames that are kept until then
 
-- **Up to 12 frames** of a recording wait in memory in full size until the language is clear (`KEPT_FRAMES` in `observation.py`). At 1080×2340 that is at most about 91 MB. In the measured recordings, at most 6 frames were needed.
+- **Up to 12 frames** of a recording wait in memory in full size until the language is clear (`KEPT_FRAMES` in `observation.py`). At 1080×2340 that is at most about 91 MB. In the measured recordings, at most 6 frames were needed. With the frames that are read while scrolling, which show only about a quarter that is new, the first one was enough in each.
 - **Frames without a known screen** aren't kept and don't count, since there is nothing to interpret.
 - **Once the language is clear,** the kept frames are interpreted. After that, only one full-size frame is in memory.
 - **If it isn't clear within those 12,** only the text of the following frames is kept until it is. These frames are then decoded once more, up to the last one that is needed.
@@ -131,6 +131,7 @@ Test images: `spanish_products_info_alexandria.png` has a title that `tessdata_f
 `uncharted_waters_ocr/screens/products_info.py` finds the city cards below the popup's title bar, and in each the city name and the goods cells. A card is collapsed (one row of goods) or opened (several rows, which scroll inside the card). Any number of them may be opened. The numbers were measured on ten recordings, in 673 frames with this popup.
 
 - **Height of a collapsed card:** the name's place and the sizes of text and icons follow from it. It is the height of the shortest card between the first and the last one, since only these two can be cut off. If there are no others, it is that of the taller one. If that is more than 15 % away from 0.273 of the card's width, no collapsed card was measured, and the height follows from the width. This is so when only opened cards are on the screen.
+- **The ornament of the title bar** reaches over the top of the list. Just below the last bit of a card, it joins that, the gap and the next card into one beige area. So the first card starts below the last row in which at most 10 % is beige, left of the ornament. That only counts from 5 % of a collapsed card's height on, since a card closer to the title bar starts there. Otherwise its name would be looked for too far up.
 - **The name of the card at the top of the list** is visible if there is room for it above the first row of goods: at least 0.30 of a collapsed card's height. Opened cards with a visible name had at least 0.37, those without at most 0.25. Without a goods cell, the name counts as hidden, since there are no goods to give it to.
 - **The name's left edge** is that of the cells in the left column. If none was found there, it is at its usual place, and never at a cell of the right column.
 - **Goods cells** are found by the dark square behind the good's picture. The convex hull of its outline must fill 75 % of its box. The outline alone isn't enough: where a light picture touches a "sold out" or "not listed" badge, the outline goes around the picture. For Paper, only 55 % are left then.
@@ -215,13 +216,29 @@ Measured on the tracked test images, against `tessdata_fast` alone: stock 60/60 
 A file ending in `.mp4` or `.mov` (the server names media files by their detected type) is a screen recording. It goes through frame selection, then the Pipeline's two steps for the chosen frames, then merging (`uncharted_waters_ocr/video.py`, `merging.py`).
 
 - **Decoding:** OpenCV's bundled FFmpeg (in `opencv-python-headless`; no system FFmpeg, no PyAV). Checked in the Docker image with OpenCV 5.1: iPhone-style HEVC `.mov` (`hvc1`, 8- and 10-bit) and Android-style H.264 `.mp4` decode, and rotation metadata is applied, with the same pixels as FFmpeg's own decoder (the test files were made with FFmpeg 8.1 in a throwaway container; none is checked in). The video is decoded twice: to choose frames on small thumbnails, and to read and interpret the chosen ones. Only if the language isn't clear soon enough, some are decoded a third time (see "Languages"). Decoding is cheap next to OCR: a few milliseconds per 1080×2340 frame, against a few hundred per frame read.
-- **Samples:** `VIDEO_SAMPLE_FPS` (default 4) times per second, the frame shown at that moment. Phones record at a variable frame rate and may hold one frame through a whole still moment, so a sample is the latest frame at or before its time, never the next one.
-- **Frame selection:** frames are compared on 96-pixel-wide grayscale thumbnails, by the share of pixels whose grey level changed by more than 24.
+- **Two checks choose the frames,** side by side in the same pass: one finds still moments, the other follows a list while it is scrolled. They share which frame was read last, so neither reads what the other just has.
+- **Samples:** `VIDEO_SAMPLE_FPS` (default 4) times per second for still moments, and `VIDEO_SCROLL_FPS` (default 10) times for scrolling. Phones record at a variable frame rate and may hold one frame through a whole still moment, so a sample is the latest frame at or before its time, never the next one.
+- **Still moments:** frames are compared on 96-pixel-wide grayscale thumbnails, by the share of pixels whose grey level changed by more than 24.
   1. A sample is stable when less than 1 % of its pixels changed since the previous sample.
   2. A stable sample gets OCR only if more than 1.5 % changed since the last frame that got OCR. Coming back to an earlier view reads it again; merging takes care of the repeats.
-  3. Above `VIDEO_MAX_OCR_FRAMES` (default 300) such frames, the ones that differ most from each other are kept (the first, then again and again the one farthest from those kept), and the observation gets a warning.
 
-  The thresholds come from the tracked screenshots: a ticking timer changes 0.4 % of the pixels, a list scrolled by one row of cards 3.6 % (by two rows 2.6 %), a list still creeping by 5 pixels 7.9 %; compression noise changes none. On a real 6-minute recording (486 × 1080, 30 fps, animated game screens) they chose 125 frames out of 1449 samples, none blurred by motion, and missed no market view.
+  The thresholds come from the tracked screenshots: a ticking timer changes 0.4 % of the pixels, a list scrolled by one row of cards 3.6 % (by two rows 2.6 %), a list still creeping by 5 pixels 7.9 %; compression noise changes none.
+- **Scrolling:** moving frames of these recordings are as sharp as still ones, so they can be read.
+  1. Each sample is compared with the previous one on a grayscale strip from the middle of the picture (22 to 78 % of its height, 30 to 95 % of its width), 80 by 610 pixels. It is that fine in height because the cards of a list look alike: on the thumbnails, the shift was often wrong by whole cards.
+  2. The middle 210 rows of the earlier strip are looked for in the later one. If they are found there with a correlation above 0.9, the distance is how far the list moved: up to 200 rows, which is 18 % of the picture's height. In the recordings of ten languages, scrolled lists had at least 0.98, apart from a few with 0.92 to 0.96.
+  3. Two strips that differ by less than 1.5 grey levels on average are the same view, unmoved. Otherwise, a plain picture would seem to be scrolled, since every shift fits it equally well. A list scrolled by a single row differed by at least 2.4.
+  4. Anything else isn't scrolling: another screen, an animation, or a flick that is too fast. After that, nothing of the view counts as read.
+  5. A frame gets OCR when the list has moved by a quarter of the strip's height (152 rows) since it was last read, up and down added up. When scrolling starts from a view that hasn't been read, so does the last frame before it moved, because what is at the edge of the list is about to leave it.
+
+  From 6 samples per second on, the example recordings gave the same goods as with every frame. 10 leaves room for scrolling about 40 % faster.
+- **Limit:** above `VIDEO_MAX_OCR_FRAMES` (default 300) frames of both kinds together, the ones that differ most from each other are kept (the first, then again and again the one farthest from those kept), and the observation gets a warning.
+- **Known gap:** what only comes into view in the last moment before the recording ends or the screen changes isn't read, if the list doesn't rest there for about half a second and hasn't moved by a quarter since the last frame read.
+
+  | Recording | Frames read | Goods read | Time on the development machine |
+  | --- | --- | --- | --- |
+  | Spanish (36 s), before and with scrolling | 11, 45 | 24, 47 | 10 s, 18 s |
+  | German (43 s), before and with scrolling | 13, 43 | 34, 47 | 12 s, 20 s |
+  | Real recording (6 min), before and with scrolling | 125, 159 | 83, 83 | 37 s, 44 s |
 - **Merging,** one reading per (city, good) per observation:
   - price and percentage from the latest frame, since a recording can span a price reset and then only the new prices count (a misread in the latest frame wins too; that's accepted); their confidences are the highest among the frames that agree with it;
   - the stock from the latest frame with a readable stock (sold out counts);
@@ -237,16 +254,16 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - `screen` and `partial` of a reading are those of its first matching place.
   - The real recording below keeps 21 frames for its 91 readings, 8 of them rejected.
 - **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, or dropped if it is cut off, whatever neighbouring frames show.
-- **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
+- **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment or scrolling has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
 - **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.
   - The OCR reads the full-size frames. The boxes of the readings are converted to the pixels of the picture, by the same factor as the picture, rounded and kept inside it. They stay as they are for a frame that isn't made smaller, and for screenshots. This also holds when the picture can't be made or saved.
   - Only merging decides which frames are needed. Until then, the JPEGs of all frames with readings are held in memory, about 40 MB at most, so that the video isn't decoded once more for them.
 - **Leases:** the job loop extends the job's lease every 40 s while any file is processed, so long videos aren't taken over (see "Job loop").
 
-`tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by scrolling transitions, MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
+`tests/test_video.py` generates short recordings from the tracked screenshots during the test (`tests/videos.py`: still moments joined by changes of the screen, or lists put together from several screenshots that are scrolled; MPEG-4 Part 2 in MP4, which OpenCV can write on every platform). `python tests/videos.py OUT.mp4 IMAGE [IMAGE ...]` writes one by hand, e.g. for the smoke test.
 
-A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 MB; six cities' markets, cut after a price reset, without audio), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right, and no kept frame is unnecessary (43 s on the development machine); `tessdata_fast` alone finds 68 and no stock. It is the one large video in the repository, and it is in the Docker image's tests too.
+A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 MB; six cities' markets, cut after a price reset, without audio), against `tests/ground_truth/screencapture_after_reset.json`, the latest price, percentage and stock of each of its 83 (city, good). Read as the worker reads it, every one is right, and no kept frame is unnecessary (44 s on the development machine); `tessdata_fast` alone finds 68 and no stock. It is the one large video in the repository, and it is in the Docker image's tests too.
 
 ## Job loop
 
@@ -257,7 +274,7 @@ A real recording is checked too: `tests/imgs/screencapture_after_reset.mp4` (28 
 - Before it completes the job of a recording, it saves the pictures of its frames as `<observation id>_<frame_ms>ms.jpg` next to the recording. Each goes to a file in `<MEDIA_DIR>/.tmp` first and is then renamed, so it is there whole or not at all. What a crash leaves in `.tmp`, the server's media cleanup removes. If a picture can't be made or saved, the log has a warning and the job goes on. The worker never creates an alliance's folder: if it is missing, the alliance was deleted. When it ends a job, it deletes the pictures that the result doesn't need, and after a failure all of them, also those of an earlier attempt that broke off. Only if the last attempt itself breaks off can a failed recording keep pictures.
 - It waits for notifications on `uw_jobs`, which the server sends when it commits new jobs, and also polls every 10-30 s because notifications aren't durable. It reconnects when the database connection drops, and finishes its current job on SIGTERM.
 - It loads both engines once at start-up, each limited to one thread: `OCR_ENGINE` reads every patch, RapidOCR reads again what it can't be trusted on (see "Engine fallback"; with `OCR_ENGINE=rapidocr` there is no fallback).
-- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder, writable for the pictures of recordings' frames; `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4, above 0 and at most 60) and `VIDEO_MAX_OCR_FRAMES` (default 300, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces" and "Metrics".
+- Configuration: the libpq variables (`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`) or `DATABASE_URL`; `MEDIA_DIR`, the media folder, writable for the pictures of recordings' frames; `OCR_ENGINE` (default `tessdata_fast`); `OCR_FALLBACK_MIN_CONFIDENCE` (default 0.50); `VIDEO_SAMPLE_FPS` (default 4) and `VIDEO_SCROLL_FPS` (default 10), both above 0 and at most 60, and `VIDEO_MAX_OCR_FRAMES` (default 300, a whole number of at least 1), see "Screen recordings" (another value stops the worker at start-up with exit code 2); `RULES_FILE`; `OTEL_EXPORTER_OTLP_ENDPOINT` (default empty), see "Traces" and "Metrics".
 
 ### Log format
 

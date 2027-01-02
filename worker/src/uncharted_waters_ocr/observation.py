@@ -28,8 +28,9 @@ from uncharted_waters_ocr.video import ChosenFrame, VideoError, VideoSettings, i
 log = logging.getLogger(__name__)
 
 KEPT_FRAMES = 12
-"""The most frames of a video that wait in memory, in full size, until its language is clear. The
-example recordings needed 1 to 6. Twelve take 91 MB at 1080 x 2340, and 300 MB in 4K."""
+"""The most frames of a video that wait in memory, in full size, until its language is clear. In
+the example recordings, the first one was enough, and in none were more than 6 needed. Twelve
+take 91 MB at 1080 x 2340, and 300 MB in 4K."""
 
 
 class ProcessingError(Exception):
@@ -96,10 +97,11 @@ class ObservationProcessor:
                 selection = select_frames(path, self._video)
                 choice.set_attribute("frames", len(selection.frames))
             log.info(
-                "%s: %d samples, %d still moments, %d frames to read",
+                "%s: %d samples, %d frames with something new (%d while scrolling), %d frames to read",
                 path.name,
                 selection.samples,
                 selection.candidates,
+                selection.scrolled,
                 len(selection.frames),
             )
             reading = _VideoReading(self._pipeline, path)

@@ -146,7 +146,7 @@ the user navigates. Pages use it through `useUploads()`.
   its page (`LanguageBadge`), with the name from `rules/rules.json`. A finished
   upload that shows only unknown screens has "No known screen" instead, and its
   page says that the game's language may not be supported. Uploads that aren't done
-  have neither, nor does a recording without a still moment.
+  have neither, nor does a recording without a frame to read.
 - **Why an upload failed** isn't in the list's answer, so a failed row loads its
   upload.
 - **The order** is the server's for every list: newest capture first, so a

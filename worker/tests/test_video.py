@@ -1,7 +1,7 @@
 """Seam 2 for screen recordings: a video file in, one result document out.
 
-The recordings are generated during the test from the tracked screenshots (``videos.py``):
-still moments joined by scrolling transitions. Some tests read the frames with a real
+One real recording is tracked. The others are generated during the test from the tracked screenshots (``videos.py``):
+still moments joined by changes of the screen, or lists that are scrolled. Some tests read the frames with a real
 engine; the others with a scripted pipeline that answers, for each frame, what was scripted
 for the screenshot it shows, so that votes and stocks can be chosen freely.
 
@@ -17,7 +17,21 @@ import numpy as np
 import pytest
 
 from conftest import GROUND_TRUTH, IMGS, assert_valid_result_document, requires_engine
-from videos import FrameWatch, Pause, nearest_still, read_image, scrolled_to_the_compass, write_video
+from videos import (
+    FrameWatch,
+    Pause,
+    ScrollingList,
+    boston_list,
+    cape_town_list,
+    nearest_still,
+    products_info_list,
+    read_image,
+    scrolled_to_the_compass,
+    steadily,
+    write_frames,
+    write_scrolling,
+    write_video,
+)
 
 from uncharted_waters_ocr.image_text import ImageText
 from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
@@ -214,7 +228,7 @@ def pipeline() -> Pipeline:
 
 
 @requires_engine("tessdata_fast")
-def test_a_scrolled_list_is_read_once_per_good(stills: dict[str, Image], pipeline: Pipeline, tmp_path: Path) -> None:
+def test_a_good_in_two_still_moments_is_read_once(stills: dict[str, Image], pipeline: Pipeline, tmp_path: Path) -> None:
     video = tmp_path / "boston.mp4"
     frames = [stills["boston_top"], stills["boston_down"]]
     pauses = write_video(video, frames)
@@ -223,7 +237,7 @@ def test_a_scrolled_list_is_read_once_per_good(stills: dict[str, Image], pipelin
     doc = ObservationProcessor(recording).process(video).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
-    # Only the two still moments were read, not the scrolling between them.
+    # Only the two still moments were read, not the change between them.
     assert [nearest_still(frame, frames)[0] for frame in recording.frames] == [0, 1]
     assert all(nearest_still(frame, frames)[1] < 5 for frame in recording.frames)
     assert doc["screens"] == ["purchase"] and doc["cities"] == ["Boston"]
@@ -357,14 +371,11 @@ RECORDING = IMGS / "screencapture_after_reset.mp4"
 
 @requires_engine("tessdata_fast")
 @requires_engine("rapidocr")
-def test_a_real_recording_against_its_ground_truth() -> None:
-    from uncharted_waters_ocr.ocr import build_engine
-
+def test_a_real_recording_against_its_ground_truth(both_engines: Pipeline) -> None:
     truth = json.loads((GROUND_TRUTH / f"{RECORDING.stem}.json").read_text(encoding="utf-8"))
     expected = {(r["city"], r["item"]): r for r in truth["readings"]}
-    pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
 
-    processed = ObservationProcessor(pipeline).process(RECORDING)
+    processed = ObservationProcessor(both_engines).process(RECORDING)
     doc = processed.document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
@@ -389,6 +400,143 @@ def test_a_real_recording_against_its_ground_truth() -> None:
     kept = {p["frame_ms"] for r in doc["readings"] for p in r["locations"]}
     assert [ms for ms in sorted(kept) if {ms} not in frames_of] == [], "frames that no reading needs"
     assert list(processed.pictures) == sorted(kept)
+
+
+type Values = dict[tuple[str, str], tuple[int, int, int | None]]
+"""Price, percentage and stock by city and good."""
+
+
+def _labelled(*images: str) -> Values:
+    """What the ground truth of ``images`` says about the goods that are fully visible in one of them."""
+    values: Values = {}
+    for name in images:
+        truth = json.loads((GROUND_TRUTH / f"{name}.json").read_text(encoding="utf-8"))
+        cards = [(truth.get("city_matched"), card) for card in truth.get("cards", [])]
+        cards += [(row["city_matched"], good) for row in truth.get("city_rows", []) if not row["partial"] for good in row["goods"]]
+        for city, card in cards:
+            if card["price"] is not None and not card.get("partial"):
+                values[city, card["item_matched"]] = (card["price"], card["price_pct"], card.get("stock"))
+    return values
+
+
+def _accepted(doc: dict[str, Any]) -> Values:
+    """The readings of a recording in which every fully visible good can be read: none is rejected."""
+    assert_valid_result_document(doc)
+    assert [r for r in doc["readings"] if r["rejected"]] == []
+    return {
+        (_value(r["city"]), _value(r["item"])): (_value(r["price"]), _value(r["price_pct"]), _value(r["stock"]))
+        for r in doc["readings"]
+    }
+
+
+@pytest.fixture(scope="module")
+def both_engines() -> Pipeline:
+    """Reads as the worker does."""
+    from uncharted_waters_ocr.ocr import build_engine
+
+    return Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
+
+
+@pytest.fixture(scope="module")
+def cities() -> ScrollingList:
+    return products_info_list()
+
+
+TURKISH_CITIES = ("turkish_products_info", "turkish_products_info_building")
+BOSTON = (BOSTON_TOP.stem, BOSTON_DOWN.stem)
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.parametrize(
+    "way",
+    [
+        pytest.param([(0.0, 1.0, 4)], id="down"),
+        pytest.param([(1.0, 0.0, 4)], id="up"),
+        pytest.param([(0.0, 0.0, 1), (0.0, 0.4, 2), (0.4, 0.4, 1), (0.4, 1.0, 2), (1.0, 1.0, 1)], id="with-pauses"),
+        pytest.param([(0.4, 1.0, 2), (1.0, 0.0, 3)], id="down-and-up-again"),
+        pytest.param([(0.0, 1.0, 1)], id="quickly"),
+    ],
+)
+def test_all_goods_of_a_scrolled_list_are_read(
+    way: list[tuple[float, float, float]], cities: ScrollingList, both_engines: Pipeline, tmp_path: Path
+) -> None:
+    video = tmp_path / "scrolled.mp4"
+    # The first frame is already part of the scrolling, where the way doesn't begin with a pause. The list rests
+    # at the end: what comes into view in the last moment of a recording may be missed.
+    positions = [at for a, b, seconds in way for at in steadily(round(a * cities.end), round(b * cities.end), seconds)]
+    write_scrolling(video, cities, positions + positions[-1:] * 10)
+
+    doc = ObservationProcessor(both_engines).process(video).document.model_dump(mode="json")
+
+    assert _accepted(doc) == _labelled(*TURKISH_CITIES)
+    assert doc["language"] == "tr" and doc["screens"] == ["products_info"] and doc["warnings"] == []
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+def test_all_goods_of_a_scrolled_market_are_read(both_engines: Pipeline, tmp_path: Path) -> None:
+    video = tmp_path / "market.mp4"
+    boston = boston_list()
+    write_scrolling(video, boston, steadily(0, boston.end, 2) + [boston.end] * 10)
+
+    doc = ObservationProcessor(both_engines).process(video).document.model_dump(mode="json")
+
+    assert _accepted(doc) == _labelled(*BOSTON)
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+def test_a_fast_flick_loses_nothing_of_the_views_before_and_after_it(
+    cities: ScrollingList, both_engines: Pipeline, tmp_path: Path
+) -> None:
+    video = tmp_path / "flick.mp4"
+    write_scrolling(video, cities, [0] * 20 + [cities.end // 2] + [cities.end] * 20)
+    recording = RecordingPipeline(both_engines)
+
+    doc = ObservationProcessor(recording).process(video).document.model_dump(mode="json")
+
+    assert [nearest_still(f, [cities.scrolled(0), cities.scrolled(cities.end)])[0] for f in recording.frames] == [0, 1]
+    assert _accepted(doc) == _labelled(*TURKISH_CITIES)
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.parametrize("fading", [0, 6], ids=["at-once", "fading"])
+def test_no_good_gets_the_city_of_another_screen_when_the_screen_changes_while_scrolling(
+    fading: int, both_engines: Pipeline, tmp_path: Path
+) -> None:
+    video = tmp_path / "change.mp4"
+    boston, cape_town = boston_list(), cape_town_list()
+    before = [boston.scrolled(at) for at in steadily(0, 300, 1)]
+    after = [cape_town.scrolled(at) for at in steadily(0, cape_town.end, 1)]
+    shares = np.linspace(0, 1, fading + 2)[1:-1]
+    between = [cast(Image, cv2.addWeighted(after[0], share, before[-1], 1 - share, 0)) for share in shares]
+    write_frames(video, before + between + after + between[::-1] + before[::-1])
+
+    doc = ObservationProcessor(both_engines).process(video).document.model_dump(mode="json")
+
+    found = _accepted(doc)
+    expected = _labelled(*BOSTON, CAPE_TOWN.stem)
+    assert {key: values for key, values in found.items() if expected.get(key) != values} == {}
+    assert {city for city, _ in found} == {"Boston", "Cape Town"}
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+def test_the_frame_cap_counts_the_frames_of_scrolling_too(
+    cities: ScrollingList, both_engines: Pipeline, tmp_path: Path
+) -> None:
+    video = tmp_path / "scrolled-cap.mp4"
+    write_scrolling(video, cities, [0] * 20 + steadily(0, cities.end, 3) + [cities.end] * 20)
+    recording = RecordingPipeline(both_engines)
+
+    doc = ObservationProcessor(recording, VideoSettings(max_ocr_frames=3)).process(video).document.model_dump(mode="json")
+
+    assert len(recording.frames) == 3
+    (warning,) = doc["warnings"]
+    assert "VIDEO_MAX_OCR_FRAMES" in warning and "still" not in warning
+    assert _accepted(doc).items() <= _labelled(*TURKISH_CITIES).items()
 
 
 # --- read with a scripted pipeline ----------------------------------------------------
@@ -842,6 +990,38 @@ def test_a_rejected_reading_has_a_place_where_its_good_was_recognised_again(
     }  # fmt: skip
 
 
+@pytest.mark.parametrize("bars", ["upright", "gradient-down", "gradient-across"])
+def test_a_plain_picture_that_stands_still_is_read_once(bars: str, tmp_path: Path) -> None:
+    # However far it is shifted, it fits itself.
+    grey = np.linspace(30, 220, 2176 if bars == "gradient-down" else 1004)
+    if bars == "upright":
+        grey = np.where(np.arange(1004) // 50 % 2 == 0, 60.0, 180.0)
+    plane = np.tile(grey[:, None], (1, 1004)) if bars == "gradient-down" else np.tile(grey, (2176, 1))
+    picture = cast(Image, cv2.merge([plane.astype(np.uint8)] * 3))
+    video = tmp_path / "plain.mp4"
+    write_frames(video, [picture] * 40)
+    scripted = ScriptedPipeline([picture], [_market("Boston")])
+
+    ObservationProcessor(scripted).process(video)
+
+    assert scripted.shown == [0]
+
+
+@pytest.mark.parametrize("scroll_fps", [2, 10])
+def test_a_frame_that_both_checks_find_counts_once(cities: ScrollingList, scroll_fps: float, tmp_path: Path) -> None:
+    from uncharted_waters_ocr.video import select_frames
+
+    video = tmp_path / "both.mp4"
+    other = boston_list().scrolled(0)
+    view = cv2.resize(other, (cities.screen.shape[1], cities.screen.shape[0]), interpolation=cv2.INTER_AREA)
+    write_frames(video, [cast(Image, view)] * 13 + [cities.scrolled(at) for at in [0] * 8 + steadily(0, cities.end, 4)])
+
+    selection = select_frames(video, VideoSettings(scroll_fps=scroll_fps))
+
+    indexes = [frame.index for frame in selection.frames]
+    assert indexes == sorted(set(indexes)) and selection.candidates == len(indexes)
+
+
 def test_the_frame_cap_keeps_the_frames_that_differ_most(stills: dict[str, Image], tmp_path: Path) -> None:
     video = tmp_path / "cap.mp4"
     # The two Boston views are close to each other; Cape Town is far from both.
@@ -903,17 +1083,19 @@ def test_a_video_has_the_language_of_its_frames_with_a_known_screen(
     assert doc["language"] == expected
 
 
-def test_a_video_without_still_moments_has_no_readings(stills: dict[str, Image], tmp_path: Path) -> None:
+def test_a_video_without_still_moments_or_scrolling_has_no_readings(stills: dict[str, Image], tmp_path: Path) -> None:
     video = tmp_path / "moving.mp4"
     frames = [stills["boston_top"], stills["cape_town"]]
-    write_video(video, frames, still_seconds=0.125, scroll_seconds=1.0)
+    write_video(video, frames, still_seconds=0.125, change_seconds=1.0)
     scripted = ScriptedPipeline(frames, [_market("Boston"), _market("Cape Town")])
 
     doc = ObservationProcessor(scripted).process(video).document.model_dump(mode="json")
 
     assert scripted.shown == []
     assert_valid_result_document(doc)
-    assert doc["readings"] == [] and doc["warnings"]
+    assert doc["readings"] == []
+    (warning,) = doc["warnings"]
+    assert "no frame to read" in warning
 
 
 # --- the pictures of the frames -------------------------------------------------------
@@ -1085,6 +1267,11 @@ def test_an_undecodable_video_raises(suffix: str, tmp_path: Path) -> None:
         ("VIDEO_SAMPLE_FPS", "inf"),
         ("VIDEO_SAMPLE_FPS", "nan"),
         ("VIDEO_SAMPLE_FPS", "61"),
+        ("VIDEO_SCROLL_FPS", "0"),
+        ("VIDEO_SCROLL_FPS", "-1"),
+        ("VIDEO_SCROLL_FPS", "fast"),
+        ("VIDEO_SCROLL_FPS", "nan"),
+        ("VIDEO_SCROLL_FPS", "60.5"),
         ("VIDEO_MAX_OCR_FRAMES", "0"),
         ("VIDEO_MAX_OCR_FRAMES", "2.5"),
     ],
@@ -1102,15 +1289,17 @@ def test_video_settings_default_to_the_spec(monkeypatch: pytest.MonkeyPatch) -> 
     from uncharted_waters_ocr.video import video_settings_from_environment
 
     monkeypatch.delenv("VIDEO_SAMPLE_FPS", raising=False)
+    monkeypatch.delenv("VIDEO_SCROLL_FPS", raising=False)
     monkeypatch.delenv("VIDEO_MAX_OCR_FRAMES", raising=False)
 
-    assert video_settings_from_environment() == VideoSettings(sample_fps=4, max_ocr_frames=300)
+    assert video_settings_from_environment() == VideoSettings(sample_fps=4, scroll_fps=10, max_ocr_frames=300)
 
 
 def test_video_settings_can_be_set(monkeypatch: pytest.MonkeyPatch) -> None:
     from uncharted_waters_ocr.video import video_settings_from_environment
 
     monkeypatch.setenv("VIDEO_SAMPLE_FPS", "2.5")
+    monkeypatch.setenv("VIDEO_SCROLL_FPS", "60")
     monkeypatch.setenv("VIDEO_MAX_OCR_FRAMES", "40")
 
-    assert video_settings_from_environment() == VideoSettings(sample_fps=2.5, max_ocr_frames=40)
+    assert video_settings_from_environment() == VideoSettings(sample_fps=2.5, scroll_fps=60, max_ocr_frames=40)

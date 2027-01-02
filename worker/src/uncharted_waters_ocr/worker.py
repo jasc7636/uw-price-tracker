@@ -24,7 +24,8 @@ object per line, on stderr (see ``uncharted_waters_ocr.json_log``). Configuratio
 environment: the libpq variables (``PGHOST``, ``PGUSER``, ``PGPASSWORD``, ...) or
 ``DATABASE_URL``, ``MEDIA_DIR`` (the media folder, which must be writable for the pictures),
 ``OCR_ENGINE`` (default ``tessdata_fast``), ``OCR_FALLBACK_MIN_CONFIDENCE`` (default 0.50),
-``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_MAX_OCR_FRAMES`` (default 300), ``RULES_FILE`` and
+``VIDEO_SAMPLE_FPS`` (default 4), ``VIDEO_SCROLL_FPS`` (default 10), ``VIDEO_MAX_OCR_FRAMES``
+(default 300), ``RULES_FILE`` and
 ``OTEL_EXPORTER_OTLP_ENDPOINT``, the collector that gets the jobs' traces and the worker's metrics
 (default none; see ``uncharted_waters_ocr.tracing`` and ``uncharted_waters_ocr.metrics``).
 
@@ -347,6 +348,7 @@ def main() -> int:
             "fallback": fallback.name if fallback else None,
             "min_confidence": min_confidence,
             "video_sample_fps": video.sample_fps,
+            "video_scroll_fps": video.scroll_fps,
             "video_max_ocr_frames": video.max_ocr_frames,
         },
     )

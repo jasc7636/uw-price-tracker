@@ -715,7 +715,7 @@ const NO_KNOWN_SCREEN = "No market or Products Info screen was recognised. The g
 
 test.each<[string, Partial<StoredObservation>]>([
   ['a known screen', { language: 'en', screens: ['unknown', 'purchase'] }],
-  // A recording without a still moment.
+  // A recording without a frame to read.
   ['no screen at all', {}],
 ])('an upload with %s but without readings says that there are none', async (_, seen) => {
   openAsMember(`/uploads/${BOSTON.id}`, { backend: backendWith({ status: 'done', ...seen }) })
