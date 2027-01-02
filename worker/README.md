@@ -39,16 +39,16 @@ The cities, the goods with their weights and base prices, the plausible percenta
 
 The worker turns one uploaded file into one result document, the JSON it will hand to the database's `complete_job`. It's defined by the shared JSON Schema [`../api/result-document.schema.json`](../api/result-document.schema.json), which the server validates it against. The package bundles a copy in `src/uncharted_waters_ocr/data/` (a test fails while the copies differ; the Docker image copies the shared file over it).
 
-- `ObservationProcessor(Pipeline(engine)).process(path)` returns the `document` of one image or video, and for a video the `pictures` of its frames (see "Screen recordings"). The document has `processing_ms`, the `language`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
+- `ObservationProcessor(Pipeline(engine)).process(path)` returns the `document` of one image or video, and for a video the `pictures` of its frames (see "Screen recordings"). The document has `processing_ms`, the `language`, the screens and cities seen, the observation's warnings (including those of a popup row without priced goods, unless it is cut off) and its readings. A file that can't be decoded raises `ProcessingError`. The claimed job and attempt aren't part of the document; `complete_job` takes them as arguments.
 - `language` is the code of the language the game was read in, as in the rules file, or null when no frame shows a known screen. It is one value for the whole upload, also for a video (see "Languages"). The CLI's records have it per image. Names in `value` are always the English ones, and `raw` is the text as it was read.
 - `Pipeline.process` also takes an already decoded BGR image (`pipeline.process(image, name="frame.png")`), with the same result as the image read from a file.
 - Near-black bars around the screen (letterboxed or pillarboxed screenshots and recordings: every pixel of a bar row or column at grey level 48 or below) are cut off before the screen is classified, and boxes are given in the whole image's pixels. Without this, RapidOCR didn't find the Products Info title bar of `snapshot_201.jpg`.
-- Every market card and every priced Products Info good becomes a reading. Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read (see "Sold out").
+- Every market card and every priced Products Info good becomes a reading, except incomplete ones that are cut off (see "Cut-off cards"). Its `city`, `item`, `price`, `price_pct` and `stock` are each null (nothing read for it: not on the screen, cut off, unreadable) or an extracted value `{value, raw, confidence, engine}`, where `engine` is the engine whose read was kept (see "Engine fallback"). `value` is null when the text read doesn't match a name or hold a number. A sold-out stock is `0` with `raw`, `confidence` and `engine` null, since it's decided by colour, not read (see "Sold out").
 - Small screens (the 486 px wide screen recording) needed four rules, each tested on two of its frames (`recording_istanbul.png` and `recording_kolkata.png` in `tests/imgs`):
   - the city name is read from the plate's left edge, since its first letters may be too dim to be found as letters. If that gives no city, RapidOCR reads a wider strip (see "Titles");
   - one button label in its place (Purchase left, Sell right) is enough when the other reads as no label at all, and RapidOCR reads the labels again when `tessdata_fast` can't;
   - prices and stocks from 1000 on may be shown in thousands (`1.084K`, `7.115K`; older versions showed stock under 10K as is), and a `%` read as `96` (`(9496)`) is a percentage;
-  - a purchase notice (`Agate+3500`, white on a dark band, floating over the cards for a moment) makes the stock strips under it cut off: their stock is unknown, and a video takes it from a frame where it's whole.
+  - a purchase notice (`Agate+3500`, white on a dark band, floating over the cards for a moment) makes the stock strips under it cut off: their stock is unknown, and a video takes it from a frame where it's whole. The compass does too (see "Stock under the compass").
 - Each reading also has its `screen`, the `partial` flag (card or popup row cut off), its places in `locations` (`bbox` of the card or goods cell; `frame_ms`, the frame's time in a video, null for images; `matches`, whether the reading's values were read there), its `warnings`, and `rejected` with a `reason`.
 - Reject or warn, the first failed check in this order deciding the reason:
 
@@ -136,13 +136,14 @@ Test images: `spanish_products_info_alexandria.png` has a title that `tessdata_f
 - **Goods cells** are found by the dark square behind the good's picture. The convex hull of its outline must fill 75 % of its box. The outline alone isn't enough: where a light picture touches a "sold out" or "not listed" badge, the outline goes around the picture. For Paper, only 55 % are left then.
 - **Squares cut off by the card's edge** are measured by their outline, which must fill 45 %. With the hull, the ornament in the card's corner would count as an icon.
 - **The size of the icons** is the median of the whole ones. A badge can be found as a part of its square, which is then 10 % larger. Measured by the largest one, whole cells would count as cut off.
+- **The height of a whole cell** is that of the tallest one that isn't higher than 0.137 of the card's width. Whole ones had 0.130 to 0.135. A highlighted cell that touches the ornament of the title bar is found together with it, and had 0.139 and more. Measured by that one, all other cells would count as cut off.
 - **A card is cut off** (`partial`) if
   - it is lower than a collapsed one,
   - its name has scrolled out of view at the top,
   - it is opened, is the last one, and is lower than a whole opened card (1.01 of its width),
   - or one of its cells is cut off.
 
-**Known gaps:** a last card isn't always marked as cut off, because the footer's colour is close to that of the cards, and the card's box can reach into it. An opened one of which only the first row is visible is as high as a collapsed one that does so. And a row that is partly hidden, by the footer or by the inner edge of an opened card, may not be read although its text is legible. The icon has to be about three quarters visible at the inner edge.
+**Known gaps:** a last card isn't always marked as cut off, because the footer's colour is close to that of the cards, and the card's box can reach into it. An opened one of which only the first row is visible is as high as a collapsed one that does so. If something in such a card weren't recognised, it would be rejected instead of left out. In about 1,000 frames of the recordings, that never happened. And a row that is partly hidden, by the footer or by the inner edge of an opened card, may not be read although its text is legible. The icon has to be about three quarters visible at the inner edge.
 
 **Test images** (`tests/imgs`), each of which fails without the rule it is for:
 
@@ -155,6 +156,18 @@ Test images: `spanish_products_info_alexandria.png` has a title that `tessdata_f
 | `italian_products_info_ornament.jpg` | an ornament (Rio de Janeiro) that the hull would take for an icon |
 
 Their ground truth has the goods whose cells are fully visible. It leaves out cells that are cut off, also those with legible text, such as Pearls and Medicine in Alexandria.
+
+## Cut-off cards
+
+A market card or popup row that is cut off at the edge of the list (`partial`) only gives a reading if its city, good, price and percentage are all recognised, and make sense. This holds for every screen, in screenshots and recordings.
+
+- **Complete ones count,** and keep the mark `partial`. The app shows "Card cut off".
+- **Implausible ones don't count either.** Digits of which only the upper half is visible are read as others: 448 (100%) as 44 and 1%.
+- **The others leave no trace:** no reading, and no warning on the upload. So goods without a visible city give nothing, nor does a city without visible goods. Another screenshot is quicker than completing them by hand.
+- **Cards that are fully visible** are rejected as before when something isn't recognised, so that real reading errors can be corrected.
+- **In a recording,** an incomplete one is still a place of the reading that its city and good have from another frame, if both are recognised (see "Screen recordings"). That is why `result_document` keeps them for a frame, and `merging.py` drops them.
+- **Their text still counts** for deciding the language, and their city for the list of cities that were seen.
+- **The command-line tool** still prints them, since it shows what was read, not what counts.
 
 ## Names that are cut off
 
@@ -177,6 +190,14 @@ Whether a good on the Purchase tab is sold out is decided by the red of the labe
 - **Measured** on tracked images, and on recordings and screenshots in eleven languages: at least 25.3 % on sold-out goods and 0.0 % on goods in stock. In the same images shrunk to a width of 486 px and heavily compressed (JPEG quality 20), at least 7.5 % and 0.0 %. In every third frame of three English recordings without sold-out goods, none of 19,678 strips was taken for sold out.
 - **Why not by the shade of red:** the label's red is purer than the meat's, but not in small, compressed recordings, where its thin letters become as dull.
 
+## Stock under the compass
+
+The round compass at the bottom left of the market lies on top of the cards, and can cover the first digits of a stock: 51.326K was read as 1326. So when it reaches the digits' part of a card's stock strip, the stock isn't read and stays unknown, and so does whether the good is sold out. There is no warning, because nobody can do anything about it. Price and percentage count as usual. In a recording, the stock comes from the latest frame in which it was readable.
+
+- **Where the compass is** (`_find_compass` in `screens/market.py`): always at the same place next to the footer's buttons, as a fraction of the image width. But in small images the buttons are found a few pixels too high, so its exact height is where its golden ring stands out most from its dark disc. This fits all tracked images to 1 or 2 pixels, from 486 to 1080 pixels wide, and takes about half a millisecond.
+- **Only the digits' part counts,** from 0.72 to 0.88 of the icon's height. The margin below it is empty. For the same reason, a strip only counts as cut off by the footer when the digits are.
+- **Example:** Bananas in `snapshot_002.jpg` have no stock. That of Peanuts next to it is read.
+
 ## Engine fallback
 
 `Pipeline(engine, fallback=other)` reads every patch with `engine`, and reads it again with `other` when `engine`'s read turns out not to be trusted. Except for the title bar and the button labels, that is decided in the second step (see "Two steps: reading, then interpreting"). The worker runs `tessdata_fast` first and RapidOCR as the fallback (`uncharted_waters_ocr/fallback.py`).
@@ -187,7 +208,7 @@ Whether a good on the Purchase tab is sold out is decided by the red of the labe
 - **Choosing:** the read that validates is kept; if both or neither do, the more confident one (the first on a tie). When the two reads say different things (city, good, price, percentage, weight or stock), the other engine's text is added to the warnings: the card's or good's, the popup row's, or, for the market's title plate, every reading of the screen.
 - **Partial patches never fall back:** the text and stock strip of a cut-off card, and the city name and goods cells of a cut-off popup row.
 
-Measured on the tracked test images, against `tessdata_fast` alone: stock 59/60 instead of 55/60, every other field unchanged. Of 166 patches, 9 were read again (8 stock strips, 1 card), and RapidOCR's read was kept each time; 8 more would have triggered but were cut off. In the Docker image, time per image rose from 258 to 292 ms on average (RapidOCR alone: 1280 ms) and the container's peak memory (cgroup `memory.peak`) from 83 to 155-175 MB (RapidOCR alone: 157 MB). Peak RSS is higher, 136 to 245 MB, because it also counts shared library and model pages; the run with both engines completes with `--memory 160m --memory-swap 160m`. On Windows, peak working set rose from 96 to 184 MB.
+Measured on the tracked test images, against `tessdata_fast` alone: stock 60/60 instead of 56/60, every other field unchanged. Of 166 patches, 9 were read again (8 stock strips, 1 card), and RapidOCR's read was kept each time; 8 more would have triggered but were cut off. In the Docker image, time per image rose from 258 to 292 ms on average (RapidOCR alone: 1280 ms) and the container's peak memory (cgroup `memory.peak`) from 83 to 155-175 MB (RapidOCR alone: 157 MB). Peak RSS is higher, 136 to 245 MB, because it also counts shared library and model pages; the run with both engines completes with `--memory 160m --memory-swap 160m`. On Windows, peak working set rose from 96 to 184 MB.
 
 ## Screen recordings
 
@@ -204,10 +225,10 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
 - **Merging,** one reading per (city, good) per observation:
   - price and percentage from the latest frame, since a recording can span a price reset and then only the new prices count (a misread in the latest frame wins too; that's accepted); their confidences are the highest among the frames that agree with it;
   - the stock from the latest frame with a readable stock (sold out counts);
-  - frames where the card or popup row is cut off count only when there is no full view;
+  - frames where the card or popup row is cut off count only when there is no full view, and never if it is incomplete (see "Cut-off cards");
   - city, good and warnings from the winning frame, the agreeing one with the highest confidence (the lower of its price and percentage confidences); when the stock comes from another frame, that frame's warnings are added too;
   - frames that disagree on price or percentage add the warning `frames disagree on price and percentage: …`;
-  - rejected readings aren't merged. One is dropped when the recording has an accepted reading of the same city and good, and so are exact repeats (same raw texts and reason). One whose city or good wasn't recognised is never dropped for an accepted one.
+  - rejected readings aren't merged. One is dropped when the recording has an accepted reading of the same city and good, and so are exact repeats (same raw texts and reason). One whose city or good wasn't recognised is never dropped for an accepted one. Those of cut-off cards are always dropped.
 - **Kept frames and places:** only few frames are kept, and a reading has one place (`frame_ms` and box) on each of them where its city and good were recognised.
   - `matches` of a place is true if the reading matches there. It is false where the good is visible but its final values weren't all read: they changed, or the card is covered, cut off, misread or rejected there. Such places don't cause a frame to be kept, with the one exception below.
   - A reading matches on the frames that count for it and show its final price, percentage and stock. A stock that is covered or unreadable there doesn't match a known one. When the final stock isn't known, or no frame has all three values, price and percentage are enough.
@@ -215,7 +236,7 @@ A file ending in `.mp4` or `.mov` (the server names media files by their detecte
   - Every reading matches on at least one kept frame. If no frame has all three final values, a frame with the final stock is kept as well, so that each value can be seen. Frames are chosen step by step, always the one that adds the most readings, the earlier one on a tie. Then those that the others make unnecessary are dropped. So no kept frame is unnecessary, but a smaller choice may exist.
   - `screen` and `partial` of a reading are those of its first matching place.
   - The real recording below keeps 21 frames for its 91 readings, 8 of them rejected.
-- **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, whatever neighbouring frames show.
+- **City:** each frame's readings get the city of their own frame only (the title plate, or the popup row's city name); a card without one is rejected as `city_unmatched`, or dropped if it is cut off, whatever neighbouring frames show.
 - **Observation:** screens and cities in the order first seen; each frame's own warnings prefixed with its time (`2.25 s: …`). A frame the Pipeline fails on is left out with a warning; a video without a still moment has no readings and a warning. A file that can't be opened or decoded raises `ProcessingError` (the job fails with "The file can't be read as a video.").
 - **Pictures:** the processor also makes a small JPEG of each kept frame (`uncharted_waters_ocr/pictures.py`). The web app shows them instead of the video.
   - Quality 60, and the shorter side is at most 720 pixels. A smaller frame isn't enlarged. On the tracked screenshots, that gave 104 KB on average, and the numbers stayed readable.

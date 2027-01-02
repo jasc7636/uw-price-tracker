@@ -132,7 +132,7 @@ def test_card_whose_city_matches_no_city_is_rejected_with_the_text_read() -> Non
     "changes",
     [
         {"item_raw": "Qwerty", "item_matched": None, "item_score": 30.0},
-        {"item_raw": None, "item_matched": None, "item_score": None, "partial": True},
+        {"item_raw": None, "item_matched": None, "item_score": None},
     ],
     ids=["unmatched", "not-read"],
 )
@@ -174,6 +174,42 @@ def test_implausible_card_is_rejected_as_implausible_with_a_warning(changes: dic
 
     assert (reading["rejected"], reading["reason"]) == (True, "implausible")
     assert reading["warnings"], "the warning says which check failed"
+
+
+NO_CITY: dict[str, Any] = {"city": None, "city_raw": None}
+UNKNOWN_CITY: dict[str, Any] = {"city": None, "city_raw": "Qwerty"}
+
+
+@pytest.mark.parametrize(
+    ("changes", "city"),
+    [
+        ({}, NO_CITY),
+        ({}, UNKNOWN_CITY),
+        ({"item_raw": None, "item_matched": None, "item_score": None}, {}),
+        ({"item_raw": "Qwerty", "item_matched": None, "item_score": 30.0}, {}),
+        ({"price_raw": None, "price": None, "price_pct": None, "confidence": {"item": 0.97, "stock": 0.88}}, {}),
+        ({"price_raw": "Price ?? (103%)", "price": None}, {}),
+        ({"price_raw": "Price 1030 (1?%)", "price_pct": None}, {}),
+        ({"price_raw": "Pri 44 1 0", "price": 44, "price_pct": 1}, {}),
+    ],
+    ids=[
+        "no-city", "unknown-city", "no-good", "unknown-good", "no-price-line", "no-price", "no-percentage", "half-digits",
+    ],
+)
+def test_cut_off_card_without_everything_recognised_leaves_no_trace(
+    changes: dict[str, Any], city: dict[str, Any]
+) -> None:
+    incomplete = boston_card(**changes, partial=True, warnings=["something odd"])
+
+    doc = document(purchase(incomplete, **city))
+
+    assert (doc["readings"], doc["warnings"]) == ([], [])
+
+
+def test_cut_off_card_with_everything_recognised_counts_and_is_marked() -> None:
+    reading = only_reading(purchase(boston_card(partial=True, stock=None, stock_raw=None)))
+
+    assert (reading["partial"], reading["rejected"], reading["reason"]) == (True, False, None)
 
 
 def test_good_without_a_known_base_price_skips_the_price_check(tmp_path: Path) -> None:
@@ -268,12 +304,12 @@ def test_products_info_goods_become_readings_of_their_row_city() -> None:
         city_engine=ENGINE,
         goods=[good("Leather", 196, 98, (10, 300, 80, 60)), good("Meat", 81, 90)],
     )
-    cut_off = PopupCityRow(partial=True, warnings=["city name cut off; city unknown"], goods=[good("Tin", 360, 103)])
+    unreadable = PopupCityRow(warnings=["city name unreadable; city unknown"], goods=[good("Tin", 360, 103)])
     boston = PopupCityRow(
         city_raw="Bostom", city_matched="Boston", city_score=83.3, city_confidence=0.6, city_engine=ENGINE
     )
 
-    doc = document(popup(manila, cut_off, boston))
+    doc = document(popup(manila, unreadable, boston))
 
     assert (doc["screens"], doc["cities"]) == (["products_info"], ["Manila", "Boston"])
     leather, meat, tin = doc["readings"]
@@ -282,17 +318,42 @@ def test_products_info_goods_become_readings_of_their_row_city() -> None:
     assert leather["stock"] is None and leather["screen"] == "products_info"
     assert leather["locations"] == [{"frame_ms": None, "bbox": [10, 300, 80, 60], "matches": True}]
     assert (leather["rejected"], meat["rejected"]) == (False, False)
-    assert tin["city"] is None and tin["partial"] is True
+    assert tin["city"] is None and tin["partial"] is False
     assert (tin["rejected"], tin["reason"]) == (True, "city_unmatched")
-    assert tin["warnings"] == ["city name cut off; city unknown"]
+    assert tin["warnings"] == ["city name unreadable; city unknown"]
 
 
 def test_warnings_of_a_popup_row_without_priced_goods_go_to_the_observation() -> None:
-    row = PopupCityRow(partial=True, warnings=["city name cut off; city unknown"])
+    row = PopupCityRow(warnings=["city name unreadable; city unknown"])
 
     doc = document(popup(row))
 
-    assert (doc["warnings"], doc["readings"]) == (["city name cut off; city unknown"], [])
+    assert (doc["warnings"], doc["readings"]) == (["city name unreadable; city unknown"], [])
+
+
+@pytest.mark.parametrize("goods", [[], [good("Tin", 360, 103)]], ids=["no-goods", "a-good"])
+def test_cut_off_popup_row_without_a_city_leaves_no_trace(goods: list[PricedGood]) -> None:
+    row = PopupCityRow(partial=True, warnings=["city name cut off; city unknown"], goods=goods)
+
+    doc = document(popup(row))
+
+    assert (doc["warnings"], doc["readings"]) == ([], [])
+
+
+def test_cut_off_popup_row_gives_only_its_complete_goods() -> None:
+    row = PopupCityRow(
+        city_raw="Manila",
+        city_matched="Manila",
+        city_score=100.0,
+        city_confidence=0.93,
+        city_engine=ENGINE,
+        partial=True,
+        goods=[good("Leather", 196, 98), good(None, 81, 90)],
+    )
+
+    reading = only_reading(popup(row))
+
+    assert (reading["item"]["value"], reading["partial"], reading["rejected"]) == ("Leather", True, False)
 
 
 def test_products_info_good_with_an_implausible_price_is_rejected() -> None:

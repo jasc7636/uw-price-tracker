@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from conftest import GROUND_TRUTH, IMGS, assert_valid_result_document, requires_engine
-from videos import FrameWatch, Pause, nearest_still, read_image, write_video
+from videos import FrameWatch, Pause, nearest_still, read_image, scrolled_to_the_compass, write_video
 
 from uncharted_waters_ocr.image_text import ImageText
 from uncharted_waters_ocr.models import BBox, ImageResult, MarketCard
@@ -32,6 +32,8 @@ BOSTON_TOP = IMGS / "Screenshot_20250403-212831.png"
 """Boston's Purchase tab, scrolled to the top."""
 BOSTON_DOWN = IMGS / "Screenshot_20250403-212847.png"
 """The same list scrolled down by two rows: Pearls to Dye are on both."""
+EDO = IMGS / "snapshot_002.jpg"
+"""Edo's Purchase tab. The compass at the bottom left reaches over a card."""
 CAPE_TOWN = IMGS / "Screenshot_20251103-174706.png"
 """Cape Town's Sell tab."""
 POPUP = IMGS / "snapshot_101.jpg"
@@ -262,6 +264,24 @@ def test_a_card_takes_its_city_only_from_its_own_frame(
         assert reading["rejected"] and reading["reason"] == "city_unmatched", reading
     first = [r for r in doc["readings"] if _pause_of(_place(r)["frame_ms"], pauses) == 0]
     assert any(not r["rejected"] and _value(r["city"]) == "Cape Town" for r in first)
+
+
+@requires_engine("tessdata_fast")
+def test_a_stock_under_the_compass_comes_from_an_earlier_frame(pipeline: Pipeline, tmp_path: Path) -> None:
+    video = tmp_path / "compass.mp4"
+    edo = read_image(EDO)
+    later = edo.copy()
+    later[1520:1562, 45:176] = edo[938:980, 45:176]  # Tea Leaves now have the stock of Firearms, 6135
+    pauses = write_video(video, [edo, scrolled_to_the_compass(later, 180)])
+
+    processed = ObservationProcessor(pipeline).process(video)
+
+    (tea_leaves,) = [r for r in processed.document.readings if r.item and r.item.value == "Tea Leaves"]
+    assert tea_leaves.price and tea_leaves.price.value == 448 and not tea_leaves.partial
+    assert tea_leaves.stock and tea_leaves.stock.value == 11385
+    assert tea_leaves.warnings == []
+    places = [(_pause_of(place.frame_ms or 0, pauses), place.matches) for place in tea_leaves.locations]
+    assert (0, True) in places and (1, True) not in places
 
 
 class FailingEngine:
@@ -570,6 +590,10 @@ def _rejected(card: MarketCard, **misread: Any) -> MarketCard:
     return card.model_copy(update={"weight": 1, **misread})
 
 
+def _without_price(card: MarketCard) -> MarketCard:
+    return card.model_copy(update={"price": None, "price_pct": None, "price_raw": None})
+
+
 @pytest.mark.parametrize(
     "elsewhere",
     [
@@ -579,8 +603,12 @@ def _rejected(card: MarketCard, **misread: Any) -> MarketCard:
         _card("Pearls", 813, 108, stock=713, partial=True),
         _rejected(_card("Pearls", 813, 108, stock=713)),
         _rejected(_card("Pearls", 813, 108), price=None, price_pct=None, price_raw=None),
+        _without_price(_card("Pearls", 813, 108, partial=True)),
     ],
-    ids=["the-stock-changes", "the-price-changes", "the-stock-is-covered", "it-is-cut-off", "it-is-misread", "no-price"],
+    ids=[
+        "the-stock-changes", "the-price-changes", "the-stock-is-covered", "it-is-cut-off", "it-is-misread", "no-price",
+        "its-price-is-cut-off",
+    ],
 )
 def test_a_good_has_a_place_that_does_not_match_on_a_kept_frame_without_its_final_values(
     stills: dict[str, Image], tmp_path: Path, elsewhere: MarketCard
@@ -698,6 +726,37 @@ def test_cut_off_cards_count_only_without_a_full_view(stills: dict[str, Image], 
     assert fish.item and fish.item.value == "Fish" and fish.partial
     frame_ms = _only_place(fish).frame_ms
     assert frame_ms is not None and _pause_of(frame_ms, pauses) == 0
+
+
+def test_incomplete_cut_off_cards_give_no_reading(stills: dict[str, Image], tmp_path: Path) -> None:
+    video = tmp_path / "incomplete.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    results = [
+        _market("Boston", _without_price(_card("Pearls", 813, 108, partial=True)), _card("Agate", 1000, 100)),
+        _market("Boston", _unrecognised(_card("Fish", 76, 109, partial=True))),
+    ]
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert _seen_in(processed, pauses) == {"Agate": [0]}
+    assert processed.document.warnings == []
+
+
+def test_an_incomplete_cut_off_card_is_still_a_place_of_a_rejected_reading(
+    stills: dict[str, Image], tmp_path: Path
+) -> None:
+    video = tmp_path / "incomplete-again.mp4"
+    frames = [stills["boston_top"], stills["cape_town"]]
+    pauses = write_video(video, frames)
+    results = [
+        _market("Boston", _without_price(_card("Pearls", 813, 108, partial=True)), _card("Agate", 1000, 100)),
+        _market("Boston", _rejected(_card("Pearls", 813, 108))),
+    ]
+
+    processed = ObservationProcessor(ScriptedPipeline(frames, results)).process(video)
+
+    assert _places_in(processed, pauses) == {"Agate": [(0, True)], "Pearls": [(0, False), (1, True)]}
 
 
 def test_rejected_readings_are_kept_but_exact_repeats_are_dropped(stills: dict[str, Image], tmp_path: Path) -> None:

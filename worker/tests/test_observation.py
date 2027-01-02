@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from conftest import ENGINE_PARAMS, GROUND_TRUTH, IMGS, RECORDING_FRAME_PREFIX, assert_valid_result_document, requires_engine
+from videos import read_image, scrolled_to_the_compass
 
 from uncharted_waters_ocr.models import MARKET_SCREENS
 from uncharted_waters_ocr.observation import ObservationProcessor, ProcessingError
@@ -49,11 +50,16 @@ def _value(field: dict[str, Any] | None) -> Any:
 
 
 def _expected_readings(truth: dict[str, Any]) -> list[tuple[str | None, str | None, bool]]:
-    """(city, good, partial) per market card or priced popup good, in reading order."""
+    """(city, good, partial) per market card or priced popup good, in reading order. Without those that are
+    cut off and don't show everything."""
     if truth["screen"] in MARKET_SCREENS:
-        return [(truth["city_matched"], card["item_matched"], card["partial"]) for card in truth["cards"]]
+        shown = [(truth["city_matched"], card, card["partial"]) for card in truth["cards"]]
+    else:
+        shown = [(row["city_matched"], good, row["partial"]) for row in truth["city_rows"] for good in row["goods"]]
     return [
-        (row["city_matched"], good["item_matched"], row["partial"]) for row in truth["city_rows"] for good in row["goods"]
+        (city, good["item_matched"], partial)
+        for city, good, partial in shown
+        if not partial or None not in (city, good["item_matched"], good["price"], good["price_pct"])
     ]
 
 
@@ -80,9 +86,8 @@ def test_result_document_matches_ground_truth(
     # Tesseract alone can't read every name in other languages than English. The worker reads those with
     # the RapidOCR fallback, and then test_language_images wants every name.
     without_fallback = truth.get("language", "en") != "en" and engine_name in TESSERACT_ENGINES
-    for (_, good, partial), (_, expected_good, _) in zip(seen, expected, strict=True):
-        # A cut-off name may be unreadable (the scoring script measures how often), never wrong.
-        assert good == expected_good or ((partial or without_fallback) and good is None), (seen, expected)
+    for (_, good, _), (_, expected_good, _) in zip(seen, expected, strict=True):
+        assert good == expected_good or (without_fallback and good is None), (seen, expected)
     assert all(r["screen"] == truth["screen"] and [p["frame_ms"] for p in r["locations"]] == [None] for r in doc["readings"])
 
 
@@ -100,6 +105,23 @@ def test_readings_are_rejected_exactly_when_city_or_good_is_unknown(
             assert reading["reason"] != "implausible" or reading["warnings"], reading
 
 
+@pytest.mark.parametrize(
+    ("name", "goods", "missing"),
+    [
+        ("snapshot_001.jpg", 10, {"Gold", "Dye"}),
+        ("Screenshot_20250403-214939.png", 10, {"Diamonds", "Bananas", "Tin", "Cloth"}),
+    ],
+)
+def test_incomplete_cut_off_cards_give_no_reading_and_no_warning(
+    documents: dict[Path, dict[str, Any]], name: str, goods: int, missing: set[str]
+) -> None:
+    doc = documents[IMGS / name]
+
+    assert len(doc["readings"]) == goods and not any(r["partial"] for r in doc["readings"])
+    assert missing.isdisjoint(_value(r["item"]) for r in doc["readings"])
+    assert doc["warnings"] == []
+
+
 @pytest.mark.parametrize("image", TEST_IMAGES, ids=lambda p: p.name)
 def test_every_extracted_value_names_the_engine(
     engine_name: str, documents: dict[Path, dict[str, Any]], image: Path
@@ -114,7 +136,7 @@ def test_every_extracted_value_names_the_engine(
 
 def test_purchase_readings_carry_the_stock(documents: dict[Path, dict[str, Any]]) -> None:
     image = IMGS / "Screenshot_20250403-214939.png"
-    truth = ground_truth(image)["cards"]
+    truth = [card for card in ground_truth(image)["cards"] if not card["partial"]]
 
     readings = documents[image]["readings"]
 
@@ -142,19 +164,85 @@ def test_undecodable_file_raises(processor: ObservationProcessor, tmp_path: Path
         processor.process(broken)
 
 
+EDO = IMGS / "snapshot_002.jpg"
+"""The Purchase tab with the compass on top of the stock of Bananas."""
+
+
+@pytest.fixture(scope="module")
+def worker_processor() -> ObservationProcessor:
+    """With the worker's engines: tessdata_fast, and RapidOCR for what it can't be trusted on."""
+    return ObservationProcessor(
+        Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
+    )
+
+
+def _readings_of(processor: ObservationProcessor, image: np.ndarray[Any, Any], path: Path) -> dict[str, dict[str, Any]]:
+    """The readings of ``image``, saved as ``path``, by their good."""
+    cv2.imencode(path.suffix, image)[1].tofile(path)
+    doc = processor.process(path).document.model_dump(mode="json")
+    assert_valid_result_document(doc)
+    assert doc["warnings"] == []
+    return {_value(r["item"]): r for r in doc["readings"]}
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.parametrize("width", [486, 888, 1004, 1080])
+def test_a_stock_under_the_compass_is_unknown(worker_processor: ObservationProcessor, width: int, tmp_path: Path) -> None:
+    # The widths of the tracked images.
+    image = read_image(EDO)
+    size = (width, round(image.shape[0] * width / image.shape[1]))
+    interpolation = cv2.INTER_AREA if width < image.shape[1] else cv2.INTER_CUBIC
+
+    readings = _readings_of(worker_processor, cv2.resize(image, size, interpolation=interpolation), tmp_path / "edo.png")
+
+    assert len(readings) == 12
+    bananas, peanuts = readings["Bananas"], readings["Peanuts"]
+    assert (_value(bananas["price"]), _value(bananas["price_pct"]), bananas["stock"]) == (50, 100, None)
+    assert (bananas["partial"], bananas["rejected"], bananas["warnings"]) == (True, False, [])
+    assert (_value(peanuts["price"]), _value(peanuts["price_pct"]), _value(peanuts["stock"])) == (112, 102, 29675)
+    assert (peanuts["partial"], peanuts["rejected"]) == (True, False)
+    assert [good for good, r in readings.items() if r["stock"] is None] == ["Bananas"]
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+@pytest.mark.parametrize(("by", "stock"), [(165, 11385), (180, None)], ids=["just-above", "under-it"])
+def test_a_stock_is_only_unknown_if_the_compass_reaches_it(
+    worker_processor: ObservationProcessor, by: int, stock: int | None, tmp_path: Path
+) -> None:
+    readings = _readings_of(worker_processor, scrolled_to_the_compass(read_image(EDO), by), tmp_path / "edo.png")
+
+    tea_leaves, dye = readings["Tea Leaves"], readings["Dye"]
+    assert (_value(tea_leaves["price"]), _value(tea_leaves["stock"]), tea_leaves["partial"]) == (448, stock, False)
+    assert tea_leaves["warnings"] == []
+    assert _value(dye["stock"]) == 14767
+
+
+@requires_engine("tessdata_fast")
+@requires_engine("rapidocr")
+def test_a_price_cut_in_half_gives_no_reading(worker_processor: ObservationProcessor, tmp_path: Path) -> None:
+    # The footer hides the lower half of the last row's prices.
+    readings = _readings_of(worker_processor, scrolled_to_the_compass(read_image(EDO), 266), tmp_path / "edo.png")
+
+    assert sorted(readings) == ["Alcohol", "Carpets", "Diamonds", "Firearms", "Gold", "Meat", "Medicine", "Tin"]
+    assert not any(r["rejected"] for r in readings.values())
+
+
 RECORDING_FRAMES = sorted(IMGS.glob(f"{RECORDING_FRAME_PREFIX}*"))
 
 
 @requires_engine("tessdata_fast")
 @requires_engine("rapidocr")
 @pytest.mark.parametrize("image", RECORDING_FRAMES, ids=lambda p: p.name)
-def test_the_workers_engines_read_recording_frames_like_their_ground_truth(image: Path) -> None:
+def test_the_workers_engines_read_recording_frames_like_their_ground_truth(
+    worker_processor: ObservationProcessor, image: Path
+) -> None:
     # Frames of real screen recordings, two of them 486 px wide, read as the worker reads them:
     # tessdata_fast, and RapidOCR for what it can't be trusted on.
-    pipeline = Pipeline(build_engine("tessdata_fast"), fallback=build_engine("rapidocr"), min_confidence=0.5)
     truth = ground_truth(image)
 
-    doc = ObservationProcessor(pipeline).process(image).document.model_dump(mode="json")
+    doc = worker_processor.process(image).document.model_dump(mode="json")
 
     assert_valid_result_document(doc)
     assert (doc["screens"], doc["cities"]) == ([truth["screen"]], [truth["city_matched"]])

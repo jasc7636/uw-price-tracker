@@ -19,7 +19,7 @@ from uncharted_waters_ocr.screens.products_info import CityCardRegion, GoodsCell
 class StockText:
     """The stock strip of a card on the Purchase tab."""
 
-    state: Literal["cut_off", "covered", "sold_out", "read"]
+    state: Literal["under_compass", "cut_off", "covered", "sold_out", "read"]
     """Only when it is ``read``, text was looked for in it: whether a good is sold out is decided by colour."""
     line: TextLine | None = None
 

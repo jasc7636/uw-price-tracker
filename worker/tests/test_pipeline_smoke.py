@@ -425,6 +425,20 @@ def test_taller_city_card_cut_off_by_the_footer_is_partial(pipeline: Pipeline, t
     ]
 
 
+@pytest.mark.parametrize("pixels", [5, 10])
+def test_one_cell_found_too_tall_does_not_make_the_others_cut_off(pipeline: Pipeline, pixels: int) -> None:
+    # While the list is scrolled, a highlighted cell can touch the golden ornament of the title bar,
+    # and is then found together with it. Here, Aden's Porcelain is made taller.
+    source = IMGS / "snapshot_201.jpg"
+    image = read_image(source)
+    assert image is not None
+    image[309 - pixels : 309, 247:426] = image[311, 300]
+
+    result = pipeline.process(image, name=source.name)
+
+    assert [row.partial for row in result.city_rows] == [False] * 5
+
+
 def test_opened_card_showing_only_shareable_goods_has_no_city(pipeline: Pipeline) -> None:
     # The list of this image scrolled on by 330 pixels: of the card at the top, only "Shareable goods"
     # cells are left, and it's as high as a collapsed card. Their text is not the city's name.

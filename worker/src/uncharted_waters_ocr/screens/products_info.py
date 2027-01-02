@@ -6,8 +6,8 @@ be cut off by the title bar and the panel's footer. Each card shows a building o
 left, the city name at the top, and goods cells below the name: a dark icon square and
 two lines of text. A cell is highlighted (bright yellow-beige) when the good is on board,
 which says nothing about its price, so cells are found by their icon square; the
-highlight, where there is one, gives the cell's exact box. A collapsed card shows one row
-of cells; an opened card shows several, so cells are found wherever they are in the
+highlight, where there is one, gives the cell's exact box, unless it touches something golden. A collapsed
+card shows one row of cells; an opened card shows several, so cells are found wherever they are in the
 card, never by a fixed grid. The "Shareable goods" placeholders have no icon and are not
 found at all; "Specialties" cells have one, and are told apart by their text.
 
@@ -77,6 +77,10 @@ and an icon on its corner leave holes and notches."""
 _MIN_CELL_ASPECT = 1.8
 """A cell is at least this many times as wide as it is high (2.5 on the test images), so
 nothing taller than one cell counts as one."""
+_CELL_HEIGHT = 0.132
+"""Height of an uncut cell as a fraction of the card's width (0.130-0.135, measured on 11,000 cells)."""
+_MAX_CELL_HEIGHT = 0.137
+"""A cell taller than this, in the same unit, was found together with something else (0.139 and up)."""
 _PARTIAL_CELL_HEIGHT = 0.95
 """A cell shorter than this fraction of an uncut cell's height is cut off."""
 _MIN_VISIBLE_CELL_HEIGHT = 0.25
@@ -158,8 +162,7 @@ def find_city_cards(image: Image, title_bar: Box) -> list[CityCardRegion]:
     collapsed = _collapsed_height(boxes)
     cells = _goods_cells(image, title_bar)
     cells += _cells_without_highlight(image, boxes, collapsed, cells)
-    # Every cell has the same size, and a cut one is shorter.
-    cell_height = max((cell.height for cell in cells), default=0)
+    cell_height = _uncut_cell_height(cells, boxes[0].width)
 
     regions = []
     for box in boxes:
@@ -195,6 +198,16 @@ def _collapsed_height(cards: list[Box]) -> int:
     measured = min(card.height for card in inner) if inner else max(card.height for card in cards)
     usual = round(_COLLAPSED_ASPECT * cards[0].width)
     return measured if abs(measured - usual) <= _COLLAPSED_HEIGHT_TOLERANCE * usual else usual
+
+
+def _uncut_cell_height(cells: list[Box], card_width: int) -> int:
+    """Height of an uncut cell: that of the tallest one, since all have the same size and a cut one is shorter.
+
+    But a highlighted cell that touches the title bar's ornament is found together with it, and is then
+    too tall. Measured by that one, all others would count as cut off, so it's left out.
+    """
+    heights = [cell.height for cell in cells if cell.height <= _MAX_CELL_HEIGHT * card_width]
+    return max(heights, default=round(_CELL_HEIGHT * card_width))
 
 
 def _opened_and_cut(card: Box, collapsed: int) -> bool:

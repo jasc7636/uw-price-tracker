@@ -99,8 +99,8 @@
       "price_pct": 100,
       "weight": 4,
       "partial": true,
-      "stock": 51326,
-      "sold_out": false
+      "stock": null,
+      "sold_out": null
     },
     {
       "item_matched": "Peanuts",

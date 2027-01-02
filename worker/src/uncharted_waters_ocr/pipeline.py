@@ -218,15 +218,19 @@ class Pipeline:
         for region, crop in zip(regions, crops, strict=True):
             with _stage(text.timings, "ocr", reads=1):
                 lines = self._engine.read_block(crop)
-            stock = self._read_stock(screen, region.stock_strip, notices, text.timings) if purchase else None
+            stock = self._read_stock(screen, region, notices, text.timings) if purchase else None
             text.cards.append(CardText(region, lines, stock))
 
-    def _read_stock(self, screen: Image, strip: Box | None, notices: list[Box], timings: Timings) -> StockText:
+    def _read_stock(self, screen: Image, region: CardRegion, notices: list[Box], timings: Timings) -> StockText:
         """Read a Purchase card's stock, unless the good is sold out or the strip can't be seen.
 
         A stock strip under a purchase notice (see ``find_notices``) is cut off, like one
-        cut off by the screen's edge: its stock is unknown.
+        cut off by the screen's edge: its stock is unknown. So is one that the compass reaches
+        into, since only the last digits may be left of it.
         """
+        if region.under_compass:
+            return StockText("under_compass")
+        strip = region.stock_strip
         if strip is None:
             return StockText("cut_off")
         if covered(strip, notices):
@@ -341,6 +345,8 @@ class Pipeline:
         self, screen: Image, region: CardRegion, stock: StockText, card: MarketCard, timings: Timings
     ) -> list[Overlay]:
         """Fill in the Purchase card's stock and sold-out status; returns the debug overlay for them."""
+        if stock.state == "under_compass":  # no warning: nobody can do anything about it
+            return []
         strip = region.stock_strip
         if strip is None or stock.state == "cut_off":
             card.warnings.append("stock strip cut off or icon not found; stock unknown")

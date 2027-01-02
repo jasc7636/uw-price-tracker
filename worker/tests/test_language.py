@@ -310,7 +310,10 @@ def test_names_count_once_however_many_frames_show_them(record: Callable[..., di
 
 
 def test_later_frames_do_not_change_a_clear_language(record: Callable[..., dict[str, Any]]) -> None:
-    doc = record((BOSTON, GERMAN), (CAPE_TOWN, {}), (ADEN, {}), (IMGS / "snapshot_001.jpg", {}))
+    # Without the bars at its sides, this image isn't distorted in the video. Its cells would seem cut off.
+    aden = read_image(ADEN)[:, 60:660]
+
+    doc = record((BOSTON, GERMAN), (CAPE_TOWN, {}), (aden, {}), (IMGS / "snapshot_001.jpg", {}))
 
     assert doc["language"] == "de"
     assert ("Boston", "Agate") in _values(doc, "city", "item")

@@ -50,20 +50,22 @@ def _process(media: Path) -> dict[str, Any]:
 
 
 def _expected(truth: dict[str, Any]) -> list[Row]:
-    """City, good, price, percentage and stock of each card or cell with a price."""
+    """City, good, price, percentage and stock of each card or cell with a price. A cut-off popup card without
+    a visible city gives no reading."""
     if truth["screen"] in MARKET_SCREENS:
         city = truth["city_matched"]
         return [(city, c["item_matched"], c["price"], c["price_pct"], c["stock"]) for c in truth["cards"]]
     return [
         (row["city_matched"], good["item_matched"], good["price"], good["price_pct"], None)
         for row in truth["city_rows"]
+        if not row["partial"] or row["city_matched"] is not None
         for good in row["goods"]
     ]
 
 
 def _seen(doc: dict[str, Any]) -> list[Row]:
-    """The same of each reading. Only those without a visible city may be rejected, and they must be."""
-    assert not [r for r in doc["readings"] if r["rejected"] != (r["city"] is None)]
+    """The same of each reading. None may be rejected."""
+    assert not [r for r in doc["readings"] if r["rejected"]]
     fields = ("city", "item", "price", "price_pct", "stock")
     return [tuple(None if r[field] is None else r[field]["value"] for field in fields) for r in doc["readings"]]
 

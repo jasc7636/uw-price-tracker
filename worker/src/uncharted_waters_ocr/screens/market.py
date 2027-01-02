@@ -16,11 +16,12 @@ Each card has a dark icon square on its left. On the Purchase tab the bottom str
 of the square shows the stock in white ("598", "45.812K") or "Sold out" in red. The
 square is found by colour and contour in the uncut cards; cards cut off by the header
 or footer get it from the grid, placed from their uncut edge. The strip is measured
-relative to the square.
+relative to the square. The compass at the bottom left of the screen can lie on top of it.
 """
 
 import statistics
 from dataclasses import dataclass, replace
+from typing import Any
 
 import cv2
 import numpy as np
@@ -207,6 +208,9 @@ _STRIP_TOP, _STRIP_BOTTOM = 0.72, 0.93
 """The stock's digits sit at 0.75-0.87 of the side, from the top. Starting the strip
 closer to them keeps the picture's lower edge out; padding would smear it into stripes
 that Tesseract reads as characters."""
+_DIGITS_BOTTOM = 0.88
+"""A strip is cut off by the footer if this height isn't visible. Below it is only the strip's margin,
+which a footer found a few pixels too high would hide, as in small recordings."""
 _STRIP_SIDE_MARGIN = 0.04
 """Left and right, inside the square's frame."""
 _STOCK_TEXT_HEIGHT = 0.13
@@ -231,6 +235,20 @@ _SOLD_OUT_RED = 0.04
 """At least this fraction of red pixels there says "Sold out" (see "Sold out" in the README
 for what was measured)."""
 
+# The compass, a round button with a golden ring that lies on top of the cards at the bottom left.
+# Everything is a fraction of the image width, measured on all tracked images.
+_COMPASS_X = 0.070
+"""Its centre, from the left edge..."""
+_COMPASS_MIN_Y, _COMPASS_MAX_Y = 0.020, 0.055
+"""...and from the footer's top, downwards: 0.031 to 0.043. The footer is found a few pixels too high
+in small images, so the exact height is where the ring is."""
+_COMPASS_RADIUS = 0.066
+"""With its ring. The ornaments around it don't reach the icons."""
+_COMPASS_RING, _COMPASS_DISC = 0.063, 0.052
+"""Radius of a circle on the ring, and of one on the dark disc inside it."""
+_COMPASS_RIGHT, _COMPASS_ABOVE, _COMPASS_BELOW = 0.15, 0.05, 0.13
+"""The part of the image that has the compass: from the left edge, and around the footer's top."""
+
 STOCK_ALLOWLIST = "0123456789.KM"
 """Characters the stock on the icon can contain."""
 
@@ -250,6 +268,23 @@ class CardRegion:
     stock_strip: Box | None = None
     """The bottom strip of the icon square, where the stock (Purchase tab) is shown; None
     when it is cut off or no icon square was found in the grid."""
+    under_compass: bool = False
+    """The compass reaches the digits of the stock, which may be cut off as well."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Circle:
+    """A circle in full-image pixels."""
+
+    x: float
+    y: float
+    radius: float
+
+    def overlaps(self, box: Box) -> bool:
+        """A part of ``box`` is inside."""
+        nearest_x = min(max(self.x, box.x), box.x + box.width)
+        nearest_y = min(max(self.y, box.y), box.y + box.height)
+        return (nearest_x - self.x) ** 2 + (nearest_y - self.y) ** 2 < self.radius**2
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,7 +335,8 @@ def find_cards(image: Image, footer_top: int | None = None) -> list[CardRegion]:
     icon = _icon_placement(image, uncut)
     if icon is not None:
         grid_top = min(box.y for box in uncut)
-        regions = [replace(region, stock_strip=_stock_strip(region, icon, grid_top)) for region in regions]
+        compass = None if footer_top is None else _find_compass(image, footer_top)
+        regions = [_with_stock_strip(region, icon, grid_top, compass) for region in regions]
     return _reading_order(regions)
 
 
@@ -439,8 +475,38 @@ def _find_icon(image: Image, card: Box) -> Box | None:
     return Box(card.x + x, card.y + y, w, h)
 
 
-def _stock_strip(card: CardRegion, icon: _IconPlacement, grid_top: int) -> Box | None:
-    """The bottom strip of the card's icon square; None when the card's cut hides it.
+def _with_stock_strip(card: CardRegion, icon: _IconPlacement, grid_top: int, compass: _Circle | None) -> CardRegion:
+    """``card`` with its stock strip, unless the card's cut hides that, and with whether the compass covers it."""
+    strip = _stock_strip(card, icon, grid_top)
+    digits = replace(strip, height=round((_DIGITS_BOTTOM - _STRIP_TOP) * icon.side))
+    cut_off = digits.y < card.box.y or digits.y + digits.height > card.box.y + card.box.height
+    under_compass = compass is not None and compass.overlaps(digits)
+    return replace(card, stock_strip=None if cut_off else strip, under_compass=under_compass)
+
+
+def _find_compass(image: Image, footer_top: int) -> _Circle:
+    """The compass, which every market screen has: where its golden ring stands out most from its dark disc."""
+    width = image.shape[1]
+    top = max(footer_top - round(_COMPASS_ABOVE * width), 0)
+    corner = image[top : footer_top + round(_COMPASS_BELOW * width), : round(_COMPASS_RIGHT * width)]
+    yellowness = cv2.cvtColor(corner, cv2.COLOR_BGR2LAB)[:, :, 2].astype(np.float32)
+    x = _COMPASS_X * width
+    heights = np.arange(footer_top + _COMPASS_MIN_Y * width, footer_top + _COMPASS_MAX_Y * width, 0.5)
+    angles = np.linspace(0, 2 * np.pi, 180, endpoint=False)
+
+    def on_circle(radius: float) -> np.ndarray[Any, Any]:
+        """Mean yellowness on a circle of ``radius`` around each of ``heights``."""
+        xs = np.tile(x + radius * width * np.cos(angles), (len(heights), 1))
+        ys = heights[:, np.newaxis] - top + radius * width * np.sin(angles)
+        points = xs.astype(np.float32), ys.astype(np.float32)
+        return cv2.remap(yellowness, *points, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).mean(axis=1)
+
+    best = int(np.argmax(on_circle(_COMPASS_RING) - on_circle(_COMPASS_DISC)))
+    return _Circle(x, float(heights[best]), _COMPASS_RADIUS * width)
+
+
+def _stock_strip(card: CardRegion, icon: _IconPlacement, grid_top: int) -> Box:
+    """The bottom strip of the card's icon square, also where the card's cut hides it.
 
     A card above the grid's uncut cards is cut off by the header, so its bottom edge
     is real; any other card's top edge is.
@@ -451,8 +517,6 @@ def _stock_strip(card: CardRegion, icon: _IconPlacement, grid_top: int) -> Box |
     margin = round(_STRIP_SIDE_MARGIN * icon.side)
     top = icon_top + round(_STRIP_TOP * icon.side)
     bottom = icon_top + round(_STRIP_BOTTOM * icon.side)
-    if top < box.y or bottom > box.y + box.height:
-        return None
     return Box(box.x + icon.dx + margin, top, icon.side - 2 * margin, bottom - top)
 
 

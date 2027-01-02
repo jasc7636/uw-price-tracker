@@ -18,6 +18,10 @@ The first failed check in table order gives the reason. Every read field is an e
 value (value, raw text, confidence, engine), or null when nothing was read for it. Its
 engine is the one whose read of the field's patch was kept (see ``fallback``).
 
+A card or popup row that is cut off only gives a reading if none of these checks fails: its city,
+good, price and percentage are all recognised, and make sense. Otherwise it leaves no trace, not
+even a warning: another screenshot is quicker than completing it by hand.
+
 The document is defined by the shared JSON Schema ``api/result-document.schema.json``,
 which the server validates it against; the package bundles a copy.
 """
@@ -102,6 +106,15 @@ class Reading(BaseModel):
     rejected: bool
     reason: RejectReason | None
 
+    @property
+    def incomplete(self) -> bool:
+        """It is from a cut-off card on which something wasn't recognised, so it doesn't count.
+
+        An implausible value is one too: digits of which only the upper half is visible are
+        read as others, such as 448 (100%) as 44 and 1%.
+        """
+        return self.partial and self.rejected
+
 
 class ResultDocument(BaseModel):
     """Everything read from one observation, as the server's ``complete_job`` takes it."""
@@ -123,6 +136,9 @@ def result_document(
     ``rules`` are the game data the readings are checked against (by default
     ``default_rules()``); use the ones the Pipeline matched names with. ``frame_ms`` is
     the image's time in its video, None for an image.
+
+    Incomplete readings of cut-off cards are left out, but not for a frame of a video: there
+    they can be places of readings from other frames, so ``merging`` drops them.
     """
     rules = default_rules() if rules is None else rules
     readings: list[Reading] = []
@@ -139,11 +155,13 @@ def result_document(
     for row in image.city_rows:
         if row.city_matched is not None and row.city_matched not in cities:
             cities.append(row.city_matched)
-        if not row.goods:  # no reading to carry them
+        if not row.goods and not row.partial:  # no reading to carry them; a cut-off row leaves no trace
             warnings.extend(row.warnings)
         row_city = _extracted(ExtractedName, row.city_matched, row.city_raw, row.city_confidence, row.city_engine)
         context = _Context(row_city, row.partial, image.screen, row.warnings, frame_ms)
         readings.extend(_reading(good, context, rules) for good in row.goods)
+    if frame_ms is None:
+        readings = [reading for reading in readings if not reading.incomplete]
     return ResultDocument(
         processing_ms=processing_ms,
         language=image.language,

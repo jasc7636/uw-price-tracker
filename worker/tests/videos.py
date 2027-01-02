@@ -48,6 +48,19 @@ def read_image(path: Path) -> Image:
     return cast(Image, image)
 
 
+def scrolled_to_the_compass(image: Image, by: int) -> Image:
+    """``snapshot_002.jpg`` with its list moved down ``by`` pixels: the row of Tea Leaves and Dye gets closer
+    to the footer, whose compass stays where it is, on top of the cards."""
+    top, bottom = 612, 1757
+    scrolled = image.copy()
+    scrolled[top : top + by] = image[top]  # the background between the header and the first row
+    scrolled[top + by : bottom] = image[top : bottom - by]
+    compass = np.zeros(image.shape[:2], dtype=np.uint8)
+    cv2.circle(compass, (60, 1783), 61, 255, cv2.FILLED)
+    scrolled[compass > 0] = image[compass > 0]
+    return scrolled
+
+
 def _thumb(image: Image) -> np.ndarray[Any, np.dtype[np.float32]]:
     grey = cv2.cvtColor(cv2.resize(image, (54, 117), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
     return grey.astype(np.float32)

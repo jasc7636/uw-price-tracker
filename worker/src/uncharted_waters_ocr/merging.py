@@ -14,6 +14,8 @@ market's title plate, or the popup row's city name), never a neighbouring frame'
 - If the frames disagree on price or percentage, the reading gets a warning.
 - Rejected readings aren't merged. One is dropped when the video has an accepted reading of
   its city and good, and so are exact repeats (the same raw texts and reason).
+- Incomplete readings of cut-off cards are dropped (see ``result_document``). Where their city
+  and good were recognised, they are still places of the readings from other frames.
 
 Only few frames are kept:
 
@@ -123,7 +125,7 @@ def _merge_sightings(seen: list[Reading]) -> list[_MergedReading]:
         if name in accepted:
             if name not in merged:
                 merged[name] = _merged_good(sightings[name])
-        else:
+        elif not reading.incomplete:
             merged.setdefault(
                 _repeat_key(reading), _MergedReading(reading, [reading], sightings[name] if name else [reading], [])
             )
